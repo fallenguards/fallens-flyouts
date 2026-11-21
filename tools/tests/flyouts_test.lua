@@ -12,6 +12,11 @@ for _, id in ipairs({ 501, 502, 503 }) do
     fire("ACTIONBAR_SHOWGRID")
     local tab = tabOf("ActionButton1")
     check(tab and tab:IsShown(), "tab shown on ActionButton1 while carrying " .. id)
+    -- a bar close above this one must not cover the plus: it is drawn over every bar button
+    local LAYERS = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
+    check(LAYERS[tab:GetFrameStrata()] > LAYERS[W.frames.ActionButton2:GetFrameStrata()]
+        and LAYERS[tab:GetFrameStrata()] > LAYERS.DIALOG and LAYERS[tab:GetFrameStrata()] < LAYERS.TOOLTIP,
+        "the plus is on a layer over the bar buttons and a shown flyout, under tooltips")
     tab.scripts.OnReceiveDrag(tab)
     check(W.cursor == nil, "cursor emptied after the drop")
 end
@@ -471,15 +476,15 @@ W.mouseDown = false
 Move.Tick(0.02)
 settle()
 check(order() == "101 501 502" and Move.Moving() == nil and Move.Landing() == nil, "let go, it is last again")
-local stack = NS.Flyouts.At("ActionButton1")
-NS.Flyouts.SetKey(stack, 3, "T", false)
+local record = NS.Flyouts.At("ActionButton1")
+NS.Flyouts.SetKey(record, 3, "T", false)
 show()
 drag(entry(one, 3))
 Move.Aim(2)
 Move.Drop()
 settle()
-check(order() == "101 502 501" and stack.entries[2].key == "T" and stack.entries[3].key == nil, "an icon's stack key moves with it")
-NS.Flyouts.SetKey(stack, 2, nil, false)
+check(order() == "101 502 501" and record.entries[2].key == "T" and record.entries[3].key == nil, "an icon's own key moves with it")
+NS.Flyouts.SetKey(record, 2, nil, false)
 show()
 drag(entry(one, 2))
 Move.Aim(3)
