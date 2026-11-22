@@ -1787,6 +1787,33 @@ do
         flushAll()
         check(Edit.Editing() == nil and not bound("PADDUP"), "the dialog left after that, nothing opens")
 
+        local lines = #W.chat
+        dialog:EnterEditMode()
+        pickUp(7)
+        dialog:TransitionToSelectActionToPickup()
+        dialog:ExitEditMode()
+        for _ = 1, 3 do flushAll() end
+        check(#W.chat == lines + 1 and W.chat[#W.chat]:find("is off the bars, so its flyout is put away. It comes back when", 1, true) ~= nil,
+            "the game's Unbind on a flyout's button: a chat line says the flyout is put away and how it comes back: "
+            .. tostring(W.chat[#W.chat]))
+        W.placed[7] = 771
+        fire("ACTIONBAR_SLOT_CHANGED", 7)
+        for _ = 1, 3 do flushAll() end
+        check(NS.Flyouts.At("ActionButton7") == target and ids() == "771 772 773", "the ability bound again, its flyout is back, whole")
+        -- moved to an empty button instead, or put back: nothing is said
+        lines = #W.chat
+        dialog:EnterEditMode()
+        pickUp(7)
+        press("PADDLEFT", 6)
+        dialog:ExitEditMode()
+        for _ = 1, 3 do flushAll() end
+        check(#W.chat == lines and W.placed[6] == 771, "the ability moved to an empty button instead: no such line")
+        W.placed[6] = false
+        W.placed[7] = 771
+        fire("ACTIONBAR_SLOT_CHANGED", 6)
+        fire("ACTIONBAR_SLOT_CHANGED", 7)
+        for _ = 1, 3 do flushAll() end
+
         -- a flyout that lies along its button as a strip has no editor of this kind: nothing is offered
         NS.Flyouts.SetAround(false)
         dialog:EnterEditMode()
