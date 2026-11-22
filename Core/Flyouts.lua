@@ -2025,6 +2025,8 @@ local function Forget(flyout)
     end
     run[flyout] = nil
 end
+-- for a flyout whose kind is done away with (one of the player's own that fills itself)
+F.Forget = Forget
 
 -- A flyout's ability carried off its button is in the hand: set down on a button, the flyout follows.
 -- Let go elsewhere, with no button holding it, the flyout is removed; other ways off the bars keep it.
