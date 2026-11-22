@@ -1,7 +1,7 @@
 local _, ns = ...
 -- luacheck: globals FallensFlyoutsDB FallensFlyouts_AttachDevTools
 -- luacheck: read globals CreateFrame UnitGUID UnitName GetUnitName UnitClass GetRealmName issecretvalue
--- luacheck: read globals InCombatLockdown DEFAULT_CHAT_FRAME UIErrorsFrame geterrorhandler
+-- luacheck: read globals InCombatLockdown UIErrorsFrame geterrorhandler
 
 -- the dev addon's way in
 function FallensFlyouts_AttachDevTools(take) take(ns) end
@@ -9,7 +9,7 @@ function FallensFlyouts_AttachDevTools(take) take(ns) end
 -- the dev addon swaps this for its log
 function ns.Log() end
 
-function ns.Say(msg) DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Fallen's Flyouts:|r " .. msg) end
+-- Chat is only for a line to someone new or an update notice, never an echo of what was just done.
 
 -- red, where the game says what it cannot do
 function ns.Warn(why)
