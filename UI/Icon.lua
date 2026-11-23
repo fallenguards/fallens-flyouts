@@ -1,6 +1,7 @@
 local _, ns = ...
 -- luacheck: read globals UIParent CreateFrame InCombatLockdown issecretvalue Enum
 -- luacheck: read globals IconSelectorPopupFrameTemplateMixin IconSelectorPopupFrameIconFilterTypes
+-- luacheck: read globals InputUtil SmartNavigation
 -- luacheck: read globals IconDataProviderMixin IconDataProviderExtraType CreateAndInitFromMixin GenerateClosure
 -- luacheck: read globals C_SpellBook C_Spell C_Item C_Container GetNumMacros GetMacroInfo NUM_BAG_SLOTS GameTooltip
 
@@ -236,8 +237,30 @@ local function Update(self)
     Fill()
 end
 
+-- The template's OnShow and OnHide without the IconSelectorPopupFramesShown count.
+-- Counted by addon code, that count taints every bar drag, and a fight blocks PickupAction.
+local function TemplateShow(self)
+    self:RegisterEvent("CURSOR_CHANGED")
+    self:RegisterEvent("GLOBAL_MOUSE_UP")
+    self.BorderBox.SelectedIconArea.SelectedIconButton:SetIconSelector(self)
+    self.BorderBox.IconSelectorEditBox:SetIconSelector(self)
+    self:UpdateStateFromCursorType()
+end
+local function TemplateHide(self)
+    self:UnregisterEvent("CURSOR_CHANGED")
+    self:UnregisterEvent("GLOBAL_MOUSE_UP")
+    if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then
+        if self.iconSelectorFooter then self.iconSelectorFooter:HideAndDeactivateBindings() end
+        SmartNavigation:LeaveFocusGroup()
+        if self.oldButton then
+            SmartNavigation:SelectButton(self.oldButton)
+            self.oldButton = nil
+        end
+    end
+end
+
 local function OnShow(self)
-    IconSelectorPopupFrameTemplateMixin.OnShow(self)
+    TemplateShow(self)
     self.iconDataProvider = NewProvider()
     self:SetIconFilter(IconSelectorPopupFrameIconFilterTypes.All)
     self:Update()
@@ -267,7 +290,7 @@ local function OnShow(self)
 end
 
 local function OnHide(self)
-    IconSelectorPopupFrameTemplateMixin.OnHide(self)
+    TemplateHide(self)
     if self.iconDataProvider then
         self.iconDataProvider:Release()
         self.iconDataProvider = nil
