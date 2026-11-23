@@ -215,9 +215,8 @@ function D.Hide()
     end
 end
 
--- In a fight addon code may add nothing to a flyout: the flyout's own secure code does, at a drop on
--- its arrow. The plus is then a mark and no more: it stands on the arrow of each flyout that takes one
--- more, and lets the drop through to it.
+-- In a fight only the flyout's secure code adds, at a drop on its arrow: the plus only marks.
+-- It stands past the arrow tip and lets drops through to the arrow (F.GripReach).
 local function ShowInFight()
     local shown = 0
     for _, unit in ipairs(F.Roomy()) do
@@ -229,7 +228,12 @@ local function ShowInFight()
         if ok and Bars.Plain(scale) then tab:SetScale(scale) end
         tab:ClearAllPoints()
         tab:SetSize(BADGE_HIT, BADGE_HIT)
-        tab:SetPoint("CENTER", unit.opener, "CENTER")
+        local side = Art.SIDES[unit.side]
+        if side then
+            tab:SetPoint("CENTER", button, side.to, side.x * BADGE_PAST, side.y * BADGE_PAST)
+        else
+            tab:SetPoint("CENTER", unit.opener, "CENTER")
+        end
         tab.badge:Show()
         tab:Show()
         shown = shown + 1
