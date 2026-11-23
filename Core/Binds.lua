@@ -1,6 +1,8 @@
 local _, ns = ...
 -- luacheck: read globals GetBindingKey IsBindingForGamePad SETTINGS_QUICK_KEYBIND_BUTTON
 
+-- Key menu rows for the twelve spots of an open flyout (Bindings.xml); per-icon keys live in /ff.
+-- Legacy per-flyout rows stay declared, hidden, so a key set on one carries over to its icon.
 local B = {}
 ns.Binds = B
 
@@ -18,8 +20,8 @@ local TEXT = {
     help2 = "They work while a flyout is open. With none set here they are 1 to 9, 0, - and =.",
     pick = "Spot %d of every flyout",
     -- the game's own name for its mode goes in where the game gives one
-    one = "For a key on one icon of one flyout, use %s at the top of this page:",
-    one2 = "open the flyout, hover the icon and press the key.",
+    one = "For keys of one flyout rather than this general set, see the addon's settings (/ff).",
+    one2 = "Or use %s above: open the flyout, hover an icon, press the key.",
     quick = "Quick Keybind Mode",
 }
 B.TEXT = TEXT
@@ -32,8 +34,8 @@ B.Command = Command
 _G[B.CATEGORY] = TEXT.header
 _G.PREFACE_FALLENSFLYOUTS_HELP = TEXT.help
 _G.PREFACE_FALLENSFLYOUTS_HELP2 = TEXT.help2
-_G.PREFACE_FALLENSFLYOUTS_ONE = TEXT.one:format(SETTINGS_QUICK_KEYBIND_BUTTON or TEXT.quick)
-_G.PREFACE_FALLENSFLYOUTS_ONE2 = TEXT.one2
+_G.PREFACE_FALLENSFLYOUTS_ONE = TEXT.one
+_G.PREFACE_FALLENSFLYOUTS_ONE2 = TEXT.one2:format(SETTINGS_QUICK_KEYBIND_BUTTON or TEXT.quick)
 for i = 1, B.PICKS do _G["BINDING_NAME_" .. PICK .. i] = TEXT.pick:format(i) end
 
 local function IsPad(key)
