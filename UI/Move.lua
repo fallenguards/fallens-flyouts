@@ -265,6 +265,8 @@ function Driver()
     return driver
 end
 
+-- Carried onto a strip flyout's plus: it opens one icon longer, a faint gap nearest the button.
+-- Off the plus the gap follows the cursor; an icon's middle lights it for a replace. Out of a fight only.
 local catcher, ghost
 local RIM, REST = 0.15, 0.35
 -- how long the cursor may be off the plus and the flyout before the flyout shuts again
@@ -320,7 +322,7 @@ end
 -- be replaced; on the gap, it goes into the gap; between two icons (`between`, the place it would take) it
 -- goes in there, and after a rest there the gap moves there and the icons part.
 local function Aim(p, x, y, elapsed)
-    -- on the plus it came by, till it first leaves it: the end
+    -- on the plus it came by, till it first leaves it: nearest the button
     if not p.left then
         local dx, dy = x - p.px, y - p.py
         if dx * dx + dy * dy <= p.pr * p.pr then return end
@@ -505,7 +507,7 @@ function M.PreviewStart(tab)
     local px, py = Centre(tab)
     if not px then px, py = GetCursorPosition() end
     local w, h = tab:GetSize()
-    local p = { unit = unit, flyout = flyout, button = tab.button, tab = tab, n = n, full = full, gap = n + 1,
+    local p = { unit = unit, flyout = flyout, button = tab.button, tab = tab, n = n, full = full, gap = 1,
         px = px, py = py, pr = math.max(w, h) / 2 * tab:GetEffectiveScale(), away = 0 }
     preview = p
     -- the strip one icon longer, for the gap
@@ -530,7 +532,7 @@ function M.PreviewStart(tab)
     catch:Show()
     Lay(p)
     Driver():Show()
-    ns.Log(("preview: %s open for %s, the gap at place %d"):format(tostring(flyout.host), tostring(entry.kind), n + 1))
+    ns.Log(("preview: %s open for %s, the gap nearest the button"):format(tostring(flyout.host), tostring(entry.kind)))
     return true
 end
 
