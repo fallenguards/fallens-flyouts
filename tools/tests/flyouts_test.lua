@@ -5637,7 +5637,9 @@ do
             check(not text:find("v" .. entry.version .. "|", 1, true), "and nothing of a version still to come: " .. entry.version)
         end
     end
-    Welcome.ShowChanges()
+    -- What's New sizes to its content up to its height, then scrolls; its ground is opaque.
+    -- A version of a single line (1.1.2): a few lines whatever the version in use.
+    Welcome.ShowChanges("1.1.1", "1.1.2")
     flushAll()
     local short, listed = news.h, news.page.content.h
     check(short ~= nil and short < Welcome.NEWS_H and listed == short - Welcome.NEWS_AROUND,
