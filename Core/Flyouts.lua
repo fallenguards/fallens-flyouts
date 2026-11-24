@@ -821,8 +821,10 @@ end
 local function EntryTip(self)
     local entry = self.entry
     if not entry then return end
-    -- No tooltip while an icon is moved, carried or added: it covers the icons aimed at.
+    -- something carried onto an icon of the open flyout: the preview of adding it begins (UI/Move.lua)
     local move = ns.Move
+    if move and GetCursorInfo() and move.EnterOpen(self) then return end
+    -- No tooltip while an icon is moved, carried or added: it covers the icons aimed at.
     if move and (move.Moving() or move.Carried() or move.Preview()) then return end
     -- while keys are being set, a hover says how instead
     if ns.Keys and ns.Keys.Enter(self) then return end
