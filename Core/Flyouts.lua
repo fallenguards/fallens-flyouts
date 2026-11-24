@@ -821,6 +821,9 @@ end
 local function EntryTip(self)
     local entry = self.entry
     if not entry then return end
+    -- No tooltip while an icon is moved, carried or added: it covers the icons aimed at.
+    local move = ns.Move
+    if move and (move.Moving() or move.Carried() or move.Preview()) then return end
     -- while keys are being set, a hover says how instead
     if ns.Keys and ns.Keys.Enter(self) then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
