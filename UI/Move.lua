@@ -268,7 +268,7 @@ end
 -- Carried onto a strip flyout's plus: it opens one icon longer, a faint gap nearest the button.
 -- Off the plus the gap follows the cursor; an icon's middle lights it for a replace. Out of a fight only.
 local catcher, ghost
-local RIM, REST = 0.15, 0.35
+local RIM, REST = 0.15, 0.15
 -- how long the cursor may be off the plus and the flyout before the flyout shuts again
 local AWAY = 0.25
 -- the catcher's reach past the strip, in the strip's measure
