@@ -802,6 +802,29 @@ for place = 1, 3 do
     check(Move.Where(unitOne, middle(place)) == place, "the middle of place " .. place .. " is place " .. place)
 end
 check(Move.Where(unitOne, 5000, 5000) == nil, "a point far off the flyout is no place")
+-- A point just past the strip, over a neighbor bar button, is off it for an icon moved.
+do
+    local rimScale = menu:GetEffectiveScale()
+    local rimMidX, rimMidY = middle(1)
+    local rimSideX = (menu.rect[2] + 10) * rimScale
+    local rimBaseY = (menu.rect[4] - 10) * rimScale
+    check(Move.Where(unitOne, rimSideX, rimMidY, 0) == nil and Move.Where(unitOne, rimMidX, rimBaseY, 0) == nil,
+        "a point just past the strip's side or its base is off it, for an icon moved")
+    W.mouseDown = true
+    drag(entry(one, 1))
+    W.mouseX, W.mouseY = rimSideX, rimMidY
+    Move.Tick(0.02)
+    check(Move.Moving() == nil and Move.Carried() ~= nil and W.cursor ~= nil,
+        "an icon moved there is out of the flyout at once, on the cursor, for the bar button there to take")
+    W.mouseDown = false
+    Move.Tick(0.02)
+    Move.Tick(0.02)
+    flushAll()
+    W.cursor = nil
+    stack("ActionButton1", 502)
+    NS.Flyouts.Move(NS.Flyouts.At("ActionButton1"), 3, 1)
+    flushAll()
+end
 -- An icon moved by the mouse follows the rules of something added.
 W.mouseDown = true
 drag(entry(one, 1))
