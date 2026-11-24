@@ -389,7 +389,7 @@ local function Lay(p, elapsed)
         end
     end
     local shade = Ghost()
-    shade:SetShown(not p.full and p.target == nil)
+    shade:SetShown(not p.full and p.target == nil and p.between == nil)
     if not p.full then F.Put(unit, shade, F.Slot(p.gap)) end
 end
 
