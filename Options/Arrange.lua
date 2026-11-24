@@ -1,5 +1,5 @@
 local _, ns = ...
--- luacheck: read globals CreateFrame GameTooltip GetBindingText
+-- luacheck: read globals CreateFrame GameTooltip GetBindingText Settings C_Timer
 
 local A = {}
 ns.Arrange = A
@@ -546,4 +546,45 @@ function A.BuildPad(page, scrolled)
     padPage.arrange = p
     Watch()
     A.Refresh()
+end
+
+-- The Controller page, under the addon's own in the game's options beside Automatic Flyouts: what only a
+-- controller needs, said so in its name and in its first words (A.BuildPad). Listed by Options/Auto.lua,
+-- right after its own page, so that it stands after Automatic Flyouts.
+do
+    local UI = {}
+    ns.ControllerUI = UI
+    local page = CreateFrame("Frame")
+    page:Hide()
+    page.name = TEXT.pad
+    UI.panel = page
+
+    function UI.Build()
+        if page.built then return end
+        ns.Start()
+        A.BuildPad(page, ns.OptionsScroller(page))
+        page.built = true
+    end
+
+    -- it scrolls as far as its lowest control
+    function UI.Fit()
+        if page.built then ns.OptionsFit(page, page.arrange and page.arrange.off) end
+    end
+
+    function UI.Register()
+        if Settings and Settings.RegisterCanvasLayoutSubcategory and ns.OptionsCategory then
+            Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, page, TEXT.pad)
+        end
+    end
+
+    page:SetScript("OnShow", function()
+        UI.Build()
+        A.Refresh()
+        -- measured once the game has placed the page in its window
+        C_Timer.After(0, UI.Fit)
+        if ns.OptionsPageShown then ns.OptionsPageShown(page) end
+    end)
+    page:SetScript("OnHide", function()
+        if ns.OptionsPageHidden then ns.OptionsPageHidden() end
+    end)
 end
