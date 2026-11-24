@@ -373,19 +373,6 @@ function M.Step(elapsed)
         for j, frame in ipairs(moving.unit.entries) do
             if j == moving.target then frame:LockHighlight() else frame:UnlockHighlight() end
         end
-        local unit, lit = moving.unit, moving.target
-        local shade = Ghost()
-        if lit and unit.flyout.entries[lit] then
-            shade:SetParent(unit.menu)
-            shade:SetFrameLevel(unit.menu:GetFrameLevel() + 2)
-            shade:SetAlpha(0.6)
-            shade.icon:SetTexture(F.Icon(unit.flyout.entries[lit]))
-            F.Put(unit, shade, F.Slot(moving.at))
-            shade:Show()
-        else
-            shade:Hide()
-        end
-        Lift():SetAlpha(lit and 0.5 or 1)
         Hold(moving, moving.x, moving.y, 1 + (GROW - 1) * moving.grown)
     elseif landing then
         local l = landing
