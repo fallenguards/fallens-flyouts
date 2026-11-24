@@ -943,6 +943,8 @@ do
         and along(entry(one, 1)) == slot(2),
         "pointed at the plus, the flyout opens with a gap nearest the button, where the plus is; nothing faint in it")
     check(p.gap == 1 and p.target == nil, "while the cursor stays on the plus the gap stays there")
+    check(p.catcher.allOf == p.unit.menu and #(p.catcher.points or {}) == 0,
+        "a drop is caught on the strip alone, nothing past it: the bar buttons beside it keep theirs")
     -- Crossing the first icon's edge moves nothing; its middle takes the drop.
     tab.over, p.catcher.over = false, true
     W.mouseX, W.mouseY = point(1.05)
