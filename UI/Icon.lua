@@ -464,8 +464,8 @@ function I.Target() return popup and popup:IsShown() and target or nil end
 
 do
     local HINT = {
-        mouse = "Right-click to change what this button shows (its icon, tooltip and cooldown) and its name.",
-        pad = "In Edit Flyout, RB changes what this button shows (its icon, tooltip and cooldown) and its name.",
+        mouse = "Right-click to change what this button shows.",
+        pad = "In Edit Flyout, RB changes what this button shows.",
         off = "Hints can be turned off in /ff.",
     }
     I.HINT = HINT
