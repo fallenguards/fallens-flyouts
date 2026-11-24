@@ -266,7 +266,7 @@ function Driver()
 end
 
 local catcher, ghost
-local RIM, REST = 0.15, 0.3
+local RIM, REST = 0.15, 0.65
 -- how long the cursor may be off the plus and the flyout before the flyout shuts again
 local AWAY = 0.25
 -- the catcher's reach past the strip, in the strip's measure
