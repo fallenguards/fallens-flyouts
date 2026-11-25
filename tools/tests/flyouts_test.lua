@@ -4851,25 +4851,29 @@ do
     check(up.icon.text == "Right-click a flyout's bar button to give it an icon and a name of its own."
         and up.icon.point[2] == up.make and up.setup.point[2] == up.icon,
         "under it, a line on the right-click that gives a flyout an icon and a name: " .. tostring(up.icon.text))
-    check(up.auto.text:find("You can also use these preset flyouts.", 1, true) == 1
-        and up.auto.text:find("keeps itself filled with what you have of that kind", 1, true) ~= nil
+    check(up.auto.text:find("Each one keeps itself filled with what you have of that kind", 1, true) == 1
         and up.auto.text:find("These fill themselves", 1, true) == nil,
-        "and then, in words that cannot be read as part of that line, what the preset flyouts are: " .. tostring(up.auto.text))
+        "what the preset flyouts are, in words that cannot be read as part of that line: " .. tostring(up.auto.text))
     -- Optional setup: the presets and the cooldown setting only; the rest is in the settings.
     local closed = up.h
     check(up.setup.label.text == "Optional setup" and not up.optional:IsShown()
         and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-closed"
-        and up.auto.point[2] == up.optional and up.last:GetParent() == up.optional,
+        and up.presetsHead.point[2] == up.optional and up.last:GetParent() == up.optional,
         "under them \"Optional setup\", shut at first, with the toggle the game's settings list has; the presets and "
             .. "the one setting are in it")
+    -- Presets under a heading of their own, apart from the show-last toggle.
+    check(up.presetsHead.text == "Preset flyouts" and up.auto.point[2] == up.presetsHead
+        and up.buttonsHead.text == "Flyout buttons" and up.last.point[2] == up.buttonsHead,
+        "in it a heading for each part: the presets, then the flyouts' bar buttons with the box under its own")
     check(up.more.text == "You can change these and more at any time. Press Escape, then choose Options, AddOns, and "
-        .. "Fallen's Flyouts, or type /ff.", "at the foot, that these and more can be changed any time, and how to get "
-            .. "there: " .. tostring(up.more.text))
-    check(up.h == 34 + up.make:GetStringHeight() + 12 + up.icon:GetStringHeight() + 12 + 22 + 12
-        + up.more:GetStringHeight() + 12 + 22 + 14, "shut, it is as high as its words need: " .. tostring(up.h))
+        .. "Fallen's Flyouts, or type /ff." and up.more.point[2] == up.last,
+        "at its end, that these and more can be changed any time, and how to get there: " .. tostring(up.more.text))
+    check(up.h == 34 + up.make:GetStringHeight() + 12 + up.icon:GetStringHeight() + 12 + 22 + 12 + 22 + 14,
+        "shut, the window holds only the two lines and the heading: " .. tostring(up.h))
     up.setup.scripts.OnClick(up.setup)
     check(up.optional:IsShown() and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-open"
-        and up.h == closed + 12 + up.auto:GetStringHeight() + 12 + NS.Art.ICON + 16 + 6 + up.last:GetHeight(),
+        and up.h == closed + 12 + up.presetsHead:GetStringHeight() + 6 + up.auto:GetStringHeight() + 12 + NS.Art.ICON
+            + 16 + 12 + up.buttonsHead:GetStringHeight() + 3 + up.last:GetHeight() + 12 + up.more:GetStringHeight(),
         "a click on the heading opens it, and the window grows by what it holds: " .. tostring(up.h))
     local names = {}
     for i, icon in ipairs(up.icons) do names[i] = icon.kind.name end
