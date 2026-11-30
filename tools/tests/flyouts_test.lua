@@ -171,6 +171,63 @@ do
     flushAll()
 end
 
+print("the window's Advanced side: words of one's own for the bar button's tooltip")
+do
+    -- A player's ask, passed on by him (2026-11-30): "when hovering over the initial button on the flyout, it's
+    -- showing the tooltip for whatever was there before turned into a flyout. You already allow changing the icon
+    -- & button text, can you have it so you can also set the shown tooltip text". His own, of the window: "maybe
+    -- have tabs on the side, and have an \"Advanced settings\" cogwheel tab", "for things like tooltip info".
+    local F = NS.Flyouts
+    local Icon = NS.Icon
+    local record = F.At("ActionButton1")
+    local function hover()
+        W.tip, W.tipLines = nil, nil
+        GameTooltip:SetOwner(host, "ANCHOR_RIGHT")
+        GameTooltip:SetAction(1)
+        local lines = {}
+        for i, line in ipairs(W.tipLines or {}) do lines[i] = tostring(line[1]) end
+        GameTooltip:Hide()
+        return table.concat(lines, " / ")
+    end
+    local plain = hover()
+    rightClick(host)
+    check(Icon.tabs ~= nil and #Icon.tabs == 2 and Icon.tabs[1]:IsShown() and Icon.tabs[2]:IsShown()
+        and Icon.tabs[1].template == "RightSideTabTemplate" and Icon.tabs[1].tooltip == "Icon and name"
+        and Icon.tabs[2].tooltip == "Advanced settings" and Icon.tabs[2].art.texture:find("Gear", 1, true) ~= nil,
+        "the window has two tabs down its side, the game's own of its spellbook: Icon and name, and Advanced "
+            .. "settings with a cog")
+    check(Icon.tabs[1]:GetChecked() and not Icon.tabs[2]:GetChecked() and not Icon.advanced:IsShown()
+        and Icon.own:IsShown() and Icon.reset:IsShown(), "it opens on the icons, as it always did")
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    check(Icon.tabs[2]:GetChecked() and not Icon.tabs[1]:GetChecked() and Icon.advanced:IsShown()
+        and not Icon.own:IsShown() and not Icon.reset:IsShown() and not Icon.search:IsShown(),
+        "a click on the cog shows the Advanced side in the icons' place")
+    check(Icon.advanced.head.text == "Tooltip" and Icon.tipBox ~= nil and (Icon.tipBox:GetText() or "") == ""
+        and Icon.tipBox.maxLetters == F.TIP_LETTERS, "on it a box for the tooltip's words, empty for a flyout with none")
+    Icon.tipBox:SetText("  My pet |cffff0000spells|r  ")
+    window:OkayButton_OnClick()
+    check(F.Tip(record) == "My pet cffff0000spellsr" and not window:IsShown(),
+        "Okay keeps the words with the flyout, without the game's own codes: " .. tostring(F.Tip(record)))
+    check(hover():find("My pet cffff0000spellsr", 1, true) == 1,
+        "the bar button's tooltip is those words now: " .. hover())
+    F.SetName(record, "Pets")
+    check(hover():find("Pets / My pet cffff0000spellsr", 1, true) == 1,
+        "under the flyout's name where it has one: " .. hover())
+    F.SetName(record, "")
+    rightClick(host)
+    check(Icon.tabs[1]:GetChecked() and not Icon.advanced:IsShown() and Icon.tipBox:GetText() == "My pet cffff0000spellsr",
+        "opened again it is on the icons, and the box holds the words")
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    Icon.tipBox:SetText("other words")
+    window:CancelButton_OnClick()
+    check(F.Tip(record) == "My pet cffff0000spellsr", "Cancel leaves the words as they were")
+    rightClick(host)
+    Icon.tipBox:SetText("")
+    window:OkayButton_OnClick()
+    check(F.Tip(record) == nil and hover() == plain, "the box emptied, the button has its own tooltip again: " .. hover())
+    Icon.tabs[1].scripts.OnClick(Icon.tabs[1])
+end
+
 print("the last one used on the flyout's bar button")
 do
     -- A player's ask, passed on by him (2026-11-25): "someone requested the flyout icon to change to be whatever

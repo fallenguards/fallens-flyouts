@@ -1935,6 +1935,26 @@ function F.SetName(flyout, text)
 end
 F.NAME_LETTERS = NAME_LETTERS
 
+-- Words of the player's own for the tooltip of a flyout's bar button, in place of the tooltip of what the
+-- button holds; none, and the button's own tooltip shows as ever.
+-- A player's ask, passed on by him (2026-11-30): "when hovering over the initial button on the flyout, it's
+-- showing the tooltip for whatever was there before turned into a flyout. You already allow changing the icon
+-- & button text, can you have it so you can also set the shown tooltip text". His own, of the window: "maybe
+-- have tabs on the side, and have an \"Advanced settings\" cogwheel tab", "for things like tooltip info".
+F.TIP_LETTERS = 200
+function F.Tip(flyout)
+    local words = flyout and flyout.tip
+    if type(words) == "string" and words ~= "" then return words end
+end
+function F.SetTip(flyout, text)
+    if not flyout then return false end
+    local words = ""
+    -- no codes of the game's own (colors, links, pictures) are taken from what is typed
+    if type(text) == "string" then words = text:gsub("|", ""):match("^%s*(.-)%s*$") end
+    flyout.tip = words ~= "" and words or nil
+    return true
+end
+
 -- the "?" icon, as for a macro, means the ability's own icon
 local QUESTION = 134400
 

@@ -2,6 +2,9 @@
 
 ## [1.1.10] - 2026-11-30
 
+### Added
+- The right-click window of a flyout's bar button has an "Advanced settings" tab, where you can write your own tooltip for the button.
+
 ### Changed
 - "Hide items I have none of" is now off unless you tick it, so in a flyout you made by hand an item you have none of stays, grayed. Automatic flyouts are unchanged and still show only what is in your bags.
 
