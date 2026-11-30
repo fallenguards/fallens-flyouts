@@ -4,6 +4,7 @@
 
 ### Fixed
 - Adding to a button whose old flyout had nothing left to show now keeps the button's own item in the flyout.
+- A "forbidden object" error that could come up at random no longer does.
 
 ## [1.1.9] - 2026-11-26
 

@@ -6104,6 +6104,27 @@ do
     flushAll()
 end
 
+print("a frame the game keeps from addons without saying so is passed over when every frame is asked")
+do
+    -- A forbidden frame whose IsForbidden says false must not break the frame walk.
+    local Bars = NS.Bars
+    local before = #Bars.All(true)
+    local barred = CreateFrame("CheckButton", "TESTBarredFrame", UIParent)
+    barred.barred = true
+    local ok, found = pcall(Bars.All, true)
+    check(ok and #found == before and before > 0,
+        "the walk goes on past it and finds the bars' buttons as before: " .. tostring(ok and #found or found))
+    local named, isButton = pcall(Bars.Named, "TESTBarredFrame")
+    check(named and isButton == nil, "asked for by name, it is no bar button, and no error")
+    Bars.ForgetCopies()
+    check(pcall(Bars.Copies) == true, "nor does the search for the bind dialog's copies stop at it")
+    for i = #W.all, 1, -1 do
+        if W.all[i] == barred then table.remove(W.all, i) end
+    end
+    W.frames.TESTBarredFrame, _G.TESTBarredFrame = nil, nil
+    Bars.ForgetCopies()
+end
+
 -- what ships names nobody else's addon and nothing of the dev folder
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")
