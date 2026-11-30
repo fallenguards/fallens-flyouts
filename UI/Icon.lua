@@ -36,10 +36,14 @@ local TEXT = {
     },
     tipPrompt = "Tooltip text",
     last = "Make flyout icon the last used ability:",
-    lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
-        .. "you pick another. \"Off\" is for this flyout. \"All flyouts\" is \"Show the last one used on its "
-        .. "button\" in the settings.",
-    lastPicks = { off = "Off", one = "This flyout only", all = "All flyouts" },
+    lastAll = "Default for all flyouts:",
+    lastDefault = "Default (%s)",
+    lastOn = "On",
+    lastOff = "Off",
+    lastTip = "This flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, "
+        .. "until you pick another. \"On\" and \"Off\" are for this flyout alone, whatever the default is.",
+    lastAllTip = "What every flyout set to \"Default\" does. This is \"Show the last one used on its button\" in "
+        .. "the settings.",
 }
 I.TEXT = TEXT
 local BANK = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
@@ -60,9 +64,10 @@ local COG = "Interface\\Icons\\INV_Misc_Gear_01"
 local ADV_X, ADV_Y, ADV_GAP, TIP_W, TIP_H = 24, 79, 8, 470, 90
 -- what the tooltip can be, in the order its drop down lists them, and the drop down's width
 local TIP_MODES, TIP_DROP = { "ability", "name", "text" }, 220
--- The row of the last one used on the Advanced side: where it stands, under the tooltip's part with its box;
--- its drop down's choices in their order, and the drop down's width
-local LAST_Y, LAST_PICKS, LAST_DROP = 200, { "off", "one", "all" }, 170
+-- The two rows of the last one used on the Advanced side: where the first stands, under the tooltip's part
+-- with its box, how far under it the second, and the width of their drop downs; the choices of each in order
+local LAST_Y, LAST_ROW, LAST_DROP = 200, 34, 150
+local LAST_PICKS, LAST_ALLS = { "default", "on", "off" }, { "on", "off" }
 
 local popup, target
 -- the row, the reset button, the search box, and the icon of the flyout picked in the row
@@ -70,8 +75,9 @@ local own, reset, search, pending
 -- the two tabs, the Advanced side, its box for the tooltip's words, which side is up, and what the tooltip is
 -- to be as picked in the window
 local tabs, advanced, tipBox, side, tipMode
--- the last one used as picked in the window: "off", "one" (this flyout only) or "all" (every flyout)
-local lastPick
+-- the last one used as picked in the window: for this flyout ("default", "on" or "off"), and the default
+-- every flyout goes by (true or false)
+local lastPick, lastAll
 
 local function Usable(text)
     if issecretvalue and issecretvalue(text) then return false end
@@ -304,47 +310,44 @@ local function TipMode(mode)
 end
 I.TipMode = TipMode
 
--- The last one used on its button, as one choice: off, on for this flyout only, or on for all flyouts (the
--- setting itself, in step with the settings page).
+-- The last one used on its button: a default every flyout goes by (the setting itself, in step with the
+-- settings page) and this flyout's own choice over it, both set from this window.
 -- His words (2026-11-30): "the advanced settings should also let one pick whether to show last used ability
 -- from the flyout ... like we do in our settings menu (ofc they should be syncd). and allow picking whether true
 -- for this specific flyout or all flyouts. aka allow an exception to be made for a specific flyout from its
 -- advanced settings."
--- His snip of a box, a second drop down and a note for it (2026-11-30): "terrible UI. why not just have a
--- \"Make flyout icon the last used ability: \" with a dropdown that defaults to \"Off\"".
--- How it stands for a flyout now: "all" with the setting on (and no choice of its own against it), "one" where
--- it is on for this flyout alone, else "off".
+-- Of one drop down of Off, This flyout only and All flyouts for it (2026-11-30): "is this going to be too
+-- confusing for users? i feel like we should have a general default for all flyouts, but then also be able to
+-- override for individual flyouts. but be able to control the general flyout behavior from there too."
+-- How it stands for a flyout: its own choice ("on" or "off") where it has one, else "default".
 local function LastState(flyout)
-    if not F.ShowsLast(flyout) then return "off" end
-    if flyout.showLast == true and not F.ShowLast() then return "one" end
-    return "all"
+    if flyout.showLast == true then return "on" end
+    if flyout.showLast == false then return "off" end
+    return "default"
 end
 I.LastState = LastState
+local function LastWord(on) return on and TEXT.lastOn or TEXT.lastOff end
 local function LastPick(pick)
     lastPick = pick
     advanced.last:GenerateMenu()
 end
 I.LastPick = LastPick
--- what was picked is set, where it is another than how it stands
-local function SetLast(flyout, pick)
-    if pick == LastState(flyout) then return end
-    local on = F.ShowLast()
-    local ok, why = true, nil
-    if pick == "all" then
-        F.SetShowsLast(flyout, nil)
-        if not on then ok, why = F.SetShowLast(true) end
-    elseif pick == "one" then
-        -- this one alone: the setting off, and this flyout's own choice on
-        if on then ok, why = F.SetShowLast(false) end
-        if ok then F.SetShowsLast(flyout, true) end
-    elseif on then
-        -- Off with the setting on: off for this flyout alone, kept with it. The window is this flyout's, and
-        -- the other flyouts stay as they are (the setting itself is turned off on the settings page).
-        F.SetShowsLast(flyout, false)
-    else
-        F.SetShowsLast(flyout, nil)
+-- the default as picked in the window; this flyout's drop down names it in its "Default (...)" choice
+local function LastAll(key)
+    lastAll = key == "on"
+    advanced.lastAll:GenerateMenu()
+    advanced.last:GenerateMenu()
+end
+I.LastAll = LastAll
+-- on Okay: the default where it is another than it was, and this flyout's own choice
+local function SetLast(flyout, pick, all)
+    if all ~= F.ShowLast() then
+        local ok, why = F.SetShowLast(all)
+        if not ok and why then ns.Warn(why) end
     end
-    if not ok and why then ns.Warn(why) end
+    local on
+    if pick == "on" then on = true elseif pick == "off" then on = false end
+    F.SetShowsLast(flyout, on)
 end
 
 -- the window opens on the icon the button shows now
@@ -424,7 +427,8 @@ local function OnShow(self)
     tabs[1].art:SetTexture(self.opened)
     tipBox:SetText(target.tip or "")
     TipMode(F.TipMode(target))
-    LastPick(LastState(target))
+    lastPick = LastState(target)
+    LastAll(F.ShowLast() and "on" or "off")
     Side(1)
 end
 
@@ -444,7 +448,7 @@ local function Okay(self)
     local flyout, icon, opened, picked = target, Chosen(), self.opened, pending
     local name = self.BorderBox.IconSelectorEditBox:GetText()
     local words, mode = tipBox:GetText(), tipMode
-    local last = lastPick
+    local last, all = lastPick, lastAll
     IconSelectorPopupFrameTemplateMixin.OkayButton_OnClick(self)
     if not flyout then return end
     -- a kind of the player's own (from the settings page): its name and icon, kept with the kind
@@ -461,7 +465,7 @@ local function Okay(self)
     local named, whyNot = F.SetName(flyout, name)
     if not named and whyNot then ns.Warn(whyNot) end
     F.SetTip(flyout, mode, words)
-    SetLast(flyout, last)
+    SetLast(flyout, last, all)
     if picked then
         local ok, why = F.Lead(flyout, picked)
         if not ok and why then ns.Warn(why) end
@@ -645,22 +649,39 @@ local function Build()
     advanced.box = scroll
     tipBox:SetAutoFocus(false)
     tipBox:SetMaxLetters(F.TIP_LETTERS)
-    -- the last one used: one row, its words and the game's drop down beside them
+    -- The last one used: two rows in fixed columns, each its words and the game's drop down. The first is this
+    -- flyout's, the second the default every flyout goes by.
     advanced.lastLabel = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     advanced.lastLabel:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, -LAST_Y)
     advanced.lastLabel:SetText(TEXT.last)
-    advanced.last = CreateFrame("DropdownButton", nil, advanced, "WowStyle1DropdownTemplate")
-    advanced.last:SetPoint("LEFT", advanced.lastLabel, "RIGHT", ADV_GAP, 0)
-    advanced.last:SetWidth(LAST_DROP)
-    advanced.last:HookScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(TEXT.lastTip, 1, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    advanced.last:HookScript("OnLeave", HideTip)
-    advanced.last:SetupMenu(function(_, root)
+    advanced.lastAllLabel = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    advanced.lastAllLabel:SetPoint("TOPLEFT", advanced.lastLabel, "TOPLEFT", 0, -LAST_ROW)
+    advanced.lastAllLabel:SetText(TEXT.lastAll)
+    local column = math.max(advanced.lastLabel:GetStringWidth(), advanced.lastAllLabel:GetStringWidth()) + ADV_GAP
+    local function Row(label, tip, fill)
+        local drop = CreateFrame("DropdownButton", nil, advanced, "WowStyle1DropdownTemplate")
+        drop:SetPoint("LEFT", label, "LEFT", column, 0)
+        drop:SetWidth(LAST_DROP)
+        drop:HookScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(tip, 1, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        drop:HookScript("OnLeave", HideTip)
+        drop:SetupMenu(fill)
+        return drop
+    end
+    advanced.last = Row(advanced.lastLabel, TEXT.lastTip, function(_, root)
         local function IsOn(pick) return lastPick == pick end
-        for _, pick in ipairs(LAST_PICKS) do root:CreateRadio(TEXT.lastPicks[pick], IsOn, LastPick, pick) end
+        for _, pick in ipairs(LAST_PICKS) do
+            local words = LastWord(pick == "on")
+            if pick == "default" then words = TEXT.lastDefault:format(LastWord(lastAll)) end
+            root:CreateRadio(words, IsOn, LastPick, pick)
+        end
+    end)
+    advanced.lastAll = Row(advanced.lastAllLabel, TEXT.lastAllTip, function(_, root)
+        local function IsOn(key) return (key == "on") == (lastAll == true) end
+        for _, key in ipairs(LAST_ALLS) do root:CreateRadio(LastWord(key == "on"), IsOn, LastAll, key) end
     end)
     I.popup, I.own, I.reset, I.search = popup, own, reset, search
     I.tabs, I.advanced, I.tipBox = tabs, advanced, tipBox
