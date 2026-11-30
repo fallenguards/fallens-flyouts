@@ -3790,13 +3790,31 @@ function F.Discard(flyout)
         inHand[flyout] = nil
         return false
     end
+    -- Kept for another button that holds the ability only where that button is in view: the flyout goes to it
+    -- (F.Follow finds buttons in view alone). It was kept for a button on a bar out of view too, where it showed
+    -- nowhere, and was back the moment the ability went onto a bar in view again.
+    -- His recording and words (2026-11-30): "clearly i removed a flyout from my action bars bc i no longer wanted
+    -- it. yet i drag a spell to that spot and it converts to the old flyout."
+    -- His log: the button lifted, "a flyout follows its action: ... to off the bars", and no removal, four times.
+    -- While the bars themselves are put away (the game's bind dialog shows copies of them) none is in view, and
+    -- any button that holds it keeps it, as before. Read off the button's bar, not the button: the game hides a
+    -- button of its own that holds nothing.
+    local host = Bars.Named(flyout.host)
+    local bar = host and host:GetParent()
+    local away = not (bar and bar:IsVisible())
+    local unseen
     for _, button in ipairs(Bars.All()) do
         if Bars.Holds(button, flyout.main) then
-            -- said in the log: a flyout kept after its button was done away with is kept for this
-            ns.Log(("the button of %s was let go of, but %s holds that ability still: its flyout is kept for it")
-                :format(Name(flyout.main), tostring(button:GetName())))
-            return false
+            if away or button:IsVisible() then
+                ns.Log(("the button of %s was let go of, but %s holds that ability still: its flyout is kept for it")
+                    :format(Name(flyout.main), tostring(button:GetName())))
+                return false
+            end
+            unseen = unseen or button:GetName()
         end
+    end
+    if unseen then
+        ns.Log(("%s holds %s still, out of view: that keeps no flyout"):format(tostring(unseen), Name(flyout.main)))
     end
     -- on a page of Action Bar 1 out of view it is on a button still
     if F.Sleeps(flyout) then

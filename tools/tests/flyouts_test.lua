@@ -4754,6 +4754,33 @@ do
     fire("ACTIONBAR_SLOT_CHANGED", 11)
     settle()
 
+    -- The same ability on a button of a bar out of view as well: done away with by hand, the flyout is removed
+    -- all the same, and does not come back with the ability.
+    -- His recording and words (2026-11-30): "clearly i removed a flyout from my action bars bc i no longer wanted
+    -- it. yet i drag a spell to that spot and it converts to the old flyout."
+    stack("ActionButton9", 902)
+    flyout = F3.At("ActionButton9")
+    local unseen = W.frames.ActionButton12
+    W.placed[12] = 901
+    fire("ACTIONBAR_SLOT_CHANGED", 12)
+    unseen.shown = false
+    settle()
+    check(alive() and F3.At("ActionButton9") == flyout and not unseen:IsVisible() and select(2, GetActionInfo(12)) == 901,
+        "a flyout on a button, and its ability on a button out of view as well")
+    PickupAction(9)
+    settle()
+    ClearCursor()
+    settle()
+    check(not alive() and F3.At("ActionButton9") == nil,
+        "its button dragged off the bar and let go of: the flyout is removed, whatever a bar out of view holds")
+    fromBook(901, 9)
+    check(select(2, GetActionInfo(9)) == 901 and F3.At("ActionButton9") == nil and #F3.List() == 0,
+        "the ability dragged from the spellbook onto that spot again: a plain button, the old flyout is not back")
+    unseen.shown = true
+    W.placed[12] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 12)
+    settle()
+
     -- the same ability on two buttons: one done away with, the flyout stays with the other
     stack("ActionButton9", 902)
     flyout = F3.At("ActionButton9")
