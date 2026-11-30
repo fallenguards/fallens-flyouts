@@ -3520,6 +3520,24 @@ local function Append(flyout, entry)
     full[#full + 1] = new
 end
 
+-- A flyout that shows nothing (every item left in it one the player has none of) leaves its button looking
+-- like any other. Something added on that button is then a flyout made, as the player sees it: the button's
+-- own ability goes in first, as in a new one, where the old flyout no longer holds it (its icon was taken off
+-- once). It was added to what was left of the old one alone, and the flyout opened without the button's own.
+-- His words (2026-11-26): "why is dragging mana ptotion on bandage not keeping bandage in the flyout", "it just
+-- stays as flyout icon but expanding icon nada".
+-- One that shows icons is left as it is: its own icon taken off by hand stays off.
+function F.Bare(flyout)
+    if not flyout.main or #flyout.entries > 0 then return false end
+    return not Has(flyout, flyout.main)
+end
+-- the button's own ability into its flyout again, first
+function F.LeadIn(flyout)
+    Append(flyout, flyout.main)
+    local full = Full(flyout)
+    table.insert(full, 1, table.remove(full))
+end
+
 function F.Stack(button, entry)
     if InCombatLockdown() then return nil, TEXT.fight end
     if not list then return nil end
@@ -3535,10 +3553,13 @@ function F.Stack(button, entry)
     end
     if flyout then
         if flyout.auto then return nil, TEXT.auto end
-        if #Full(flyout) >= MAX then return nil, TEXT.full end
+        local bare = F.Bare(flyout)
+        if bare and Same(flyout.main, entry) then return nil, TEXT.twice end
+        if #Full(flyout) + (bare and 1 or 0) >= MAX then return nil, TEXT.full end
         if Has(flyout, entry) then return nil, TEXT.twice end
         flyout.host, flyout.slot = name, F.SlotOn(button)
         Run(flyout).lost = nil
+        if bare then F.LeadIn(flyout) end
     else
         if Same(main, entry) then return nil, TEXT.twice end
         -- made now: it picks by New flyouts pick with (F.Faces)
@@ -3564,7 +3585,9 @@ function F.StackLed(main, entry, button)
     if flyout and flyout.auto then return nil, TEXT.auto end
     if flyout then
         if not Has(flyout, entry) then
-            if #Full(flyout) >= MAX then return nil, TEXT.full end
+            local bare = F.Bare(flyout)
+            if #Full(flyout) + (bare and 1 or 0) >= MAX then return nil, TEXT.full end
+            if bare then F.LeadIn(flyout) end
             Append(flyout, entry)
         end
     else

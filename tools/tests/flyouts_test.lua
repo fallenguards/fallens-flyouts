@@ -6229,6 +6229,78 @@ do
         "each row a pair: ranks and items, then the two of the last one used, then hints")
 end
 
+print("a button whose flyout shows nothing: an item added there makes a flyout of the button's own and it")
+do
+    -- His words (2026-11-26): "why is dragging mana ptotion on bandage not keeping bandage in the flyout", "it just
+    -- stays as flyout icon but expanding icon nada".
+    local F = NS.Flyouts
+    local hadPlaced, hadBags = W.placed, W.bags
+    W.placed = W.placed or {}
+    local host = "ActionButton11"
+    local function ids(flyout)
+        local out = {}
+        for i, entry in ipairs(flyout and flyout.entries or {}) do out[i] = tostring(entry.id) end
+        return table.concat(out, " ")
+    end
+    local function bags(list)
+        W.bags = list
+        fire("BAG_UPDATE_DELAYED")
+        flushAll()
+    end
+    local function stackItem(id)
+        W.cursor = { "item", id }
+        fire("ACTIONBAR_SHOWGRID")
+        local tab = tabOf(host)
+        tab.scripts.OnReceiveDrag(tab)
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        flushAll()
+    end
+    -- a bandage on the button (701), and a flyout of it and another kind of bandage (702)
+    W.bags = { 701, 702, 703 }
+    W.placed[11] = { "item", 701 }
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    flushAll()
+    stackItem(702)
+    local own = F.At(host)
+    check(own ~= nil and ids(own) == "701 702", "a flyout of the item on a button and one more: " .. ids(own))
+    -- the button's own icon taken off the flyout once, and none left of the other: nothing to show
+    F.Remove(own, 1)
+    bags({ 701, 703 })
+    check(F.At(host) == nil and #F.Full(own) == 1,
+        "the button's own icon taken off and none left of the other item, the flyout shows nothing: a plain button")
+    stackItem(703)
+    check(F.At(host) == own and ids(own) == "701 703" and #F.Full(own) == 3,
+        "a potion dropped on its plus: the flyout holds the button's own, first, and the potion: " .. ids(own))
+    bags({ 701, 702, 703, 704 })
+    check(ids(own) == "701 702 703", "the item left out comes back to it when there is some again: " .. ids(own))
+    -- a flyout that shows icons is left as it is: its own icon taken off by hand stays off
+    F.Remove(own, 1)
+    stackItem(704)
+    check(ids(own) == "702 703 704", "one that shows icons keeps its own icon off when another is added: " .. ids(own))
+    -- the other way in (Add to Flyout in gamepad mode), from showing nothing again
+    F.Remove(own, 3)
+    F.Remove(own, 2)
+    bags({ 701, 703 })
+    check(F.At(host) == nil and #F.Full(own) == 1, "showing nothing again")
+    local led = F.StackLed({ kind = "item", id = 701 }, { kind = "item", id = 703 }, W.frames[host])
+    flushAll()
+    check(led == own and ids(own) == "701 703", "added by the button's ability, the same: " .. ids(own))
+    -- the bandage itself dropped there is refused: it is the button's own
+    F.Remove(own, 2)
+    F.Remove(own, 1)
+    check(F.At(host) == nil and #F.Full(own) == 1, "and showing nothing once more")
+    local errorsBefore = #W.errors
+    stackItem(701)
+    check(#F.Full(own) == 1 and #W.errors == errorsBefore + 1 and W.errors[#W.errors] == "That is in the flyout already.",
+        "the button's own item dropped on it is refused as ever: " .. tostring(W.errors[#W.errors]))
+    F.Forget(own)
+    W.placed[11] = nil
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    W.placed, W.bags = hadPlaced, hadBags
+    flushAll()
+end
+
 -- what ships names nobody else's addon and nothing of the dev folder
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")
