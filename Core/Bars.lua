@@ -102,12 +102,28 @@ end
 -- of the same name. The game's spellbook entries have a GetName of their own (a spell's name), which
 -- fails on an entry with no spell.
 local FrameName, FrameIsType = UIParent.GetName, UIParent.IsObjectType
-local function IsButton(frame)
+-- A frame the game keeps from addons raises an error at any call on it, and its IsForbidden does not always say
+-- so beforehand. A player's report (issue 1, 2026-11-30): "Attempt to access forbidden object from code tainted
+-- by an AddOn" from the type test here, on a frame whose IsForbidden had answered false, at a walk of every
+-- frame there is. So a frame found that way is asked everything guarded: one that raises an error is no action
+-- button, and is passed over.
+local function Asked(frame)
+    if frame:IsForbidden() then return false end
     -- the cheap and certain test first: anything but a check button is no action button
     if not FrameIsType(frame, "CheckButton") then return false end
     local name = FrameName(frame)
     return type(name) == "string" and frame:IsProtected() and not name:find(DIALOG_COPIES)
         and frame:GetAttribute("type") == "action" and B.Slot(frame) ~= nil
+end
+local function IsButton(frame)
+    local ok, yes = pcall(Asked, frame)
+    return ok and yes == true
+end
+-- one of the bind dialog's copies of a bar button, asked the same way
+local function CopyAsked(frame)
+    if frame:IsForbidden() or not FrameIsType(frame, "CheckButton") then return false end
+    local name = FrameName(frame)
+    return type(name) == "string" and name:find(DIALOG_COPIES) ~= nil
 end
 
 -- The copies of the bar's buttons that the game's bind dialog shows while it is up (the bar itself is
@@ -121,10 +137,8 @@ local function CopyList()
     copyList = {}
     local frame = EnumerateFrames()
     while frame do
-        if not frame:IsForbidden() and FrameIsType(frame, "CheckButton") then
-            local name = FrameName(frame)
-            if type(name) == "string" and name:find(DIALOG_COPIES) then copyList[#copyList + 1] = frame end
-        end
+        local ok, copy = pcall(CopyAsked, frame)
+        if ok and copy == true then copyList[#copyList + 1] = frame end
         frame = EnumerateFrames(frame)
     end
     return copyList
@@ -151,7 +165,7 @@ local function Scan()
     local found = {}
     local frame = EnumerateFrames()
     while frame do
-        if not frame:IsForbidden() and IsButton(frame) then found[#found + 1] = frame end
+        if IsButton(frame) then found[#found + 1] = frame end
         frame = EnumerateFrames(frame)
     end
     table.sort(found, function(a, b) return a:GetName() < b:GetName() end)
@@ -172,7 +186,7 @@ B.Scan = Scan
 function B.Named(name)
     local frame = type(name) == "string" and _G[name]
     if type(frame) ~= "table" or type(frame.IsObjectType) ~= "function" then return nil end
-    if frame:IsForbidden() or not IsButton(frame) then return nil end
+    if not IsButton(frame) then return nil end
     return frame
 end
 

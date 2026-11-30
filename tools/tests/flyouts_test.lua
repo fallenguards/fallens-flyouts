@@ -6301,6 +6301,29 @@ do
     flushAll()
 end
 
+print("a frame the game keeps from addons without saying so is passed over when every frame is asked")
+do
+    -- A player's report (issue 1, 2026-11-30): Bars.lua:107: bad argument #1 to 'FrameIsType' (Attempt to access
+    -- forbidden object from code tainted by an AddOn), out of a fight, at the walk of every frame the addon makes
+    -- to find the bars' buttons; the frame's IsForbidden had answered false.
+    local Bars = NS.Bars
+    local before = #Bars.All(true)
+    local barred = CreateFrame("CheckButton", "TESTBarredFrame", UIParent)
+    barred.barred = true
+    local ok, found = pcall(Bars.All, true)
+    check(ok and #found == before and before > 0,
+        "the walk goes on past it and finds the bars' buttons as before: " .. tostring(ok and #found or found))
+    local named, isButton = pcall(Bars.Named, "TESTBarredFrame")
+    check(named and isButton == nil, "asked for by name, it is no bar button, and no error")
+    Bars.ForgetCopies()
+    check(pcall(Bars.Copies) == true, "nor does the search for the bind dialog's copies stop at it")
+    for i = #W.all, 1, -1 do
+        if W.all[i] == barred then table.remove(W.all, i) end
+    end
+    W.frames.TESTBarredFrame, _G.TESTBarredFrame = nil, nil
+    Bars.ForgetCopies()
+end
+
 -- what ships names nobody else's addon and nothing of the dev folder
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")

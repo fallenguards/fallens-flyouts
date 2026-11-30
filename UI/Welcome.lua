@@ -537,6 +537,7 @@ W.CHANGES = {
         { name = "Fixed", items = {
             "Adding to a button whose old flyout had nothing left to show now keeps the button's own item in " ..
                 "the flyout.",
+            "A \"forbidden object\" error that could come up at random no longer does.",
         } },
     } },
     { version = "1.1.9", date = "2026-11-26", parts = {

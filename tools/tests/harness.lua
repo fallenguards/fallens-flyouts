@@ -275,7 +275,15 @@ function Frame:GetID() return self.id or 0 end
 function Frame:GetParent() return self.parent end
 function Frame:SetParent(parent) self.parent = parent end
 function Frame:IsForbidden() return false end
-function Frame:IsObjectType(t) return self.otype == t end
+-- A frame marked `barred` is one the game keeps from addons though its IsForbidden says no (a player's report,
+-- 2026-11-30): asked its type, it raises the client's error.
+function Frame:IsObjectType(t)
+    if self.barred then
+        error("bad argument #1 to '?' (Attempt to access forbidden object from code tainted by an AddOn - Usage: "
+            .. "local isType = self:IsObjectType(objectType))", 2)
+    end
+    return self.otype == t
+end
 function Frame:IsProtected() return self.protected or false end
 function Frame:GetWidth() return self.w or 100 end
 function Frame:GetHeight() return self.h or 40 end
