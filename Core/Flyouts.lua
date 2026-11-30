@@ -3643,13 +3643,22 @@ function F.Discard(flyout)
         inHand[flyout] = nil
         return false
     end
+    local host = Bars.Named(flyout.host)
+    local bar = host and host:GetParent()
+    local away = not (bar and bar:IsVisible())
+    local unseen
     for _, button in ipairs(Bars.All()) do
         if Bars.Holds(button, flyout.main) then
-            -- said in the log: a flyout kept after its button was done away with is kept for this
-            ns.Log(("the button of %s was let go of, but %s holds that ability still: its flyout is kept for it")
-                :format(Name(flyout.main), tostring(button:GetName())))
-            return false
+            if away or button:IsVisible() then
+                ns.Log(("the button of %s was let go of, but %s holds that ability still: its flyout is kept for it")
+                    :format(Name(flyout.main), tostring(button:GetName())))
+                return false
+            end
+            unseen = unseen or button:GetName()
         end
+    end
+    if unseen then
+        ns.Log(("%s holds %s still, out of view: that keeps no flyout"):format(tostring(unseen), Name(flyout.main)))
     end
     -- on a page of Action Bar 1 out of view it is on a button still
     if F.Sleeps(flyout) then
