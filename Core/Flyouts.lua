@@ -1941,17 +1941,33 @@ F.NAME_LETTERS = NAME_LETTERS
 -- showing the tooltip for whatever was there before turned into a flyout. You already allow changing the icon
 -- & button text, can you have it so you can also set the shown tooltip text". His own, of the window: "maybe
 -- have tabs on the side, and have an \"Advanced settings\" cogwheel tab", "for things like tooltip info".
+-- What the button's tooltip is: "ability" (the tooltip of what the button holds, as ever), "name" (the flyout's
+-- name alone, as a macro with only an icon shows its name; with no name, no tooltip at all), or "text" (words of
+-- the player's own, under the name).
+-- His words (2026-11-30): "but the advanced tootlip has no way to show nothing like a regular macro with just
+-- icon selected does?"
 F.TIP_LETTERS = 200
-function F.Tip(flyout)
-    local words = flyout and flyout.tip
-    if type(words) == "string" and words ~= "" then return words end
+function F.TipMode(flyout)
+    if not flyout then return "ability" end
+    if flyout.tipMode == "name" then return "name" end
+    if type(flyout.tip) == "string" and flyout.tip ~= "" then return "text" end
+    return "ability"
 end
-function F.SetTip(flyout, text)
+-- the words of the player's own, where those are the tooltip
+function F.Tip(flyout)
+    if F.TipMode(flyout) == "text" then return flyout.tip end
+end
+function F.SetTip(flyout, mode, text)
     if not flyout then return false end
-    local words = ""
-    -- no codes of the game's own (colors, links, pictures) are taken from what is typed
-    if type(text) == "string" then words = text:gsub("|", ""):match("^%s*(.-)%s*$") end
-    flyout.tip = words ~= "" and words or nil
+    flyout.tipMode, flyout.tip = nil, nil
+    if mode == "name" then
+        flyout.tipMode = "name"
+    elseif mode == "text" then
+        local words = ""
+        -- no codes of the game's own (colors, links, pictures) are taken from what is typed
+        if type(text) == "string" then words = text:gsub("|", ""):match("^%s*(.-)%s*$") end
+        flyout.tip = words ~= "" and words or nil
+    end
     return true
 end
 

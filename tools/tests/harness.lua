@@ -381,7 +381,20 @@ function GenerateClosure(fn, first) return function(...) return fn(first, ...) e
 IconSelectorPopupFrameTemplateMixin = {
     OnShow = function() W.iconWindowsShown = (W.iconWindowsShown or 0) + 1 end,
     OnHide = function() W.iconWindowsShown = (W.iconWindowsShown or 0) - 1 end,
-    UpdateStateFromCursorType = function() end,
+    -- as the client's: at every change of the cursor the list, the words over it and its kinds are shown again,
+    -- or a drop area in their place while something that has an icon is carried
+    UpdateStateFromCursorType = function(self)
+        local kind = GetCursorInfo()
+        local carried = kind == "item" or kind == "spell" or kind == "macro" or kind == "mount"
+        local border = self.BorderBox
+        border.IconDragArea:SetShown(carried)
+        border.IconSelectionText:SetShown(not carried)
+        border.IconTypeDropdown:SetShown(not carried)
+        self.IconSelector:SetShown(not carried)
+    end,
+    OnEvent = function(self, event)
+        if event == "CURSOR_CHANGED" then self:UpdateStateFromCursorType() end
+    end,
     OkayButton_OnClick = function(self) self:Hide() end,
     CancelButton_OnClick = function(self) self:Hide() end,
     SetIconFilter = function() end,
@@ -405,7 +418,7 @@ local function iconWindow(f)
     f.BorderBox.parent = f
     for k, v in pairs({ EditBoxHeaderText = region(), OkayButton = region(), CancelButton = region(),
         IconSelectorEditBox = region(), SelectedIconArea = { SelectedIconButton = chosen },
-        IconSelectionText = region(), IconTypeDropdown = region() }) do
+        IconSelectionText = region(), IconTypeDropdown = region(), IconDragArea = region() }) do
         f.BorderBox[k] = v
     end
     f.IconSelector = {
@@ -420,6 +433,8 @@ local function iconWindow(f)
         SetPoint = function(self, ...) self.point = { ... } end,
         SetHeight = function(self, h) self.height = h end,
         GetFrameLevel = function() return 2 end,
+        SetShown = function(self, on) self.hidden = not on end,
+        IsShown = function(self) return not self.hidden end,
     }
 end
 

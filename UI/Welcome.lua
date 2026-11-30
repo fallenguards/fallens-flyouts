@@ -535,8 +535,8 @@ end
 W.CHANGES = {
     { version = "1.1.10", date = "2026-11-30", parts = {
         { name = "Added", items = {
-            "The right-click window of a flyout's bar button has an \"Advanced settings\" tab, where you can " ..
-                "write your own tooltip for the button.",
+            "The right-click window of a flyout's bar button has an \"Advanced settings\" tab, where the " ..
+                "button's tooltip can be the ability's, the flyout's name only, or text of your own.",
         } },
         { name = "Changed", items = {
             "\"Hide items I have none of\" is now off unless you tick it, so in a flyout you made by hand an " ..

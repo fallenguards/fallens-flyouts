@@ -171,7 +171,7 @@ do
     flushAll()
 end
 
-print("the window's Advanced side: words of one's own for the bar button's tooltip")
+print("the window's Advanced side: what the bar button's tooltip is")
 do
     -- A player's ask, passed on by him (2026-11-30): "when hovering over the initial button on the flyout, it's
     -- showing the tooltip for whatever was there before turned into a flyout. You already allow changing the icon
@@ -184,10 +184,10 @@ do
         W.tip, W.tipLines = nil, nil
         GameTooltip:SetOwner(host, "ANCHOR_RIGHT")
         GameTooltip:SetAction(1)
-        local lines = {}
+        local lines, up = {}, GameTooltip:IsShown()
         for i, line in ipairs(W.tipLines or {}) do lines[i] = tostring(line[1]) end
         GameTooltip:Hide()
-        return table.concat(lines, " / ")
+        return table.concat(lines, " / "), up
     end
     local plain = hover()
     rightClick(host)
@@ -197,35 +197,75 @@ do
         "the window has two tabs down its side, the game's own of its spellbook: Icon and name, and Advanced "
             .. "settings with a cog")
     check(Icon.tabs[1]:GetChecked() and not Icon.tabs[2]:GetChecked() and not Icon.advanced:IsShown()
-        and Icon.own:IsShown() and Icon.reset:IsShown(), "it opens on the icons, as it always did")
+        and Icon.own:IsShown() and Icon.reset:IsShown() and window.IconSelector:IsShown(),
+        "it opens on the icons, as it always did")
     Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
-    check(Icon.tabs[2]:GetChecked() and not Icon.tabs[1]:GetChecked() and Icon.advanced:IsShown()
-        and not Icon.own:IsShown() and not Icon.reset:IsShown() and not Icon.search:IsShown(),
+    local border = window.BorderBox
+    local function iconsAway()
+        return not Icon.own:IsShown() and not Icon.reset:IsShown() and not Icon.search:IsShown()
+            and not window.IconSelector:IsShown() and not border.IconSelectionText:IsShown()
+            and not border.IconTypeDropdown:IsShown() and not border.IconDragArea:IsShown()
+    end
+    check(Icon.tabs[2]:GetChecked() and not Icon.tabs[1]:GetChecked() and Icon.advanced:IsShown() and iconsAway(),
         "a click on the cog shows the Advanced side in the icons' place")
-    check(Icon.advanced.head.text == "Tooltip" and Icon.tipBox ~= nil and (Icon.tipBox:GetText() or "") == ""
-        and Icon.tipBox.maxLetters == F.TIP_LETTERS, "on it a box for the tooltip's words, empty for a flyout with none")
+    -- His snip (2026-11-30), the icons over the Advanced side: "why is main page showing in the advanced one? not
+    -- sure what initiated it". The game's window shows its icon parts again at every change of the cursor.
+    window:OnEvent("CURSOR_CHANGED")
+    check(Icon.advanced:IsShown() and iconsAway(), "the cursor changing leaves the Advanced side as it is, no icons over it")
+    W.cursor = { "item", 6948, "link" }
+    window:OnEvent("CURSOR_CHANGED")
+    check(Icon.advanced:IsShown() and iconsAway(), "so does something carried on the cursor")
+    W.cursor = nil
+    window:OnEvent("CURSOR_CHANGED")
+    local drop = Icon.advanced.drop
+    -- His words (2026-11-30): "but the advanced tootlip has no way to show nothing like a regular macro with just
+    -- icon selected does?"
+    check(Icon.advanced.head.text == "Tooltip" and #drop.rows == 3 and drop.rows[1].label == "The ability on the button"
+        and drop.rows[2].label == "Name only" and drop.rows[3].label == "Text of your own"
+        and drop.Text.text == "The ability on the button" and not Icon.advanced.box:IsShown(),
+        "on it a drop down of what the tooltip is: the ability's (as it comes), the name only, or text of one's own; "
+            .. "no box to write in until that is picked")
+    drop.rows[3].pick()
+    check(drop.Text.text == "Text of your own" and Icon.advanced.box:IsShown() and (Icon.tipBox:GetText() or "") == ""
+        and Icon.tipBox.maxLetters == F.TIP_LETTERS and Icon.advanced.note.text:find("what you write here", 1, true) ~= nil,
+        "text of one's own picked: the box shows, and the note says what it does")
     Icon.tipBox:SetText("  My pet |cffff0000spells|r  ")
     window:OkayButton_OnClick()
-    check(F.Tip(record) == "My pet cffff0000spellsr" and not window:IsShown(),
+    check(F.TipMode(record) == "text" and F.Tip(record) == "My pet cffff0000spellsr" and not window:IsShown(),
         "Okay keeps the words with the flyout, without the game's own codes: " .. tostring(F.Tip(record)))
-    check(hover():find("My pet cffff0000spellsr", 1, true) == 1,
-        "the bar button's tooltip is those words now: " .. hover())
+    check(hover():find("My pet cffff0000spellsr", 1, true) == 1, "the bar button's tooltip is those words now: " .. hover())
     F.SetName(record, "Pets")
-    check(hover():find("Pets / My pet cffff0000spellsr", 1, true) == 1,
-        "under the flyout's name where it has one: " .. hover())
-    F.SetName(record, "")
+    check(hover():find("Pets / My pet cffff0000spellsr", 1, true) == 1, "under the flyout's name where it has one: " .. hover())
     rightClick(host)
-    check(Icon.tabs[1]:GetChecked() and not Icon.advanced:IsShown() and Icon.tipBox:GetText() == "My pet cffff0000spellsr",
-        "opened again it is on the icons, and the box holds the words")
+    check(Icon.tabs[1]:GetChecked() and not Icon.advanced:IsShown() and Icon.tipBox:GetText() == "My pet cffff0000spellsr"
+        and drop.Text.text == "Text of your own", "opened again it is on the icons, and Advanced holds what was set")
     Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
     Icon.tipBox:SetText("other words")
+    drop.rows[2].pick()
     window:CancelButton_OnClick()
-    check(F.Tip(record) == "My pet cffff0000spellsr", "Cancel leaves the words as they were")
+    check(F.TipMode(record) == "text" and F.Tip(record) == "My pet cffff0000spellsr", "Cancel leaves it as it was")
+    -- the name only
     rightClick(host)
-    Icon.tipBox:SetText("")
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    drop.rows[2].pick()
+    check(drop.Text.text == "Name only" and not Icon.advanced.box:IsShown()
+        and Icon.advanced.note.text:find("as a macro with just an icon does", 1, true) ~= nil,
+        "the name only picked: no box, and the note says it is as a macro with just an icon")
     window:OkayButton_OnClick()
-    check(F.Tip(record) == nil and hover() == plain, "the box emptied, the button has its own tooltip again: " .. hover())
-    Icon.tabs[1].scripts.OnClick(Icon.tabs[1])
+    local named, namedUp = hover()
+    check(F.TipMode(record) == "name" and F.Tip(record) == nil and namedUp and named:find("Pets", 1, true) == 1
+        and not named:find("My pet", 1, true), "the bar button's tooltip is the flyout's name alone: " .. named)
+    F.SetName(record, "")
+    local bare, bareUp = hover()
+    check(bare == "" and not bareUp, "and with no name it shows no tooltip at all")
+    -- back to the ability's own
+    rightClick(host)
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    drop.rows[1].pick()
+    window:OkayButton_OnClick()
+    local own, ownUp = hover()
+    check(F.TipMode(record) == "ability" and record.tip == nil and record.tipMode == nil and own == plain and ownUp,
+        "the ability's picked again, the button has its own tooltip as before: " .. own)
 end
 
 print("the last one used on the flyout's bar button")

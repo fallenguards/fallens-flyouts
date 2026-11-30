@@ -27,9 +27,14 @@ local TEXT = {
     tabIcon = "Icon and name",
     tabAdvanced = "Advanced settings",
     tipHead = "Tooltip",
-    tipNote = "What this flyout's bar button says when you point at it. Leave it empty for the button's own "
-        .. "tooltip.",
-    tipPrompt = "Tooltip text (optional)",
+    tipModes = { ability = "The ability on the button", name = "Name only", text = "Text of your own" },
+    tipNotes = {
+        ability = "The bar button shows the tooltip of the ability on it.",
+        name = "The bar button shows only this flyout's name, as a macro with just an icon does. With no name it "
+            .. "shows nothing.",
+        text = "The bar button shows what you write here, under the flyout's name if it has one.",
+    },
+    tipPrompt = "Tooltip text",
 }
 I.TEXT = TEXT
 local BANK = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
@@ -48,12 +53,15 @@ local RESET_X, RESET_Y, RESET_H, RESET_PAD = 12, 13, 22, 30
 local TAB_X, TAB_Y, TAB_GAP = -2, -40, 17
 local COG = "Interface\\Icons\\INV_Misc_Gear_01"
 local ADV_X, ADV_Y, ADV_GAP, TIP_W, TIP_H = 24, 79, 8, 470, 90
+-- what the tooltip can be, in the order its drop down lists them, and the drop down's width
+local TIP_MODES, TIP_DROP = { "ability", "name", "text" }, 220
 
 local popup, target
 -- the row, the reset button, the search box, and the icon of the flyout picked in the row
 local own, reset, search, pending
--- the two tabs, the Advanced side, and its box for the tooltip's words
-local tabs, advanced, tipBox
+-- the two tabs, the Advanced side, its box for the tooltip's words, which side is up, and what the tooltip is
+-- to be as picked in the window
+local tabs, advanced, tipBox, side, tipMode
 
 local function Usable(text)
     if issecretvalue and issecretvalue(text) then return false end
@@ -249,17 +257,42 @@ end
 -- showing the tooltip for whatever was there before turned into a flyout. You already allow changing the icon
 -- & button text, can you have it so you can also set the shown tooltip text". His own, of the window: "maybe
 -- have tabs on the side, and have an \"Advanced settings\" cogwheel tab", "for things like tooltip info".
+-- The game's window shows its list, its words over it and its kinds again at every change of the cursor (its
+-- UpdateStateFromCursorType, run on CURSOR_CHANGED), or a drop area in their place while an item or a spell is
+-- carried: on the icons' side they are as the game has them, on the Advanced side all of them stay away.
+-- His snip (2026-11-30), the icons over the Advanced side: "why is main page showing in the advanced one? not
+-- sure what initiated it".
 local function Side(n)
+    side = n
     local icons = n == 1
     for i, tab in ipairs(tabs) do tab:SetChecked(i == n) end
-    local border = popup.BorderBox
-    for _, part in ipairs({ border.IconSelectionText, border.IconTypeDropdown, search, reset, popup.IconSelector }) do
-        if type(part) == "table" and part.SetShown then part:SetShown(icons) end
+    IconSelectorPopupFrameTemplateMixin.UpdateStateFromCursorType(popup)
+    if not icons then
+        local border = popup.BorderBox
+        for _, key in ipairs({ "IconDragArea", "IconSelectionText", "IconTypeDropdown" }) do
+            local part = border[key]
+            if type(part) == "table" and part.SetShown then part:SetShown(false) end
+        end
+        if popup.IconSelector.SetShown then popup.IconSelector:SetShown(false) end
     end
+    search:SetShown(icons)
+    reset:SetShown(icons)
     own:SetShown(icons and own.any == true)
     advanced:SetShown(not icons)
 end
 I.Side = Side
+
+-- What the bar button's tooltip is to be, picked on the Advanced side: the note says what that one does, and the
+-- box for words of one's own shows for that one alone.
+-- His words (2026-11-30): "but the advanced tootlip has no way to show nothing like a regular macro with just
+-- icon selected does?"
+local function TipMode(mode)
+    tipMode = mode
+    advanced.note:SetText(TEXT.tipNotes[mode])
+    advanced.box:SetShown(mode == "text")
+    advanced.drop:GenerateMenu()
+end
+I.TipMode = TipMode
 
 -- the window opens on the icon the button shows now
 local function Update(self)
@@ -304,6 +337,7 @@ local function TemplateHide(self)
 end
 
 local function OnShow(self)
+    side = 1
     TemplateShow(self)
     self.iconDataProvider = NewProvider()
     self:SetIconFilter(IconSelectorPopupFrameIconFilterTypes.All)
@@ -336,6 +370,7 @@ local function OnShow(self)
     for _, tab in ipairs(tabs) do tab:SetShown(target.kindId == nil) end
     tabs[1].art:SetTexture(self.opened)
     tipBox:SetText(target.tip or "")
+    TipMode(F.TipMode(target))
     Side(1)
 end
 
@@ -354,7 +389,7 @@ end
 local function Okay(self)
     local flyout, icon, opened, picked = target, Chosen(), self.opened, pending
     local name = self.BorderBox.IconSelectorEditBox:GetText()
-    local words = tipBox:GetText()
+    local words, mode = tipBox:GetText(), tipMode
     IconSelectorPopupFrameTemplateMixin.OkayButton_OnClick(self)
     if not flyout then return end
     -- a kind of the player's own (from the settings page): its name and icon, kept with the kind
@@ -370,7 +405,7 @@ local function Okay(self)
     end
     local named, whyNot = F.SetName(flyout, name)
     if not named and whyNot then ns.Warn(whyNot) end
-    F.SetTip(flyout, words)
+    F.SetTip(flyout, mode, words)
     if picked then
         local ok, why = F.Lead(flyout, picked)
         if not ok and why then ns.Warn(why) end
@@ -439,6 +474,8 @@ local function Build()
     popup:SetScript("OnDragStart", popup.StartMoving)
     popup:SetScript("OnDragStop", popup.StopMovingOrSizing)
     popup.Update, popup.OkayButton_OnClick = Update, Okay
+    -- at a change of the cursor the side that is up is laid again, not the game's icon parts over it
+    popup.UpdateStateFromCursorType = function() Side(side or 1) end
     popup:SetScript("OnShow", OnShow)
     popup:SetScript("OnHide", OnHide)
     -- The window's name box holds the flyout's name, as it holds a macro's in the game's own use of
@@ -519,11 +556,18 @@ local function Build()
     advanced.head = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     advanced.head:SetPoint("TOPLEFT")
     advanced.head:SetText(TEXT.tipHead)
+    -- what the tooltip is: the game's drop down, as on the settings pages
+    advanced.drop = CreateFrame("DropdownButton", nil, advanced, "WowStyle1DropdownTemplate")
+    advanced.drop:SetPoint("TOPLEFT", advanced.head, "BOTTOMLEFT", 0, -ADV_GAP)
+    advanced.drop:SetWidth(TIP_DROP)
+    advanced.drop:SetupMenu(function(_, root)
+        local function IsOn(mode) return tipMode == mode end
+        for _, mode in ipairs(TIP_MODES) do root:CreateRadio(TEXT.tipModes[mode], IsOn, TipMode, mode) end
+    end)
     advanced.note = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    advanced.note:SetPoint("TOPLEFT", advanced.head, "BOTTOMLEFT", 0, -ADV_GAP / 2)
+    advanced.note:SetPoint("TOPLEFT", advanced.drop, "BOTTOMLEFT", 0, -ADV_GAP)
     advanced.note:SetWidth(TIP_W)
     advanced.note:SetJustifyH("LEFT")
-    advanced.note:SetText(TEXT.tipNote)
     local made, scroll = pcall(CreateFrame, "ScrollFrame", nil, advanced, "InputScrollFrameTemplate")
     tipBox = made and scroll and scroll.EditBox or nil
     if tipBox then
@@ -539,7 +583,10 @@ local function Build()
         tipBox = CreateFrame("EditBox", nil, advanced, "InputBoxTemplate")
         tipBox:SetPoint("TOPLEFT", advanced.note, "BOTTOMLEFT", 5, -ADV_GAP)
         tipBox:SetSize(TIP_W - 10, SEARCH_H)
+        scroll = tipBox
     end
+    -- the box as a whole (the game's has a frame of its own around it), shown for words of one's own alone
+    advanced.box = scroll
     tipBox:SetAutoFocus(false)
     tipBox:SetMaxLetters(F.TIP_LETTERS)
     I.popup, I.own, I.reset, I.search = popup, own, reset, search
@@ -595,21 +642,25 @@ do
         -- Words of the player's own for this button (F.Tip, from the window's Advanced side) are its tooltip,
         -- under the flyout's name where it has one. Else a button showing the last one used (F.ShowLast) has
         -- that one's tooltip. In a fight too.
-        local words = F.Tip(flyout)
-        local last = not words and unit and F.LastEntry(unit)
-        if words then
-            local title = flyout.name
-            if type(title) == "string" and title ~= "" then
+        local mode, title = F.TipMode(flyout), flyout.name
+        if type(title) ~= "string" or title == "" then title = nil end
+        local last = mode == "ability" and unit and F.LastEntry(unit)
+        if mode == "name" then
+            -- the name alone, as the game shows a macro that has only an icon; none, and no tooltip at all
+            if not title then return tip:Hide() end
+            tip:SetText(title)
+        elseif mode == "text" then
+            if title then
                 tip:SetText(title)
-                tip:AddLine(words, 1, 1, 1, true)
+                tip:AddLine(F.Tip(flyout), 1, 1, 1, true)
             else
-                tip:SetText(words, 1, 1, 1, 1, true)
+                tip:SetText(F.Tip(flyout), 1, 1, 1, 1, true)
             end
         elseif last then
             F.FillTip(tip, last)
         end
         if InCombatLockdown() or not (ns.Profiles and ns.Profiles.Hints()) then
-            if words or last then tip:Show() end
+            if mode ~= "ability" or last then tip:Show() end
             return
         end
         tip:AddLine(F.PadInUse() and HINT.pad or HINT.mouse, GRAY, GRAY, GRAY, true)
