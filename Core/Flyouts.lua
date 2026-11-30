@@ -3269,11 +3269,24 @@ function F.SetShowLast(on)
     F.Apply()
     return true
 end
+-- A flyout's own `showLast` true or false overrides the setting; nil follows it.
+function F.ShowsLast(flyout)
+    if flyout and flyout.showLast ~= nil then return flyout.showLast == true end
+    return F.ShowLast()
+end
+-- `on`: true or false for this flyout alone, nil to go by the setting again
+function F.SetShowsLast(flyout, on)
+    if not flyout then return false end
+    if on == nil then flyout.showLast = nil else flyout.showLast = on and true or false end
+    local unit = Run(flyout).unit
+    if unit then Face(unit) end
+    return true
+end
 -- the entry a flyout's bar button shows as the last one used, while that is on and the flyout still holds it
 function F.LastEntry(unit)
     local flyout = unit and unit.flyout
     local last = flyout and flyout.last
-    if not (type(last) == "table" and F.ShowLast()) then return nil end
+    if not (type(last) == "table" and F.ShowsLast(flyout)) then return nil end
     for _, entry in ipairs(flyout.entries or {}) do
         if Same(entry, last) then return entry end
     end
@@ -3289,7 +3302,7 @@ function F.NoteLast(unit)
     local was = unit.flyout.last
     if type(was) == "table" and Same(was, entry) then return end
     unit.flyout.last = Copy(entry)
-    if F.ShowLast() then Face(unit) end
+    if F.ShowsLast(unit.flyout) then Face(unit) end
 end
 -- The bar button showing the last one used looks as a button holding it: that one's sweep, dimming and number,
 -- drawn over the button's own; those of the button (what its slot holds) are put out of sight meanwhile, and
