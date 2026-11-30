@@ -3813,14 +3813,39 @@ local function Lifted()
     end
     local carried = ns.Drop and ns.Drop.Carried()
     if not carried then return end
+    local swapped = false
     for _, flyout in ipairs(list) do
         -- off its button just now: one that was waiting already (its ability carried in from the
         -- spellbook) was lifted off nothing
         if flyout.main and Same(flyout.main, carried) and not Run(flyout).lost and not F.Sleeps(flyout) then
             local held = Bars.Named(flyout.host)
-            if not (held and Bars.Holds(held, flyout.main)) then inHand[flyout] = true end
+            if not (held and Bars.Holds(held, flyout.main)) then
+                -- Another ability let go on the button itself took its ability's place, and the game put the old
+                -- one on the cursor, as on any bar button. Nothing else changes: the flyout stays on its button,
+                -- led by the new one, and what is on the cursor is an ability like any other. (It went off with
+                -- the old one, and was removed when the cursor let go of it.)
+                -- His words (2026-11-30): "dragging a spell from within the flyout out and over the flyout base
+                -- on the real action bar doesn't let me swap it out like it should", and, of a spell dragged from
+                -- the spellbook onto a bar's spell: "NOT to the \"+\". tell me. what happens." (the slot takes
+                -- it, and what it held is on the cursor).
+                -- Out of a fight; not where the new one brings a flyout of its own (a flyout's button dragged onto
+                -- this one), nor for one that fills itself (its button is its own macro). A button dragged off the
+                -- bar leaves its slot empty, and its flyout goes along with it as ever.
+                local now = held and not flyout.auto and not InCombatLockdown() and Bars.Action(held)
+                if now and not Same(now, carried) and not F.Of(now) then
+                    if not flyout.first then flyout.first = Copy(flyout.main) end
+                    ns.Log(("%s took the place of %s on %s: its flyout stays, led by it"):format(Name(now),
+                        Name(flyout.main), tostring(flyout.host)))
+                    flyout.main = Copy(now)
+                    if Same(flyout.first, now) then flyout.first = nil end
+                    swapped = true
+                else
+                    inHand[flyout] = true
+                end
+            end
         end
     end
+    if swapped then F.Apply() end
 end
 -- the cursor let go of something: each ability that was in the hand and is not any more is looked for
 local function LetGo()

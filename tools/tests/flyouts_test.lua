@@ -4715,28 +4715,44 @@ do
     PlaceAction(11)
     settle()
     check(alive() and F3.At("ActionButton11") == flyout and #flyout.entries == 3, "set down on another button: the flyout is on that one, whole")
-    -- another ability dropped onto its button: the flyout's own comes onto the cursor, and is set down elsewhere
+    -- Another ability dropped onto its button takes the slot and the flyout's own comes onto the cursor, as on
+    -- any bar button, and nothing else changes: the flyout stays on its button, led by the new one.
+    -- His words (2026-11-30): "dragging a spell from within the flyout out and over the flyout base on the real action
+    -- bar doesn't let me swap it out like it should", and, asked what a spell dragged from the spellbook onto a bar's
+    -- spell does: "NOT to the \"+\". tell me. what happens." (the slot takes it, and what it held is on the cursor).
     W.cursor = { "spell", 7, "spell", 960, 960 }
     PlaceAction(11)
     settle()
-    check(alive() and select(4, GetCursorInfo()) == 901, "another ability dropped on its button, its own now held: still there")
+    check(alive() and select(4, GetCursorInfo()) == 901 and F3.At("ActionButton11") == flyout and flyout.main.id == 960
+        and #flyout.entries == 3,
+        "another ability dropped on its button: the button holds it, the old one is on the cursor, and the flyout "
+            .. "stays on its button, whole, led by the new one")
     PlaceAction(9)
     settle()
-    check(alive() and F3.At("ActionButton9") == flyout, "its own set down on a free button: the flyout is on that one")
+    check(alive() and F3.At("ActionButton11") == flyout and F3.At("ActionButton9") == nil
+        and select(2, GetActionInfo(9)) == 901,
+        "the old one set down on a free button is a plain button there: the flyout stays where it was")
+    ClearCursor()
+    settle()
+    check(alive() and F3.At("ActionButton11") == flyout, "and the cursor emptied, the flyout is still there")
 
     -- dragged off the bar and let go of: the button is done away with, and the flyout with it
     local lines = #W.chat
-    PickupAction(9)
+    PickupAction(11)
     settle()
+    check(alive() and F3.At("ActionButton11") == nil, "its button dragged off the bar: the flyout goes along, as ever")
     ClearCursor()
     settle()
-    check(not alive() and F3.At("ActionButton9") == nil, "dragged off the bar and let go of: the flyout is removed")
+    check(not alive() and F3.At("ActionButton11") == nil, "dragged off the bar and let go of: the flyout is removed")
     -- His words (2026-11-22), of the line this used to print: "what the fuck is the point of these
     -- messages? every time you make an addon i tell you to remove extranneous chat messages"
     check(#W.chat == lines, "and nothing is said in chat: it was plain to see")
-    fromBook(901, 9)
-    check(select(2, GetActionInfo(9)) == 901 and F3.At("ActionButton9") == nil and #F3.List() == 0,
+    fromBook(960, 11)
+    check(select(2, GetActionInfo(11)) == 960 and F3.At("ActionButton11") == nil and #F3.List() == 0,
         "the same spell dragged from the spellbook onto that spot again: a plain button, no flyout comes back")
+    W.placed[11] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    settle()
 
     -- the same ability on two buttons: one done away with, the flyout stays with the other
     stack("ActionButton9", 902)
@@ -6465,6 +6481,67 @@ do
     end
     W.frames.TESTBarredFrame, _G.TESTBarredFrame = nil, nil
     Bars.ForgetCopies()
+end
+
+print("an icon dragged out of a flyout and let go on the flyout's own bar button swaps the button's ability")
+do
+    -- His words (2026-11-30): "dragging a spell from within the flyout out and over the flyout base on the real action
+    -- bar doesn't let me swap it out like it should", and, asked what a spell dragged from the spellbook onto a bar's
+    -- spell does: "NOT to the \"+\". tell me. what happens." (the slot takes it, and what it held is on the cursor).
+    local F = NS.Flyouts
+    local Move = NS.Move
+    local hadPlaced = W.placed
+    W.placed = W.placed or {}
+    W.placed[11] = 9701
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    flushAll()
+    for _, id in ipairs({ 9702, 9703 }) do stack("ActionButton11", id) end
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    local flyout, unit = F.At("ActionButton11")
+    local base = W.frames.ActionButton11
+    local function ids()
+        local out = {}
+        for i, e in ipairs(flyout.entries) do out[i] = tostring(e.id) end
+        return table.concat(out, " ")
+    end
+    check(flyout ~= nil and ids() == "9701 9702 9703" and flyout.main.id == 9701, "a flyout of three, led by its button's own")
+    -- 9703 dragged out of the flyout, and let go on the bar button itself
+    F.Show(unit.index)
+    local icon
+    for _, frame in ipairs(unit.entries) do
+        if frame.entry and frame.entry.id == 9703 then icon = frame end
+    end
+    W.mouseDown = true
+    icon.scripts.OnDragStart(icon)
+    W.mouseX, W.mouseY = 5000, 5000
+    Move.Tick(0.02)
+    fire("CURSOR_CHANGED")
+    flushAll()
+    check(Move.Carried() ~= nil and select(4, GetCursorInfo()) == 9703, "one of its icons dragged out is on the cursor")
+    DropOn(base)
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    fire("CURSOR_CHANGED")
+    W.mouseDown = false
+    Move.Tick(0.02)
+    Move.Tick(0.02)
+    for _ = 1, 6 do flushAll() end
+    check(select(2, GetActionInfo(11)) == 9703 and select(4, GetCursorInfo()) == 9701,
+        "let go on the bar button: the button holds it and the button's old ability is on the cursor, as on any bar")
+    check(F.At("ActionButton11") == flyout and flyout.main.id == 9703 and ids() == "9701 9702",
+        "the flyout stays on its button, led by the new one; the icon dragged out is off its list: " .. ids())
+    ClearCursor()
+    fire("CURSOR_CHANGED")
+    for _ = 1, 6 do flushAll() end
+    local listed = false
+    for _, one in ipairs(F.List()) do listed = listed or one == flyout end
+    check(listed and F.At("ActionButton11") == flyout, "and the cursor emptied, the flyout is still there")
+    F.Forget(flyout)
+    W.placed[11] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    W.placed = hadPlaced
+    for _ = 1, 4 do flushAll() end
 end
 
 -- what ships names nobody else's addon and nothing of the dev folder

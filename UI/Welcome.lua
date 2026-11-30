@@ -544,6 +544,8 @@ W.CHANGES = {
                 "in your bags.",
         } },
         { name = "Fixed", items = {
+            "A spell dropped on a flyout's own bar button now just swaps the button's spell, as on any bar " ..
+                "button, and the flyout stays where it is.",
             "Dragging everything else off a flyout always ends it now, also when it still held an item you " ..
                 "have none of.",
             "Adding to a button whose old flyout had nothing left to show now keeps the button's own item in " ..

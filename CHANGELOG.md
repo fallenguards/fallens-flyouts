@@ -9,6 +9,7 @@
 - "Hide items I have none of" is now off unless you tick it, so in a flyout you made by hand an item you have none of stays, grayed. Automatic flyouts are unchanged and still show only what is in your bags.
 
 ### Fixed
+- A spell dropped on a flyout's own bar button now just swaps the button's spell, as on any bar button, and the flyout stays where it is.
 - Dragging everything else off a flyout always ends it now, also when it still held an item you have none of.
 - Adding to a button whose old flyout had nothing left to show now keeps the button's own item in the flyout.
 - A "forbidden object" error that could come up at random no longer does.
