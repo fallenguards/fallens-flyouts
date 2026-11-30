@@ -317,7 +317,12 @@ function Frame:HookScript(k, fn)
     self.scripts[k] = function(...) if old then old(...) end fn(...) end
 end
 function Frame:CreateTexture() return region() end
-function Frame:CreateFontString() return region() end
+-- a line of words keeps the font it was made with, as the game's does
+function Frame:CreateFontString(_, _, font)
+    local words = region()
+    words.font = font
+    return words
+end
 -- a click's wrap is run by click(); any other script's is kept under the script's name, with the body
 -- the client runs after its own handler
 function Frame:WrapScript(frame, script, body, after)

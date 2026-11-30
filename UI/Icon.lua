@@ -35,7 +35,8 @@ local TEXT = {
         text = "The bar button shows what you write here, under the flyout's name if it has one.",
     },
     tipPrompt = "Tooltip text",
-    last = "Make flyout icon the last used ability:",
+    lastHead = "Make flyout icon the last used ability",
+    last = "This flyout:",
     lastAll = "Default for all flyouts:",
     lastDefault = "Default (%s)",
     lastOn = "On",
@@ -66,7 +67,9 @@ local ADV_X, ADV_Y, ADV_GAP, TIP_W, TIP_H = 24, 79, 8, 470, 90
 local TIP_MODES, TIP_DROP = { "ability", "name", "text" }, 220
 -- The two rows of the last one used on the Advanced side: where the first stands, under the tooltip's part
 -- with its box, how far under it the second, and the width of their drop downs; the choices of each in order
-local LAST_Y, LAST_ROW, LAST_DROP = 200, 34, 150
+local LAST_Y, LAST_ROW, LAST_DROP = 200, 32, 150
+-- from the heading of the two rows down to the first row's words
+local LAST_GAP = 15
 local LAST_PICKS, LAST_ALLS = { "default", "on", "off" }, { "on", "off" }
 
 local popup, target
@@ -649,12 +652,18 @@ local function Build()
     advanced.box = scroll
     tipBox:SetAutoFocus(false)
     tipBox:SetMaxLetters(F.TIP_LETTERS)
-    -- The last one used: two rows in fixed columns, each its words and the game's drop down. The first is this
-    -- flyout's, the second the default every flyout goes by.
-    advanced.lastLabel = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    advanced.lastLabel:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, -LAST_Y)
+    -- The last one used: a heading that names what is set, as the tooltip's part has, and under it two rows
+    -- in fixed columns, each its words and the game's drop down. The first is this flyout's, the second the
+    -- default every flyout goes by.
+    -- Of two rows with no heading (2026-11-30): "these aren't clearly related to the same thing. \"Default for
+    -- all flyouts\" default for what? there's nothing indicating these are related."
+    advanced.lastHead = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    advanced.lastHead:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, -LAST_Y)
+    advanced.lastHead:SetText(TEXT.lastHead)
+    advanced.lastLabel = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    advanced.lastLabel:SetPoint("TOPLEFT", advanced.lastHead, "BOTTOMLEFT", 0, -LAST_GAP)
     advanced.lastLabel:SetText(TEXT.last)
-    advanced.lastAllLabel = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    advanced.lastAllLabel = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     advanced.lastAllLabel:SetPoint("TOPLEFT", advanced.lastLabel, "TOPLEFT", 0, -LAST_ROW)
     advanced.lastAllLabel:SetText(TEXT.lastAll)
     local column = math.max(advanced.lastLabel:GetStringWidth(), advanced.lastAllLabel:GetStringWidth()) + ADV_GAP

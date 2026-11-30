@@ -298,7 +298,15 @@ do
     check(not F.ShowLast() and record.showLast == nil and not face():IsShown(), "the default off, and no choice of this flyout's own")
     open()
     local own, all = Icon.advanced.last, Icon.advanced.lastAll
-    check(Icon.advanced.lastLabel.text == "Make flyout icon the last used ability:"
+    -- one heading names what the two rows set, as the tooltip's part has one
+    -- Of two rows with no heading (2026-11-30): "these aren't clearly related to the same thing. \"Default for
+    -- all flyouts\" default for what? there's nothing indicating these are related."
+    local head = Icon.advanced.lastHead
+    check(head.text == "Make flyout icon the last used ability" and head.font == Icon.advanced.head.font
+        and Icon.advanced.lastLabel.point[2] == head and Icon.advanced.lastAllLabel.point[2] == Icon.advanced.lastLabel
+        and Icon.advanced.lastLabel.font == Icon.advanced.lastAllLabel.font and Icon.advanced.lastLabel.font ~= head.font,
+        "the two rows stand under one heading that says what they set, in the look of the Tooltip heading")
+    check(Icon.advanced.lastLabel.text == "This flyout:"
         and Icon.advanced.lastAllLabel.text == "Default for all flyouts:" and #own.rows == 3
         and own.rows[1].label == "Default (Off)" and own.rows[2].label == "On" and own.rows[3].label == "Off"
         and own.Text.text == "Default (Off)" and #all.rows == 2 and all.rows[1].label == "On"
@@ -306,7 +314,7 @@ do
         "two rows: this flyout's (Default, On, Off) on Default, and the default for all flyouts (On, Off) on Off as shipped")
     check(own.point[1] == "LEFT" and all.point[1] == "LEFT" and own.point[2] == Icon.advanced.lastLabel
         and all.point[2] == Icon.advanced.lastAllLabel and own.point[4] == all.point[4]
-        and own.point[4] > Icon.advanced.lastLabel:GetStringWidth(),
+        and own.point[4] > Icon.advanced.lastAllLabel:GetStringWidth(),
         "the two drop downs stand in one column, clear of the longer line of words")
     -- this flyout's own choice: on, the default stays off
     own.rows[2].pick()
