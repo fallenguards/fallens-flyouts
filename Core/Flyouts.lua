@@ -3644,7 +3644,12 @@ function F.Discard(flyout)
         return false
     end
     for _, button in ipairs(Bars.All()) do
-        if Bars.Holds(button, flyout.main) then return false end
+        if Bars.Holds(button, flyout.main) then
+            -- said in the log: a flyout kept after its button was done away with is kept for this
+            ns.Log(("the button of %s was let go of, but %s holds that ability still: its flyout is kept for it")
+                :format(Name(flyout.main), tostring(button:GetName())))
+            return false
+        end
     end
     -- on a page of Action Bar 1 out of view it is on a button still
     if F.Sleeps(flyout) then
@@ -3665,6 +3670,20 @@ local function Lifted()
         if still() then return end
     end
     local carried = ns.Drop and ns.Drop.Carried()
+    -- Logs a flyout's button that lost the flyout's ability, with what the cursor holds then.
+    do
+        local kind, a, _, c, d = GetCursorInfo()
+        for _, flyout in ipairs(list) do
+            local held = flyout.main and not Run(flyout).lost and Bars.Named(flyout.host)
+            if held and not Bars.Holds(held, flyout.main) then
+                local now = Bars.Action(held)
+                ns.Log(("lift: %s no longer holds %s %s (it holds %s %s now); the cursor holds %s (%s, %s, %s), read "
+                    .. "as %s %s"):format(tostring(flyout.host), tostring(flyout.main.kind), tostring(flyout.main.id),
+                    tostring(now and now.kind), tostring(now and now.id), tostring(kind), tostring(a), tostring(c),
+                    tostring(d), tostring(carried and carried.kind), tostring(carried and carried.id)))
+            end
+        end
+    end
     if not carried then return end
     local swapped = false
     for _, flyout in ipairs(list) do
