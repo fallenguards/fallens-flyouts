@@ -763,14 +763,15 @@ end
 -- an entry of its own for a flyout to keep
 local function Copy(entry) return { kind = entry.kind, id = entry.id, text = entry.text } end
 
--- whether taking entry i off leaves only the button's own ability, or nothing
+-- True when taking entry i off leaves only the button's own ability, or nothing.
+-- Judged by the icons shown, as the secure code judges it in a fight.
 function F.Ends(flyout, i)
-    local entry = flyout.entries[i]
-    local full = flyout.all or flyout.entries
-    if not entry or #full > 2 then return false end
-    if #full == 1 then return true end
-    local other = full[1]
-    if other == entry then other = full[2] end
+    local shown = flyout.entries
+    local entry = shown[i]
+    if not entry or #shown > 2 then return false end
+    if #shown == 1 then return true end
+    local other = shown[1]
+    if other == entry then other = shown[2] end
     return Same(other, flyout.main)
 end
 
@@ -2540,8 +2541,7 @@ function F.Apply()
             sleeps = host ~= nil and Bars.Slot(host) ~= slots[1]
             state.lost = nil
         end
-        local alone = #flyout.entries == 1 and flyout.main ~= nil and Same(flyout.entries[1], flyout.main)
-        if host and #flyout.entries > 0 and not alone and (sleeps or not taken[name]) then
+        if host and #flyout.entries > 0 and (sleeps or not taken[name]) then
             used = used + 1
             local unit = Unit(used)
             unit.flyout, unit.host, unit.asleep = flyout, host, nil
