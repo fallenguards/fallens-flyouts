@@ -2,6 +2,9 @@
 
 ## [1.1.10] - 2026-11-30
 
+### Changed
+- "Hide items I have none of" is off unless you tick it, so an item you have none of stays in its flyout, grayed.
+
 ### Fixed
 - Dragging everything else off a flyout always ends it now, also when it still held an item you have none of.
 - Adding to a button whose old flyout had nothing left to show now keeps the button's own item in the flyout.

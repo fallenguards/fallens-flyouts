@@ -3030,18 +3030,18 @@ function F.SetShape(flyout, side, lie, live, mid)
     return true
 end
 
--- Whether flyouts leave out the items the player has none of, and take
--- them back when there are some again: the profile's, on unless turned off.
--- Off, such an item stays in its place, grayed. One that fills itself hides them anyway.
+-- Hide items the player has none of (profile setting, off by default); off, they stay grayed.
+-- Auto flyouts hide them anyway.
 function F.Hiding()
     local data = P.Data()
-    return not (data and data.showLacking)
+    return data ~= nil and data.hideLacking == true
 end
 function F.SetHiding(on)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not data then return false end
-    data.showLacking = not on or nil
+    data.hideLacking = on and true or nil
+    data.showLacking = nil
     F.Apply()
     return true
 end
