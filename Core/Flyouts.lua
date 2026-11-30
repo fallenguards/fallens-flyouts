@@ -3666,14 +3666,28 @@ local function Lifted()
     end
     local carried = ns.Drop and ns.Drop.Carried()
     if not carried then return end
+    local swapped = false
     for _, flyout in ipairs(list) do
         -- off its button just now: one that was waiting already (its ability carried in from the
         -- spellbook) was lifted off nothing
         if flyout.main and Same(flyout.main, carried) and not Run(flyout).lost and not F.Sleeps(flyout) then
             local held = Bars.Named(flyout.host)
-            if not (held and Bars.Holds(held, flyout.main)) then inHand[flyout] = true end
+            if not (held and Bars.Holds(held, flyout.main)) then
+                local now = held and not flyout.auto and not InCombatLockdown() and Bars.Action(held)
+                if now and not Same(now, carried) and not F.Of(now) then
+                    if not flyout.first then flyout.first = Copy(flyout.main) end
+                    ns.Log(("%s took the place of %s on %s: its flyout stays, led by it"):format(Name(now),
+                        Name(flyout.main), tostring(flyout.host)))
+                    flyout.main = Copy(now)
+                    if Same(flyout.first, now) then flyout.first = nil end
+                    swapped = true
+                else
+                    inHand[flyout] = true
+                end
+            end
         end
     end
+    if swapped then F.Apply() end
 end
 -- the cursor let go of something: each ability that was in the hand and is not any more is looked for
 local function LetGo()
