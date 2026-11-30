@@ -1997,7 +1997,13 @@ do
     fire("ACTIONBAR_HIDEGRID")
     -- none of its items, and the spell taken off: nothing to show, yet still reached from the settings
     bags({})
-    check(ids(own) == "9101" and NS.Flyouts.At("ActionButton8") == own, "with none of the items it shows what is left: the spell")
+    -- His words (2026-11-30): "when i drag all things other than the original item off, it still shows as flyout.
+    -- it shouldnt."
+    check(ids(own) == "9101" and NS.Flyouts.At("ActionButton8") == nil and #NS.Flyouts.Full(own) == 12,
+        "with none of its items only the button's own spell is left to show: no flyout is shown, and it is kept whole")
+    bags({ 601 })
+    check(NS.Flyouts.At("ActionButton8") == own and ids(own) == "601 9101", "an item of it in the bags again: it is back")
+    bags({})
     NS.Arrange.Refresh()
     local box = page.arrange.hide
     check(box ~= nil and box:GetChecked(), "the settings page has a check box for it under General, ticked")
@@ -6272,6 +6278,13 @@ do
     stackItem(703)
     check(F.At(host) == own and ids(own) == "701 703" and #F.Full(own) == 3,
         "a potion dropped on its plus: the flyout holds the button's own, first, and the potion: " .. ids(own))
+    -- His words (2026-11-30): "when i drag all things other than the original item off, it still shows as flyout.
+    -- it shouldnt."
+    F.Remove(own, 2)
+    check(F.At(host) == nil and #F.Full(own) == 2,
+        "the potion dragged off again: only the button's own is left to show, so no flyout is shown")
+    stackItem(703)
+    check(F.At(host) == own and ids(own) == "701 703", "added again, the flyout is back: " .. ids(own))
     bags({ 701, 702, 703, 704 })
     check(ids(own) == "701 702 703", "the item left out comes back to it when there is some again: " .. ids(own))
     -- a flyout that shows icons is left as it is: its own icon taken off by hand stays off

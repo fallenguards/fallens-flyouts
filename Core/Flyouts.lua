@@ -2637,7 +2637,12 @@ function F.Apply()
             sleeps = host ~= nil and Bars.Slot(host) ~= slots[1]
             state.lost = nil
         end
-        if host and #flyout.entries > 0 and (sleeps or not taken[name]) then
+        -- Only the button's own ability left to show (the rest taken off, or items the player has none of just
+        -- now): no flyout is shown, the button is a plain one, and the flyout is back when it has more to show.
+        -- His words (2026-11-30): "when i drag all things other than the original item off, it still shows as
+        -- flyout. it shouldnt."
+        local alone = #flyout.entries == 1 and flyout.main ~= nil and Same(flyout.entries[1], flyout.main)
+        if host and #flyout.entries > 0 and not alone and (sleeps or not taken[name]) then
             used = used + 1
             local unit = Unit(used)
             unit.flyout, unit.host, unit.asleep = flyout, host, nil

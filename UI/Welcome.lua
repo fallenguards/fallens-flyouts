@@ -534,6 +534,9 @@ end
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
     { version = "1.1.10", date = "2026-11-30", parts = {
+        { name = "Changed", items = {
+            "A flyout with only its button's own item left to show is hidden until it has more to show.",
+        } },
         { name = "Fixed", items = {
             "Adding to a button whose old flyout had nothing left to show now keeps the button's own item in " ..
                 "the flyout.",
