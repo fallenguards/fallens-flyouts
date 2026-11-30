@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.10] - 2026-11-30
+
+### Fixed
+- Adding to a button whose old flyout had nothing left to show now keeps the button's own item in the flyout.
+
 ## [1.1.9] - 2026-11-26
 
 ### Added
