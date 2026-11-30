@@ -2,6 +2,9 @@
 
 ## [1.1.10] - 2026-11-30
 
+### Changed
+- A flyout with only its button's own item left to show is hidden until it has more to show.
+
 ### Fixed
 - Adding to a button whose old flyout had nothing left to show now keeps the button's own item in the flyout.
 - A "forbidden object" error that could come up at random no longer does.

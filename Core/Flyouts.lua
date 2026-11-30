@@ -2540,7 +2540,8 @@ function F.Apply()
             sleeps = host ~= nil and Bars.Slot(host) ~= slots[1]
             state.lost = nil
         end
-        if host and #flyout.entries > 0 and (sleeps or not taken[name]) then
+        local alone = #flyout.entries == 1 and flyout.main ~= nil and Same(flyout.entries[1], flyout.main)
+        if host and #flyout.entries > 0 and not alone and (sleeps or not taken[name]) then
             used = used + 1
             local unit = Unit(used)
             unit.flyout, unit.host, unit.asleep = flyout, host, nil
