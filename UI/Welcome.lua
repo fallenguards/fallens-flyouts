@@ -535,8 +535,8 @@ end
 W.CHANGES = {
     { version = "1.1.11", date = "2026-11-30", parts = {
         { name = "Added", items = {
-            "\"Show the last one used on its button\" is also on a flyout's \"Advanced settings\" tab, where it " ..
-                "can be set for all flyouts or for that flyout only.",
+            "A flyout's \"Advanced settings\" tab has \"Make flyout icon the last used ability\", which can be " ..
+                "\"Off\", \"This flyout only\", or \"All flyouts\".",
         } },
     } },
     { version = "1.1.10", date = "2026-11-30", parts = {

@@ -268,77 +268,103 @@ do
         "the ability's picked again, the button has its own tooltip as before: " .. own)
 end
 
-print("the window's Advanced side: the last one used, for every flyout or for this one alone")
+print("the window's Advanced side: the last one used, as one drop down")
 do
     -- His words (2026-11-30): "the advanced settings should also let one pick whether to show last used ability
     -- from the flyout ... like we do in our settings menu (ofc they should be syncd). and allow picking whether true
     -- for this specific flyout or all flyouts. aka allow an exception to be made for a specific flyout from its
     -- advanced settings."
+    -- His snip of a box, a second drop down and a note for it (2026-11-30): "terrible UI. why not just have a
+    -- \"Make flyout icon the last used ability: \" with a dropdown that defaults to \"Off\"".
     local F = NS.Flyouts
     local Icon = NS.Icon
-    local record, unit = F.At("ActionButton1")
+    local record = F.At("ActionButton1")
     local function open()
         rightClick(host)
         Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
     end
-    local function tick(on)
-        Icon.advanced.last.checked = on
-        Icon.advanced.last.scripts.OnClick(Icon.advanced.last)
-    end
     NS.ProfileUI.Build()
     local settingsBox = NS.ProfileUI.panel.arrange.last
+    local function settings()
+        NS.Arrange.Refresh()
+        return settingsBox:GetChecked()
+    end
     tap("1"); tap("3")
     check(not F.ShowLast() and record.showLast == nil and not face():IsShown(), "the setting off, and no choice of this flyout's own")
     open()
-    local scope = Icon.advanced.scope
-    check(Icon.advanced.lastHead.text == "Last one used" and not Icon.advanced.last:GetChecked() and #scope.rows == 2
-        and scope.rows[1].label == "For all flyouts" and scope.rows[2].label == "For this flyout only"
-        and scope.Text.text == "For all flyouts" and Icon.advanced.lastNote.text:find("setting in /ff", 1, true) ~= nil,
-        "the Advanced side has the settings page's own box for it, as the setting is, and whom it is for: all flyouts")
-    tick(true)
+    local drop = Icon.advanced.last
+    check(Icon.advanced.lastLabel.text == "Make flyout icon the last used ability:" and drop.point[2] == Icon.advanced.lastLabel
+        and #drop.rows == 3 and drop.rows[1].label == "Off" and drop.rows[2].label == "This flyout only"
+        and drop.rows[3].label == "All flyouts" and drop.Text.text == "Off",
+        "one row on the Advanced side: its words and a drop down of Off, This flyout only and All flyouts, on Off as shipped")
+    -- this flyout only
+    drop.rows[2].pick()
+    check(drop.Text.text == "This flyout only" and not F.ShowsLast(record), "picked, it is not set until Okay")
     window:OkayButton_OnClick()
     flushAll()
-    NS.Arrange.Refresh()
-    check(F.ShowLast() and record.showLast == nil and settingsBox:GetChecked() and face():IsShown() and face().texture == 502,
-        "ticked for all flyouts: the setting itself is on, the settings page shows it ticked, and the button shows the last one")
-    -- an exception for this flyout: off here, the setting still on
+    check(not F.ShowLast() and not settings() and record.showLast == true and face():IsShown() and face().texture == 502,
+        "This flyout only: this flyout's button shows its last one, and the setting for all flyouts stays off")
     open()
-    check(Icon.advanced.last:GetChecked() and scope.Text.text == "For all flyouts", "opened again it shows the setting, on")
-    scope.rows[2].pick()
-    tick(false)
-    check(scope.Text.text == "For this flyout only" and Icon.advanced.lastNote.text:find("keeps its own choice", 1, true) ~= nil,
-        "this flyout only picked: the note says it keeps its own choice")
-    window:OkayButton_OnClick()
-    flushAll()
-    check(F.ShowLast() and record.showLast == false and not F.ShowsLast(record) and not face():IsShown(),
-        "unticked for this flyout only: the setting stays on, and this flyout's button is its own")
-    open()
-    check(not Icon.advanced.last:GetChecked() and scope.Text.text == "For this flyout only",
-        "opened again it shows this flyout's own choice")
-    tick(true)
+    check(drop.Text.text == "This flyout only", "opened again it shows that")
+    drop.rows[1].pick()
     window:CancelButton_OnClick()
-    check(record.showLast == false, "Cancel leaves it as it was")
-    -- the setting off, and this flyout on all the same
+    check(record.showLast == true, "Cancel leaves it as it was")
+    W.combat = true
+    tap("1"); tap("2")
+    check(face().texture == 501, "its button follows a pick in a fight, as with the setting")
+    W.combat = false
+    -- all flyouts: the setting itself, in step with the settings page
+    open()
+    drop.rows[3].pick()
+    window:OkayButton_OnClick()
+    flushAll()
+    check(F.ShowLast() and settings() and record.showLast == nil and face():IsShown(),
+        "All flyouts: the setting itself is on, the settings page shows it ticked, and this flyout has no choice of its own")
+    open()
+    check(drop.Text.text == "All flyouts", "opened again it shows All flyouts")
+    window:OkayButton_OnClick()
+    flushAll()
+    check(F.ShowLast() and record.showLast == nil, "Okay with nothing picked changes nothing")
+    -- the setting turned on from the settings page shows here too
     F.SetShowLast(false)
     flushAll()
     open()
-    tick(true)
-    window:OkayButton_OnClick()
+    check(drop.Text.text == "Off", "the setting turned off on the settings page: the drop down reads Off")
+    window:CancelButton_OnClick()
+    F.SetShowLast(true)
     flushAll()
-    check(not F.ShowLast() and record.showLast == true and face():IsShown() and face().texture == 502,
-        "ticked for this flyout only with the setting off: this one shows its last one all the same")
-    W.combat = true
-    tap("1"); tap("2")
-    check(face().texture == 501, "and follows a pick in a fight, as with the setting")
-    W.combat = false
-    -- back to the setting: for all flyouts, as the setting is
     open()
-    scope.rows[1].pick()
-    tick(false)
+    check(drop.Text.text == "All flyouts", "turned on there: it reads All flyouts")
+    -- from all flyouts to this one only: the setting goes off, this flyout stays on
+    drop.rows[2].pick()
     window:OkayButton_OnClick()
     flushAll()
-    check(not F.ShowLast() and record.showLast == nil and not face():IsShown() and unit ~= nil,
-        "set for all flyouts again, off: this flyout has no choice of its own any more, and the setting is off")
+    check(not F.ShowLast() and not settings() and record.showLast == true and face():IsShown(),
+        "from All flyouts to This flyout only: the setting is off and this flyout alone keeps it")
+    -- off
+    open()
+    drop.rows[1].pick()
+    window:OkayButton_OnClick()
+    flushAll()
+    check(not F.ShowLast() and record.showLast == nil and not face():IsShown(), "Off: off, with nothing kept for this flyout")
+    F.SetShowLast(true)
+    flushAll()
+    open()
+    drop.rows[1].pick()
+    window:OkayButton_OnClick()
+    flushAll()
+    check(F.ShowLast() and settings() and record.showLast == false and not face():IsShown(),
+        "Off from All flyouts: off for this flyout alone, the setting for the others stays on")
+    open()
+    check(drop.Text.text == "Off", "opened again it reads Off")
+    drop.rows[3].pick()
+    window:OkayButton_OnClick()
+    flushAll()
+    check(F.ShowLast() and record.showLast == nil and face():IsShown(),
+        "All flyouts picked again: this flyout goes by the setting again, and shows its last one")
+    F.SetShowLast(false)
+    flushAll()
+    check(not F.ShowLast() and not settings() and not face():IsShown(), "the setting turned off on the settings page: off")
 end
 
 print("the last one used on the flyout's bar button")
