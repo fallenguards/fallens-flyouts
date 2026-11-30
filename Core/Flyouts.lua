@@ -1844,6 +1844,20 @@ function F.SetName(flyout, text)
 end
 F.NAME_LETTERS = NAME_LETTERS
 
+F.TIP_LETTERS = 200
+function F.Tip(flyout)
+    local words = flyout and flyout.tip
+    if type(words) == "string" and words ~= "" then return words end
+end
+function F.SetTip(flyout, text)
+    if not flyout then return false end
+    local words = ""
+    -- no codes of the game's own (colors, links, pictures) are taken from what is typed
+    if type(text) == "string" then words = text:gsub("|", ""):match("^%s*(.-)%s*$") end
+    flyout.tip = words ~= "" and words or nil
+    return true
+end
+
 -- the "?" icon, as for a macro, means the ability's own icon
 local QUESTION = 134400
 
