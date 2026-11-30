@@ -1844,17 +1844,30 @@ function F.SetName(flyout, text)
 end
 F.NAME_LETTERS = NAME_LETTERS
 
+-- Bar button tooltip: "ability" (as ever), "name" (name only; none if unnamed) or "text".
+-- "text" shows the player's own text under the name.
 F.TIP_LETTERS = 200
-function F.Tip(flyout)
-    local words = flyout and flyout.tip
-    if type(words) == "string" and words ~= "" then return words end
+function F.TipMode(flyout)
+    if not flyout then return "ability" end
+    if flyout.tipMode == "name" then return "name" end
+    if type(flyout.tip) == "string" and flyout.tip ~= "" then return "text" end
+    return "ability"
 end
-function F.SetTip(flyout, text)
+-- the words of the player's own, where those are the tooltip
+function F.Tip(flyout)
+    if F.TipMode(flyout) == "text" then return flyout.tip end
+end
+function F.SetTip(flyout, mode, text)
     if not flyout then return false end
-    local words = ""
-    -- no codes of the game's own (colors, links, pictures) are taken from what is typed
-    if type(text) == "string" then words = text:gsub("|", ""):match("^%s*(.-)%s*$") end
-    flyout.tip = words ~= "" and words or nil
+    flyout.tipMode, flyout.tip = nil, nil
+    if mode == "name" then
+        flyout.tipMode = "name"
+    elseif mode == "text" then
+        local words = ""
+        -- no codes of the game's own (colors, links, pictures) are taken from what is typed
+        if type(text) == "string" then words = text:gsub("|", ""):match("^%s*(.-)%s*$") end
+        flyout.tip = words ~= "" and words or nil
+    end
     return true
 end
 
