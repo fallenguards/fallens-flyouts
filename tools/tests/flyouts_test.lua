@@ -1997,13 +1997,7 @@ do
     fire("ACTIONBAR_HIDEGRID")
     -- none of its items, and the spell taken off: nothing to show, yet still reached from the settings
     bags({})
-    -- His words (2026-11-30): "when i drag all things other than the original item off, it still shows as flyout.
-    -- it shouldnt."
-    check(ids(own) == "9101" and NS.Flyouts.At("ActionButton8") == nil and #NS.Flyouts.Full(own) == 12,
-        "with none of its items only the button's own spell is left to show: no flyout is shown, and it is kept whole")
-    bags({ 601 })
-    check(NS.Flyouts.At("ActionButton8") == own and ids(own) == "601 9101", "an item of it in the bags again: it is back")
-    bags({})
+    check(ids(own) == "9101" and NS.Flyouts.At("ActionButton8") == own, "with none of the items it shows what is left: the spell")
     NS.Arrange.Refresh()
     local box = page.arrange.hide
     check(box ~= nil and box:GetChecked(), "the settings page has a check box for it under General, ticked")
@@ -6279,35 +6273,43 @@ do
     check(F.At(host) == own and ids(own) == "701 703" and #F.Full(own) == 3,
         "a potion dropped on its plus: the flyout holds the button's own, first, and the potion: " .. ids(own))
     -- His words (2026-11-30): "when i drag all things other than the original item off, it still shows as flyout.
-    -- it shouldnt."
+    -- it shouldnt.", "it just... shouldnt be a flyout anymore. just like it used to be." The flyout still kept the
+    -- item it leaves out (702), and so stayed, showing the button's own alone.
+    local function listed(flyout)
+        for _, one in ipairs(F.List()) do
+            if one == flyout then return true end
+        end
+        return false
+    end
     F.Remove(own, 2)
-    check(F.At(host) == nil and #F.Full(own) == 2,
-        "the potion dragged off again: only the button's own is left to show, so no flyout is shown")
-    stackItem(703)
-    check(F.At(host) == own and ids(own) == "701 703", "added again, the flyout is back: " .. ids(own))
+    check(F.At(host) == nil and not listed(own),
+        "the potion dragged off again, only the button's own is left to show: it is no flyout any more, and is gone")
     bags({ 701, 702, 703, 704 })
-    check(ids(own) == "701 702 703", "the item left out comes back to it when there is some again: " .. ids(own))
+    check(F.At(host) == nil, "the item it had left out does not bring it back")
+    stackItem(703)
+    local fresh = F.At(host)
+    check(fresh ~= nil and fresh ~= own and ids(fresh) == "701 703" and #F.Full(fresh) == 2,
+        "a potion dropped on the plus again makes a flyout anew, of the button's own and the potion: " .. ids(fresh))
     -- a flyout that shows icons is left as it is: its own icon taken off by hand stays off
-    F.Remove(own, 1)
+    F.Remove(fresh, 1)
     stackItem(704)
-    check(ids(own) == "702 703 704", "one that shows icons keeps its own icon off when another is added: " .. ids(own))
+    check(ids(fresh) == "703 704", "one that shows icons keeps its own icon off when another is added: " .. ids(fresh))
     -- the other way in (Add to Flyout in gamepad mode), from showing nothing again
-    F.Remove(own, 3)
-    F.Remove(own, 2)
-    bags({ 701, 703 })
-    check(F.At(host) == nil and #F.Full(own) == 1, "showing nothing again")
-    local led = F.StackLed({ kind = "item", id = 701 }, { kind = "item", id = 703 }, W.frames[host])
+    F.Remove(fresh, 2)
+    bags({ 701, 704 })
+    check(F.At(host) == nil and listed(fresh) and #F.Full(fresh) == 1, "its last icon out of stock, it shows nothing")
+    local led = F.StackLed({ kind = "item", id = 701 }, { kind = "item", id = 704 }, W.frames[host])
     flushAll()
-    check(led == own and ids(own) == "701 703", "added by the button's ability, the same: " .. ids(own))
-    -- the bandage itself dropped there is refused: it is the button's own
-    F.Remove(own, 2)
-    F.Remove(own, 1)
-    check(F.At(host) == nil and #F.Full(own) == 1, "and showing nothing once more")
+    check(led == fresh and ids(fresh) == "701 704", "added by the button's ability, the same: " .. ids(fresh))
+    -- the button's own item dropped there is refused: it is the button's own
+    F.Remove(fresh, 1)
+    bags({ 701 })
+    check(F.At(host) == nil and listed(fresh) and #F.Full(fresh) == 2, "and showing nothing once more")
     local errorsBefore = #W.errors
     stackItem(701)
-    check(#F.Full(own) == 1 and #W.errors == errorsBefore + 1 and W.errors[#W.errors] == "That is in the flyout already.",
+    check(#F.Full(fresh) == 2 and #W.errors == errorsBefore + 1 and W.errors[#W.errors] == "That is in the flyout already.",
         "the button's own item dropped on it is refused as ever: " .. tostring(W.errors[#W.errors]))
-    F.Forget(own)
+    F.Forget(fresh)
     W.placed[11] = nil
     fire("ACTIONBAR_SLOT_CHANGED", 11)
     W.placed, W.bags = hadPlaced, hadBags

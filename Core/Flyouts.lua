@@ -846,14 +846,18 @@ end
 -- an entry of its own for a flyout to keep
 local function Copy(entry) return { kind = entry.kind, id = entry.id, text = entry.text } end
 
--- whether taking entry i off leaves only the button's own ability, or nothing
+-- Whether taking entry i off leaves only the button's own ability, or nothing: the flyout is no flyout any more
+-- then, and is removed. Judged by the icons it shows, as the secure code judges it in a fight. It was judged by
+-- the whole, so an item the flyout leaves out (one the player has none of) kept it, on its button with the
+-- button's own alone. His words (2026-11-30): "when i drag all things other than the original item off, it still
+-- shows as flyout. it shouldnt.", "it just... shouldnt be a flyout anymore. just like it used to be."
 function F.Ends(flyout, i)
-    local entry = flyout.entries[i]
-    local full = flyout.all or flyout.entries
-    if not entry or #full > 2 then return false end
-    if #full == 1 then return true end
-    local other = full[1]
-    if other == entry then other = full[2] end
+    local shown = flyout.entries
+    local entry = shown[i]
+    if not entry or #shown > 2 then return false end
+    if #shown == 1 then return true end
+    local other = shown[1]
+    if other == entry then other = shown[2] end
     return Same(other, flyout.main)
 end
 
@@ -2637,12 +2641,7 @@ function F.Apply()
             sleeps = host ~= nil and Bars.Slot(host) ~= slots[1]
             state.lost = nil
         end
-        -- Only the button's own ability left to show (the rest taken off, or items the player has none of just
-        -- now): no flyout is shown, the button is a plain one, and the flyout is back when it has more to show.
-        -- His words (2026-11-30): "when i drag all things other than the original item off, it still shows as
-        -- flyout. it shouldnt."
-        local alone = #flyout.entries == 1 and flyout.main ~= nil and Same(flyout.entries[1], flyout.main)
-        if host and #flyout.entries > 0 and not alone and (sleeps or not taken[name]) then
+        if host and #flyout.entries > 0 and (sleeps or not taken[name]) then
             used = used + 1
             local unit = Unit(used)
             unit.flyout, unit.host, unit.asleep = flyout, host, nil
