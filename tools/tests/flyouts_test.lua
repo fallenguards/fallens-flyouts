@@ -268,6 +268,79 @@ do
         "the ability's picked again, the button has its own tooltip as before: " .. own)
 end
 
+print("the window's Advanced side: the last one used, for every flyout or for this one alone")
+do
+    -- His words (2026-11-30): "the advanced settings should also let one pick whether to show last used ability
+    -- from the flyout ... like we do in our settings menu (ofc they should be syncd). and allow picking whether true
+    -- for this specific flyout or all flyouts. aka allow an exception to be made for a specific flyout from its
+    -- advanced settings."
+    local F = NS.Flyouts
+    local Icon = NS.Icon
+    local record, unit = F.At("ActionButton1")
+    local function open()
+        rightClick(host)
+        Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    end
+    local function tick(on)
+        Icon.advanced.last.checked = on
+        Icon.advanced.last.scripts.OnClick(Icon.advanced.last)
+    end
+    NS.ProfileUI.Build()
+    local settingsBox = NS.ProfileUI.panel.arrange.last
+    tap("1"); tap("3")
+    check(not F.ShowLast() and record.showLast == nil and not face():IsShown(), "the setting off, and no choice of this flyout's own")
+    open()
+    local scope = Icon.advanced.scope
+    check(Icon.advanced.lastHead.text == "Last one used" and not Icon.advanced.last:GetChecked() and #scope.rows == 2
+        and scope.rows[1].label == "For all flyouts" and scope.rows[2].label == "For this flyout only"
+        and scope.Text.text == "For all flyouts" and Icon.advanced.lastNote.text:find("setting in /ff", 1, true) ~= nil,
+        "the Advanced side has the settings page's own box for it, as the setting is, and whom it is for: all flyouts")
+    tick(true)
+    window:OkayButton_OnClick()
+    flushAll()
+    NS.Arrange.Refresh()
+    check(F.ShowLast() and record.showLast == nil and settingsBox:GetChecked() and face():IsShown() and face().texture == 502,
+        "ticked for all flyouts: the setting itself is on, the settings page shows it ticked, and the button shows the last one")
+    -- an exception for this flyout: off here, the setting still on
+    open()
+    check(Icon.advanced.last:GetChecked() and scope.Text.text == "For all flyouts", "opened again it shows the setting, on")
+    scope.rows[2].pick()
+    tick(false)
+    check(scope.Text.text == "For this flyout only" and Icon.advanced.lastNote.text:find("keeps its own choice", 1, true) ~= nil,
+        "this flyout only picked: the note says it keeps its own choice")
+    window:OkayButton_OnClick()
+    flushAll()
+    check(F.ShowLast() and record.showLast == false and not F.ShowsLast(record) and not face():IsShown(),
+        "unticked for this flyout only: the setting stays on, and this flyout's button is its own")
+    open()
+    check(not Icon.advanced.last:GetChecked() and scope.Text.text == "For this flyout only",
+        "opened again it shows this flyout's own choice")
+    tick(true)
+    window:CancelButton_OnClick()
+    check(record.showLast == false, "Cancel leaves it as it was")
+    -- the setting off, and this flyout on all the same
+    F.SetShowLast(false)
+    flushAll()
+    open()
+    tick(true)
+    window:OkayButton_OnClick()
+    flushAll()
+    check(not F.ShowLast() and record.showLast == true and face():IsShown() and face().texture == 502,
+        "ticked for this flyout only with the setting off: this one shows its last one all the same")
+    W.combat = true
+    tap("1"); tap("2")
+    check(face().texture == 501, "and follows a pick in a fight, as with the setting")
+    W.combat = false
+    -- back to the setting: for all flyouts, as the setting is
+    open()
+    scope.rows[1].pick()
+    tick(false)
+    window:OkayButton_OnClick()
+    flushAll()
+    check(not F.ShowLast() and record.showLast == nil and not face():IsShown() and unit ~= nil,
+        "set for all flyouts again, off: this flyout has no choice of its own any more, and the setting is off")
+end
+
 print("the last one used on the flyout's bar button")
 do
     -- A player's ask, passed on by him (2026-11-25): "someone requested the flyout icon to change to be whatever

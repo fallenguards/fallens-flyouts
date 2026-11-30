@@ -533,6 +533,12 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.1.11", date = "2026-11-30", parts = {
+        { name = "Added", items = {
+            "\"Show the last one used on its button\" is also on a flyout's \"Advanced settings\" tab, where it " ..
+                "can be set for all flyouts or for that flyout only.",
+        } },
+    } },
     { version = "1.1.10", date = "2026-11-30", parts = {
         { name = "Added", items = {
             "The right-click window of a flyout's bar button has an \"Advanced settings\" tab, where the " ..

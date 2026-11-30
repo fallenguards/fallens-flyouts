@@ -35,6 +35,15 @@ local TEXT = {
         text = "The bar button shows what you write here, under the flyout's name if it has one.",
     },
     tipPrompt = "Tooltip text",
+    lastHead = "Last one used",
+    last = "Show the last one used on its button",
+    lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
+        .. "you pick another.",
+    lastScopes = { all = "For all flyouts", one = "For this flyout only" },
+    lastNotes = {
+        all = "This is the setting in /ff: it changes for every flyout.",
+        one = "This flyout keeps its own choice, whatever the setting in /ff says.",
+    },
 }
 I.TEXT = TEXT
 local BANK = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
@@ -55,6 +64,8 @@ local COG = "Interface\\Icons\\INV_Misc_Gear_01"
 local ADV_X, ADV_Y, ADV_GAP, TIP_W, TIP_H = 24, 79, 8, 470, 90
 -- what the tooltip can be, in the order its drop down lists them, and the drop down's width
 local TIP_MODES, TIP_DROP = { "ability", "name", "text" }, 220
+-- where "Last one used" starts on the Advanced side, under the tooltip's part with its box
+local LAST_Y = 200
 
 local popup, target
 -- the row, the reset button, the search box, and the icon of the flyout picked in the row
@@ -62,6 +73,8 @@ local own, reset, search, pending
 -- the two tabs, the Advanced side, its box for the tooltip's words, which side is up, and what the tooltip is
 -- to be as picked in the window
 local tabs, advanced, tipBox, side, tipMode
+-- "Show the last one used on its button" as set in the window, and whom it is for: every flyout or this one
+local lastOn, lastScope
 
 local function Usable(text)
     if issecretvalue and issecretvalue(text) then return false end
@@ -294,6 +307,19 @@ local function TipMode(mode)
 end
 I.TipMode = TipMode
 
+-- Whom "Show the last one used on its button" is set for in the window: every flyout (the setting itself, in
+-- step with the settings page) or this flyout alone (an exception kept with it).
+-- His words (2026-11-30): "the advanced settings should also let one pick whether to show last used ability
+-- from the flyout ... like we do in our settings menu (ofc they should be syncd). and allow picking whether true
+-- for this specific flyout or all flyouts. aka allow an exception to be made for a specific flyout from its
+-- advanced settings."
+local function LastScope(scope)
+    lastScope = scope
+    advanced.lastNote:SetText(TEXT.lastNotes[scope])
+    advanced.scope:GenerateMenu()
+end
+I.LastScope = LastScope
+
 -- the window opens on the icon the button shows now
 local function Update(self)
     local icon = target.icon or F.Icon(target.main or target.entries[1])
@@ -371,6 +397,10 @@ local function OnShow(self)
     tabs[1].art:SetTexture(self.opened)
     tipBox:SetText(target.tip or "")
     TipMode(F.TipMode(target))
+    -- as it is for this flyout now: its own choice where it has one, else the setting
+    lastOn = F.ShowsLast(target)
+    advanced.last:SetChecked(lastOn)
+    LastScope(target.showLast ~= nil and "one" or "all")
     Side(1)
 end
 
@@ -390,6 +420,7 @@ local function Okay(self)
     local flyout, icon, opened, picked = target, Chosen(), self.opened, pending
     local name = self.BorderBox.IconSelectorEditBox:GetText()
     local words, mode = tipBox:GetText(), tipMode
+    local showLast, scope = lastOn, lastScope
     IconSelectorPopupFrameTemplateMixin.OkayButton_OnClick(self)
     if not flyout then return end
     -- a kind of the player's own (from the settings page): its name and icon, kept with the kind
@@ -406,6 +437,16 @@ local function Okay(self)
     local named, whyNot = F.SetName(flyout, name)
     if not named and whyNot then ns.Warn(whyNot) end
     F.SetTip(flyout, mode, words)
+    -- for this flyout alone: kept with it; for every flyout: the setting itself, and no choice of this one's own
+    if scope == "one" then
+        F.SetShowsLast(flyout, showLast)
+    else
+        F.SetShowsLast(flyout, nil)
+        if showLast ~= F.ShowLast() then
+            local set, whyLast = F.SetShowLast(showLast)
+            if not set and whyLast then ns.Warn(whyLast) end
+        end
+    end
     if picked then
         local ok, why = F.Lead(flyout, picked)
         if not ok and why then ns.Warn(why) end
@@ -589,6 +630,38 @@ local function Build()
     advanced.box = scroll
     tipBox:SetAutoFocus(false)
     tipBox:SetMaxLetters(F.TIP_LETTERS)
+    -- "Show the last one used on its button", the settings page's own box, and whom it is for
+    advanced.lastHead = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    advanced.lastHead:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, -LAST_Y)
+    advanced.lastHead:SetText(TEXT.lastHead)
+    local last = CreateFrame("CheckButton", nil, advanced, "UICheckButtonTemplate")
+    last:SetPoint("TOPLEFT", advanced.lastHead, "BOTTOMLEFT", -4, -ADV_GAP / 2)
+    local lastText = last.Text or last.text
+    if not lastText then
+        lastText = last:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        lastText:SetPoint("LEFT", last, "RIGHT", ADV_GAP / 2, 0)
+    end
+    lastText:SetText(TEXT.last)
+    last:SetScript("OnClick", function(self) lastOn = self:GetChecked() and true or false end)
+    last:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(TEXT.last)
+        GameTooltip:AddLine(TEXT.lastTip, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    last:SetScript("OnLeave", HideTip)
+    advanced.last = last
+    advanced.scope = CreateFrame("DropdownButton", nil, advanced, "WowStyle1DropdownTemplate")
+    advanced.scope:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -ADV_GAP / 2)
+    advanced.scope:SetWidth(TIP_DROP)
+    advanced.scope:SetupMenu(function(_, root)
+        local function IsOn(scope) return lastScope == scope end
+        for _, scope in ipairs({ "all", "one" }) do root:CreateRadio(TEXT.lastScopes[scope], IsOn, LastScope, scope) end
+    end)
+    advanced.lastNote = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    advanced.lastNote:SetPoint("TOPLEFT", advanced.scope, "BOTTOMLEFT", 0, -ADV_GAP)
+    advanced.lastNote:SetWidth(TIP_W)
+    advanced.lastNote:SetJustifyH("LEFT")
     I.popup, I.own, I.reset, I.search = popup, own, reset, search
     I.tabs, I.advanced, I.tipBox = tabs, advanced, tipBox
 end

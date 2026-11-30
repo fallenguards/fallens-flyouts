@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.11] - 2026-11-30
+
+### Added
+- "Show the last one used on its button" is also on a flyout's "Advanced settings" tab, where it can be set for all flyouts or for that flyout only.
+
 ## [1.1.10] - 2026-11-30
 
 ### Added
