@@ -73,8 +73,10 @@ local TEXT = {
     ranks = "Keep a spell's ranks in order",
     ranksTip = "Ranks of one spell in a flyout stay in rank order, Rank 1 first.",
     hide = "Hide items I have none of",
-    hideTip = "Flyouts leave out items you have none of, and take them back when you have some again. "
-        .. "Off, they stay, grayed.",
+    -- His words (2026-11-30), on the automatic flyouts showing only what is in the bags whatever this is set to:
+    -- "the checkbox tooltip for that hide items setting should state that"
+    hideTip = "Flyouts you make by hand leave out items you have none of, and take them back when you have some "
+        .. "again. Off, they stay, grayed. Automatic flyouts always show only what is in your bags.",
     around = "Open around the button in gamepad mode",
     aroundTip = "On the bars of gamepad mode a flyout opens around its button, each icon on the side its pad "
         .. "button is: up, right, down, left. Off, it opens as a strip.",

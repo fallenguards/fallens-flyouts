@@ -535,8 +535,9 @@ end
 W.CHANGES = {
     { version = "1.1.10", date = "2026-11-30", parts = {
         { name = "Changed", items = {
-            "\"Hide items I have none of\" is off unless you tick it, so an item you have none of stays in its " ..
-                "flyout, grayed.",
+            "\"Hide items I have none of\" is now off unless you tick it, so in a flyout you made by hand an " ..
+                "item you have none of stays, grayed. Automatic flyouts are unchanged and still show only what is " ..
+                "in your bags.",
         } },
         { name = "Fixed", items = {
             "Dragging everything else off a flyout always ends it now, also when it still held an item you " ..

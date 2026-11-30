@@ -2004,6 +2004,11 @@ do
     NS.Arrange.Refresh()
     local box = page.arrange.hide
     check(box ~= nil and box:GetChecked(), "the settings page has a check box for it under General, ticked")
+    -- His words (2026-11-30): "the checkbox tooltip for that hide items setting should state that"
+    check(box.tip:find("Flyouts you make by hand", 1, true) == 1
+        and box.tip:find("Automatic flyouts always show only what is in your bags.", 1, true) ~= nil,
+        "its tooltip says it is for flyouts made by hand, and that automatic ones always show only what is in the "
+            .. "bags: " .. tostring(box.tip))
     -- what is saved is the whole
     fire("PLAYER_LOGOUT")
     check(own.all == nil and #own.entries == 12, "what is saved is the whole flyout")
