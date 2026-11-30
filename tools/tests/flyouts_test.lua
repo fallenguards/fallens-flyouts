@@ -1963,11 +1963,14 @@ do
     for _, id in ipairs({ 601, 602, 603 }) do stackItem("ActionButton8", id) end
     local own = NS.Flyouts.At("ActionButton8")
     check(own ~= nil and ids(own) == "9101 601 602 603", "a flyout of a spell and three items, made by hand")
-    check(NS.Flyouts.Hiding() and NS.Flyouts.SetHiding(false) == true, "the setting is on to begin with; it can be turned off")
+    -- His words (2026-11-30), of a bandage he had none of on a bar button and a drink dragged onto it: "i still
+    -- want it in the flyout unless i'm using an auto flyout that updates what shows in flyout automatically."
+    check(not NS.Flyouts.Hiding() and NS.Profiles.Data().hideLacking == nil, "the setting is off as shipped")
     bags({ 601, 603 })
-    check(ids(own) == "9101 601 602 603", "with it off, an item the player has none of stays in the flyout")
-    check(NS.Flyouts.SetHiding(true) == true and ids(own) == "9101 601 603" and #NS.Flyouts.Full(own) == 4,
-        "with it on, the flyout leaves that one out and keeps it in mind")
+    check(ids(own) == "9101 601 602 603", "off, an item the player has none of stays in the flyout")
+    check(NS.Flyouts.SetHiding(true) == true and ids(own) == "9101 601 603" and #NS.Flyouts.Full(own) == 4
+        and NS.Profiles.Data().hideLacking == true,
+        "turned on, the flyout leaves that one out and keeps it in mind, and the profile remembers")
     bags({ 601, 602, 603 })
     check(ids(own) == "9101 601 602 603", "the item in the bags again: it is back, in its old place")
     bags({ 603 })
@@ -2008,15 +2011,20 @@ do
     check(ids(own) == "9101" and #NS.Flyouts.Full(own) == 12, "and it is laid as before from that")
     box.checked = false
     box.scripts.OnClick(box)
-    check(not NS.Flyouts.Hiding() and #own.entries == 12 and own.all == nil and NS.Profiles.Data().showLacking == true,
-        "unticked: everything shows, whether the player has it or not, and the profile remembers")
+    check(not NS.Flyouts.Hiding() and #own.entries == 12 and own.all == nil and NS.Profiles.Data().hideLacking == nil,
+        "unticked: everything shows, whether the player has it or not, and nothing is kept in the profile: it is how "
+            .. "flyouts are")
     W.combat = true
     box.checked = true
     box.scripts.OnClick(box)
     check(not NS.Flyouts.Hiding() and not box:GetChecked(), "in a fight the setting does not change, and the box shows it")
     W.combat = false
+    -- a profile from before 1.1.10 with the box unticked (showLacking): off still, and the old word is dropped
+    NS.Profiles.Data().showLacking = true
+    check(not NS.Flyouts.Hiding(), "a profile that had the box unticked before has it off still")
     NS.Flyouts.SetHiding(true)
-    check(NS.Profiles.Data().showLacking == nil, "ticked again, nothing is kept in the profile: it is how flyouts are")
+    check(NS.Profiles.Data().hideLacking == true and NS.Profiles.Data().showLacking == nil,
+        "ticked again, the profile remembers, by the new word alone")
     -- taken apart from the front: its spell is no longer its first icon
     for _ = 1, 14 do
         local left = NS.Flyouts.At("ActionButton8")
@@ -5619,8 +5627,9 @@ do
     W.combat = false
     fire("PLAYER_REGEN_ENABLED")
     flushAll()
-    -- a toy not the player's own is an item they have none of, left out as before
+    -- a toy not the player's own is an item they have none of, left out where that is turned on
     W.toys[289439] = nil
+    F16.SetHiding(true)
     F16.Apply()
     flushAll()
     check(shows("ActionButton9") == "spell:9301 mount:3111 item:280740",
@@ -6256,6 +6265,22 @@ do
         fire("ACTIONBAR_HIDEGRID")
         flushAll()
     end
+    -- His words (2026-11-30), of a bandage he had none of on a bar button and a drink dragged onto it: "i still
+    -- want it in the flyout unless i'm using an auto flyout that updates what shows in flyout automatically."
+    F.SetHiding(false)
+    W.bags = { 703 }
+    W.placed[11] = { "item", 701 }
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    flushAll()
+    stackItem(703)
+    local kept = F.At(host)
+    check(kept ~= nil and ids(kept) == "701 703",
+        "as shipped, an item the player has none of on a button and a drink dropped on it: the flyout holds both: "
+            .. ids(kept))
+    if kept then F.Forget(kept) end
+    flushAll()
+    -- from here on with "Hide items I have none of" turned on
+    F.SetHiding(true)
     -- a bandage on the button (701), and a flyout of it and another kind of bandage (702)
     W.bags = { 701, 702, 703 }
     W.placed[11] = { "item", 701 }
@@ -6310,6 +6335,7 @@ do
     check(#F.Full(fresh) == 2 and #W.errors == errorsBefore + 1 and W.errors[#W.errors] == "That is in the flyout already.",
         "the button's own item dropped on it is refused as ever: " .. tostring(W.errors[#W.errors]))
     F.Forget(fresh)
+    F.SetHiding(false)
     W.placed[11] = nil
     fire("ACTIONBAR_SLOT_CHANGED", 11)
     W.placed, W.bags = hadPlaced, hadBags

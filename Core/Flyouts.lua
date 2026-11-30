@@ -3137,18 +3137,23 @@ function F.SetShape(flyout, side, lie, live, mid)
     return true
 end
 
--- Whether flyouts leave out the items the player has none of, and take
--- them back when there are some again: the profile's, on unless turned off.
--- Off, such an item stays in its place, grayed. One that fills itself hides them anyway.
+-- Whether flyouts leave out the items the player has none of, and take them back when there are some again:
+-- the profile's, off unless turned on. Off, such an item stays in its place, grayed, as on a bar. One that
+-- fills itself hides them anyway.
+-- It was on unless turned off, and so an item of none was left out the moment it went in, the one on the bar
+-- button itself as well. His words (2026-11-30), of a bandage he had none of on a button and a drink dragged
+-- onto it: "i still want it in the flyout unless i'm using an auto flyout that updates what shows in flyout
+-- automatically." (Until 1.1.10 a profile kept `showLacking` for the box unticked: read no more.)
 function F.Hiding()
     local data = P.Data()
-    return not (data and data.showLacking)
+    return data ~= nil and data.hideLacking == true
 end
 function F.SetHiding(on)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not data then return false end
-    data.showLacking = not on or nil
+    data.hideLacking = on and true or nil
+    data.showLacking = nil
     F.Apply()
     return true
 end
