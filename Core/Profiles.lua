@@ -58,6 +58,22 @@ function P.SetHints(on)
     return true
 end
 
+-- Which stick of a controller picks in an open flyout too, as the D-pad does: "left", "right", or nil for
+-- neither. For the whole account, as the controller in hand does not change with the profile. With it, the
+-- game's setting for sticks as buttons as it was before a stick was picked, to be put back when none is.
+function P.Stick()
+    local which = db and db.stick
+    if which == "left" or which == "right" then return which end
+    return nil
+end
+function P.SetStick(which)
+    if not db or not (which == nil or which == "left" or which == "right") then return false end
+    db.stick = which
+    return true
+end
+function P.StickWas() return db and db.stickWas end
+function P.SetStickWas(value) if db then db.stickWas = value end end
+
 -- the three every character is offered
 local function Standard()
     return { { name = P.Own(), kind = "own" }, { name = P.Class(), kind = "class" }, { name = ALL, kind = "all" } }
