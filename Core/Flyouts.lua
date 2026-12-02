@@ -1655,17 +1655,17 @@ local function PadsOf(unit, count)
         -- by place: an icon of the third ring has none, and those after it keep theirs
         local pads = RingPads(unit.flyout.entries, faces)
         for i = 1, count do out[i] = pads[i] end
-        return F.OnStick(unit.flyout, out)
+        return out
     end
     for i, pad in ipairs(PadsFor(unit.way or "UP", count)) do out[i] = faces and OTHER_CROSS[pad] or pad end
-    return F.OnStick(unit.flyout, out)
+    return out
 end
 F.PadsOf = PadsOf
 
 local function Picks(unit)
     local entries = unit.flyout.entries
     local pads = PadsOf(unit, #entries)
-    local pool = F.OnStick(unit.flyout, F.Faces(unit.flyout) and PADS_ALL or PADS)
+    local pool = F.Faces(unit.flyout) and PADS_ALL or PADS
     -- An open flyout's keys win, a key layers addon key among them; shut, each key is its owner's again.
     local picks, taken = {}, {}
     for i, entry in ipairs(entries) do
@@ -1703,7 +1703,7 @@ local function Defaults(unit)
     end
     local count = #flyout.entries
     local pads = PadsOf(unit, count)
-    local pool = F.OnStick(flyout, F.Faces(flyout) and PADS_ALL or PADS)
+    local pool = F.Faces(flyout) and PADS_ALL or PADS
     for i = 1, MAX do
         local key, pad = Binds.Pick(i)
         local d = {}
@@ -2517,8 +2517,6 @@ function F.Apply()
     -- the macro list is read afresh for every laying out
     Macros.Changed()
     Build()
-    -- the game's setting for sticks as buttons, on while a flyout of these picks with a stick
-    F.StickAxes()
     -- what was picked last from each flyout, before its icons are laid anew
     F.KeepLast()
     CastSettings()
@@ -3192,87 +3190,11 @@ function F.SetCross(cross)
     return true
 end
 
-F.STICKS = {
-    left = { PADDUP = "PADLSTICKUP", PADDRIGHT = "PADLSTICKRIGHT", PADDDOWN = "PADLSTICKDOWN",
-        PADDLEFT = "PADLSTICKLEFT" },
-    right = { PADDUP = "PADRSTICKUP", PADDRIGHT = "PADRSTICKRIGHT", PADDDOWN = "PADRSTICKDOWN",
-        PADDLEFT = "PADRSTICKLEFT" },
-}
-F.STICK_AXES = "GamePadStickAxisButtons"
--- what picks a flyout's icons, in the order A in the game's bind dialog goes through them
-F.PICKS = { "dpad", "face", "left", "right" }
--- the stick a flyout picks with, "left" or "right"; nil for none
-function F.Sticks(flyout)
-    local which = type(flyout) == "table" and flyout.stick
-    if which == "left" or which == "right" then return which end
-    return nil
-end
--- a list of pad buttons, by place, as a flyout has them: the D-pad's ways the stick's where it picks with one
-function F.OnStick(flyout, pads)
-    local ways = F.STICKS[F.Sticks(flyout) or ""]
-    if not ways then return pads end
-    local out = {}
-    for i, key in pairs(pads) do out[i] = ways[key] or key end
-    return out
-end
--- what picks a flyout's icons now: one of F.PICKS
-function F.PickWith(flyout)
-    return F.Sticks(flyout) or (F.Faces(flyout) and "face" or "dpad")
-end
--- the game's setting for sticks as buttons: on while a flyout picks with a stick; once none does, as it was before
-function F.StickAxes()
-    local now = C_CVar.GetCVar(F.STICK_AXES)
-    if now == nil then return end
-    local want
-    for _, flyout in ipairs(list or {}) do want = want or F.Sticks(flyout) end
-    local was = P.StickWas()
-    if want then
-        if now == "1" then return end
-        if was == nil then P.SetStickWas(now) end
-        local ok = pcall(C_CVar.SetCVar, F.STICK_AXES, "1")
-        ns.Log(("stick: a flyout picks with the %s stick; %s was %s, set to 1: %s"):format(want, F.STICK_AXES,
-            now, ok and "done" or "refused"))
-    elseif was ~= nil then
-        local ok = pcall(C_CVar.SetCVar, F.STICK_AXES, was)
-        if ok then P.SetStickWas(nil) end
-        ns.Log(("stick: no flyout picks with a stick; %s put back to %s: %s"):format(F.STICK_AXES, tostring(was),
-            ok and "done" or "refused"))
-    end
-end
--- one flyout picks with `how`, one of F.PICKS; left open where it was, to see it change
-function F.SetPick(flyout, how)
-    if InCombatLockdown() then return false, TEXT.fight end
-    if not (list and flyout) then return false end
-    if how == "left" or how == "right" then
-        flyout.stick, flyout.face = how, false
-    elseif how == "dpad" or how == "face" then
-        flyout.stick, flyout.face = nil, how == "face"
-    else
-        return false
-    end
-    local unit = Run(flyout).unit
-    local shown = unit ~= nil and open == unit
-    F.Apply()
-    unit = Run(flyout).unit
-    if shown and unit then F.Show(unit.index) end
-    return true
-end
--- the next of F.PICKS after the one it picks with, the first after the last
-function F.NextPick(flyout)
-    local now = F.PickWith(flyout)
-    for i, how in ipairs(F.PICKS) do
-        if how == now then return F.PICKS[i % #F.PICKS + 1] end
-    end
-    return F.PICKS[1]
-end
-
 -- Whether a controller picks a flyout's icons with its face buttons before its D-pad: the flyout's own
 -- word where it has one; for one made since 1.1.7, the profile's padCross by the cross of its button; for
 -- one made before, as it always has: the profile's Pick with the face buttons, the D-pad unless that was
 -- turned on. Without a flyout: that older choice.
 function F.Faces(flyout)
-    -- a stick picks in the D-pad's stead: the face buttons come after it, as after the D-pad
-    if F.Sticks(flyout) then return false end
     if flyout and flyout.face ~= nil then return flyout.face == true end
     if flyout and flyout.cross then
         local rule = F.Cross()
@@ -3284,11 +3206,11 @@ function F.Faces(flyout)
     local data = P.Data()
     return data ~= nil and data.padFace == true
 end
--- one flyout's own word on it; nil gives it the profile's again. Either way no stick picks for it.
+-- one flyout's own word on it; nil gives it the profile's again
 function F.SetFace(flyout, on)
     if InCombatLockdown() then return false, TEXT.fight end
     if not (list and flyout) then return false end
-    flyout.face, flyout.stick = on, nil
+    flyout.face = on
     local unit = Run(flyout).unit
     local shown = unit ~= nil and open == unit
     F.Apply()
@@ -4122,8 +4044,6 @@ end)
 
 ns.OnStart(function()
     F.Load()
-    -- set again if something put it back while a flyout picks with a stick, a login in a fight too
-    F.StickAxes()
     P.OnChange(function()
         F.Load()
         if ready then F.Settle() end
