@@ -28,9 +28,8 @@ local TEXT = {
     close = "Done",
     edit = "Edit Action Bar",
     cancel = "Cancel",
-    -- the flyout just made: which of the pad's crosses picks from it
-    faces = "Use Face Buttons",
-    dpad = "Use D-Pad",
+    -- the flyout just made: what picks from it next, the D-pad, the face buttons, or a stick (F.PICKS)
+    use = { dpad = "Use D-Pad", face = "Use Face Buttons", left = "Use Left Stick", right = "Use Right Stick" },
     -- the round plate behind a flyout that stands around its button
     plateOn = "Show Background",
     plateOff = "Hide Background",
@@ -247,7 +246,7 @@ local function Picture(where, flyout, lead, entries, marked, button)
     v.around = where.button
     Art.LayDisc(v.plate, v, F.Plate() and radius or nil)
     local faces = F.Faces(flyout or { cross = true, host = button and button:GetName() or "" })
-    local pads = F.RingPads(entries, faces)
+    local pads = F.OnStick(flyout, F.RingPads(entries, faces))
     local hub = v.tokens[0]
     hub:ClearAllPoints()
     hub:SetPoint("CENTER", v, "CENTER")
@@ -333,7 +332,7 @@ local function Show(frame, moving, done)
     -- once the flyout is made, the same button swaps what picks from it: the other cross of the pad
     prompts.add:SetShown(not done or latest ~= nil)
     if done and latest then
-        prompts.add:SetPromptText(F.Faces(latest) and TEXT.dpad or TEXT.faces)
+        prompts.add:SetPromptText(TEXT.use[F.NextPick(latest)])
     else
         prompts.add:SetPromptText(TEXT.add)
     end
@@ -684,7 +683,7 @@ function E.Draw()
     prompts.left:Show()
     prompts.left:SetPromptText(TEXT.toolOff)
     prompts.edit:Show()
-    prompts.edit:SetPromptText(F.Faces(flyout) and TEXT.dpad or TEXT.faces)
+    prompts.edit:SetPromptText(TEXT.use[F.NextPick(flyout)])
     prompts.back:Show()
     prompts.back:SetPromptText(TEXT.close)
     if not prompts.plate then prompts.plate = MakePrompt(KEY_PLATE, TEXT.plateOff) end
@@ -768,7 +767,7 @@ function E.Do(bind)
         if ok and (gone or #flyout.entries == 0) then return E.Close() end
         e.mark = math.max(1, math.min(e.mark, #flyout.entries))
     elseif bind.act == "pads" then
-        F.SetFace(flyout, not F.Faces(flyout))
+        F.SetPick(flyout, F.NextPick(flyout))
     elseif bind.act == "plate" then
         F.SetPlate(not F.Plate())
     end
@@ -817,14 +816,13 @@ function E.Open(flyout, dialog)
     return E.Draw()
 end
 
--- The flyout just made picks with the pad's other cross: the face buttons for the D-pad, or back.
+-- The flyout just made picks with the next of the D-pad, the face buttons, the left stick and the right stick.
 function G.Swap()
     local flyout = latest
     if not flyout or InCombatLockdown() then return false end
-    local ok = F.SetFace(flyout, not F.Faces(flyout))
+    local ok = F.SetPick(flyout, F.NextPick(flyout))
     if not ok then return false end
-    ns.Log(("pad bind: the flyout on %s now picks with the %s first"):format(tostring(flyout.host),
-        F.Faces(flyout) and "face buttons" or "D-pad"))
+    ns.Log(("pad bind: the flyout on %s now picks with %s"):format(tostring(flyout.host), F.PickWith(flyout)))
     if watched then Show(watched, G.moving == true, true) end
     return true
 end

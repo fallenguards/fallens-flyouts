@@ -537,8 +537,8 @@ W.CHANGES = {
         { name = "Added", items = {
             "A flyout's \"Advanced settings\" tab has \"Make flyout icon the last used ability\", for \"This " ..
                 "flyout\" and as the \"Default for all flyouts\".",
-            "\"Pick with a stick too\" on the Controller page lets the left or right stick pick in an open " ..
-                "flyout, as the D-pad does.",
+            "A flyout can pick with the left or right stick instead of the D-pad, set with \"Use Left Stick\" " ..
+                "or \"Use Right Stick\" in gamepad mode.",
         } },
     } },
     { version = "1.1.10", date = "2026-11-30", parts = {
