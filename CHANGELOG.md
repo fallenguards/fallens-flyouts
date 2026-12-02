@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.1.11] - 2026-11-30
+## [1.1.11] - 2026-12-02
 
 ### Added
 - A flyout's "Advanced settings" tab has "Make flyout icon the last used ability", for "This flyout" and as the "Default for all flyouts".

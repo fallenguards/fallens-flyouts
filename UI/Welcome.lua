@@ -533,7 +533,7 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
-    { version = "1.1.11", date = "2026-11-30", parts = {
+    { version = "1.1.11", date = "2026-12-02", parts = {
         { name = "Added", items = {
             "A flyout's \"Advanced settings\" tab has \"Make flyout icon the last used ability\", for \"This " ..
                 "flyout\" and as the \"Default for all flyouts\".",
