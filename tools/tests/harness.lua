@@ -1170,6 +1170,12 @@ C_CVar = { GetCVar = function(name)
     if W.cvars and W.cvars[name] ~= nil then return W.cvars[name] end
     return "1"
 end }
+-- a setting changed, as the game keeps it: a string
+function C_CVar.SetCVar(name, value)
+    W.cvars = W.cvars or {}
+    W.cvars[name] = tostring(value)
+    return true
+end
 Enum = { SpellBookSpellBank = { Player = 0 }, SpellBookItemType = { Spell = 1 } }
 function IsKeyDown(key) return W.keyDown[key] or false end
 function IsMouseButtonDown() return W.mouseDown == true end
@@ -1329,12 +1335,14 @@ local function boot(alone)
     function EventRegistry:TriggerEvent(event, ...)
         for _, one in ipairs(self.callbacks[event] or {}) do one[1](one[2], ...) end
     end
-    -- the last session's frames are gone
+    -- the last session's frames are gone; the game's settings stay as they were
     for name in pairs(W and W.frames or {}) do _G[name] = nil end
+    local cvars = W and W.cvars
     W = { frames = {}, all = {}, overrides = {}, queue = {}, casts = {}, chat = {}, errors = {}, keyDown = {}, held = {},
         base = { ["1"] = "ACTIONBUTTON1", ["2"] = "ACTIONBUTTON2", ["3"] = "ACTIONBUTTON3", ESCAPE = "TOGGLEGAMEMENU",
             E = "ACTIONBUTTON1", Q = "ACTIONBUTTON2" },
         seq = 0, clock = 0, combat = false, loaded = {}, cooling = {}, short = {}, unusable = {}, caught = {} }
+    W.cvars = cvars
     W.base["CTRL-6"] = "ACTIONBUTTON1"
     -- as the game's defaults: one command with a key and a pad button both
     W.base.SPACE, W.base.PAD1 = "JUMP", "JUMP"

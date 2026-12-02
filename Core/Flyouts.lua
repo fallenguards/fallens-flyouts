@@ -483,9 +483,11 @@ local KEYS_OF = [[
             local icon = name and owner:GetFrameRef(name)
             local key = icon and icon:GetAttribute("ffkey") or owner:GetAttribute("xkey" .. f .. "_" .. spot)
             local pad = icon and icon:GetAttribute("ffpad") or owner:GetAttribute("xpad" .. f .. "_" .. spot)
-            for j = 1, 2 do
+            for j = 1, 3 do
                 local one = key
                 if j == 2 then one = pad end
+                -- the stick picked to pick too, its way of the D-pad's (stick_<pad>, set by Rebind)
+                if j == 3 then one = pad and owner:GetAttribute("stick_" .. pad) end
                 if one and not strfind(seen, ";" .. one .. ";", 1, true) then
                     seen = seen .. one .. ";"
                     listed = listed + 1
@@ -1779,6 +1781,11 @@ local function Picks(unit)
         -- pad is left for, is given none in its stead.
         if not pick.pad and (pads[i] or not unit.radial) then pick.pad = Free(pads[i], pool, taken) end
     end
+    -- the stick picked to pick too: each icon with a way of the D-pad has that way of the stick
+    for _, pick in ipairs(picks) do
+        local stick = F.StickOf(pick.pad)
+        if stick and not taken[stick] then pick.stick, taken[stick] = stick, true end
+    end
     return picks
 end
 -- The keys an icon added in a fight would get, by the place it would take: the secure code that adds it
@@ -1818,7 +1825,8 @@ local function Repick(unit)
     local picks = {}
     for i, frame in ipairs(unit.entries) do
         local d = defaults[i] or {}
-        picks[i] = { key = frame:GetAttribute("ffkey") or d.key, pad = frame:GetAttribute("ffpad") or d.pad }
+        local pad = frame:GetAttribute("ffpad") or d.pad
+        picks[i] = { key = frame:GetAttribute("ffkey") or d.key, pad = pad, stick = F.StickOf(pad) }
     end
     unit.picks = picks
 end
@@ -2396,6 +2404,8 @@ F.DropWrapped = function(name) return dropWrapped[name] == true end
 local function Rebind()
     ClearOverrideBindings(root)
     Bars.KeyMap(true)
+    -- for the secure code: each way of the D-pad's way of the stick picked to pick too, none without one
+    for pad in pairs(F.STICKS.left) do root:SetAttribute("stick_" .. pad, F.StickOf(pad)) end
     for f = 1, used do
         local unit = units[f]
         local mods, plain, listed = {}, {}, 0
@@ -2407,7 +2417,7 @@ local function Rebind()
         end
         unit.picks = Picks(unit)
         for i, pick in ipairs(unit.picks) do
-            for _, key in ipairs({ pick.key, pick.pad }) do
+            for _, key in ipairs({ pick.key, pick.pad, pick.stick }) do
                 List(key, i)
                 plain[key] = true
             end
@@ -2423,7 +2433,7 @@ local function Rebind()
         end
         for mod in pairs(mods) do
             for i, pick in ipairs(unit.picks) do
-                for _, base in ipairs({ pick.key, pick.pad }) do
+                for _, base in ipairs({ pick.key, pick.pad, pick.stick }) do
                     local under = mod .. base
                     if not base:find("-", 1, true) and not plain[under] then
                         List(under, i)
@@ -3324,6 +3334,51 @@ function F.SetCross(cross)
     return true
 end
 
+-- A stick of the controller picks in an open flyout too, where one is picked for it: tilted one way, it picks
+-- what the D-pad picks that way. A player's ask (2026-12-01): "is it possible to have the flyout selection work
+-- with analog stick instead of dpad?" The game turns a tilt into a press of a key of its own, one for each way
+-- of each stick, with its setting for that on (off as it comes): on while a stick picks, as it was when none
+-- does (/ffdev sticks, 2026-12-02: a tilt of either stick up, right, down or left came as PADLSTICKUP and so on).
+F.STICKS = {
+    left = { PADDUP = "PADLSTICKUP", PADDRIGHT = "PADLSTICKRIGHT", PADDDOWN = "PADLSTICKDOWN",
+        PADDLEFT = "PADLSTICKLEFT" },
+    right = { PADDUP = "PADRSTICKUP", PADDRIGHT = "PADRSTICKRIGHT", PADDDOWN = "PADRSTICKDOWN",
+        PADDLEFT = "PADRSTICKLEFT" },
+}
+F.STICK_AXES = "GamePadStickAxisButtons"
+-- "left", "right", or nil
+function F.Stick() return P.Stick() end
+-- the way of the stick picked for a way of the D-pad; nil for any other button, or with no stick picked
+function F.StickOf(pad)
+    local ways = F.STICKS[F.Stick() or ""]
+    return ways and pad and ways[pad] or nil
+end
+-- the game's setting for sticks as buttons: on while a stick picks; once none does, as it was before
+function F.StickAxes()
+    local now = C_CVar.GetCVar(F.STICK_AXES)
+    if now == nil then return end
+    local was = P.StickWas()
+    if F.Stick() then
+        if now == "1" then return end
+        if was == nil then P.SetStickWas(now) end
+        local ok = pcall(C_CVar.SetCVar, F.STICK_AXES, "1")
+        ns.Log(("stick: the %s stick picks; %s was %s, set to 1: %s"):format(F.Stick(), F.STICK_AXES, now,
+            ok and "done" or "refused"))
+    elseif was ~= nil then
+        local ok = pcall(C_CVar.SetCVar, F.STICK_AXES, was)
+        if ok then P.SetStickWas(nil) end
+        ns.Log(("stick: none picks; %s put back to %s: %s"):format(F.STICK_AXES, tostring(was),
+            ok and "done" or "refused"))
+    end
+end
+function F.SetStick(which)
+    if InCombatLockdown() then return false, TEXT.fight end
+    if not P.SetStick(which) then return false end
+    F.StickAxes()
+    F.Apply()
+    return true
+end
+
 -- Whether a controller picks a flyout's icons with its face buttons before its D-pad: the flyout's own
 -- word where it has one; for one made since 1.1.7, the profile's padCross by the cross of its button; for
 -- one made before, as it always has: the profile's Pick with the face buttons, the D-pad unless that was
@@ -4049,7 +4104,7 @@ function FallensFlyouts_KeyTarget(buttonName, key)
     if not unit then return nil end
     local how = "LeftButton"
     for _, pick in ipairs(unit.picks or {}) do
-        if pick.key == key or pick.pad == key then how = "tap" end
+        if pick.key == key or pick.pad == key or pick.stick == key then how = "tap" end
     end
     return OPENER .. unit.index, how
 end
@@ -4219,6 +4274,8 @@ end)
 
 ns.OnStart(function()
     F.Load()
+    -- set again if something put it back while a stick picks
+    F.StickAxes()
     P.OnChange(function()
         F.Load()
         if ready then F.Settle() end

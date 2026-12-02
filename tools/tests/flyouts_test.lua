@@ -6678,6 +6678,114 @@ do
     for _ = 1, 4 do flushAll() end
 end
 
+print("a stick picks in an open flyout too, where one is picked for it")
+do
+    -- A player's ask (2026-12-01): "is it possible to have the flyout selection work with analog stick instead
+    -- of dpad?" The game turns a tilt into a press of a key of its own (PADLSTICKUP and the like) with its
+    -- setting for sticks as buttons on, which is off as it comes.
+    login("Player-1-0000000S")
+    local F = NS.Flyouts
+    W.cvars = { GamePadStickAxisButtons = "0" }
+    stack("ActionButton1", 501)
+    stack("ActionButton1", 502)
+    local flyout, unit = F.At("ActionButton1")
+    local menu = unit.menu
+    -- what a press of `key` in the open flyout casts, nil for nothing; the flyout shut after
+    local function picks(key)
+        if menu:IsShown() then tap("ESCAPE") end
+        local before = #W.casts
+        tap("1")
+        local opened = menu:IsShown()
+        tap(key)
+        local cast = #W.casts > before and W.casts[#W.casts] or nil
+        if menu:IsShown() then tap("ESCAPE") end
+        if not opened then return "not opened" end
+        return cast
+    end
+    check(flyout ~= nil and #flyout.entries == 3 and F.Stick() == nil and picks("PADDUP") == "spell:502"
+        and picks("PADRSTICKUP") == nil and picks("PADLSTICKUP") == nil and W.cvars.GamePadStickAxisButtons == "0",
+        "as it comes no stick picks, and the game's setting for sticks as buttons is left as it is")
+    check(F.SetStick("right") == true and F.Stick() == "right" and W.cvars.GamePadStickAxisButtons == "1"
+        and FallensFlyoutsDB.stickWas == "0" and FallensFlyoutsDB.stick == "right",
+        "the right stick picked: the game's setting is on, and what it was is kept, for the whole account")
+    check(picks("PADRSTICKUP") == "spell:502" and picks("PADRSTICKDOWN") == "spell:101"
+        and picks("PADRSTICKRIGHT") == "spell:501",
+        "with the flyout open, the right stick tilted up picks the icon D-pad up picks, down the one by the button, "
+        .. "right the one between")
+    check(picks("PADDUP") == "spell:502" and picks("PADDDOWN") == "spell:101", "the D-pad picks as ever")
+    check(picks("PADLSTICKUP") == nil and picks("PADRSTICKLEFT") == nil,
+        "the left stick picks nothing, nor a way of the right one the D-pad has no icon for")
+    check(GetBindingAction("PADRSTICKUP", true) == "" and not menu:IsShown(), "shut, the stick is bound to nothing")
+    check(select(2, FallensFlyouts_KeyTarget("ActionButton1", "PADRSTICKUP")) == "tap"
+        and select(2, FallensFlyouts_KeyTarget("ActionButton1", "PADLSTICKUP")) == "LeftButton",
+        "our key layers addon is told the stick's ways are picks too")
+    -- in a fight an icon added gets its spot's way of the stick: the secure code writes the picks afresh
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    C_Spell.PickupSpell(503)
+    fire("CURSOR_CHANGED")
+    DropOn(unit.opener)
+    flushAll()
+    check(#flyout.entries == 4 and picks("PADDLEFT") == "spell:503" and picks("PADRSTICKLEFT") == "spell:503"
+        and picks("PADRSTICKUP") == "spell:502",
+        "an icon added in a fight is picked by the right stick as by the D-pad: " .. tostring(picks("PADRSTICKLEFT")))
+    check(F.SetStick("left") == false and F.Stick() == "right", "in a fight the choice is not changed")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 4 do flushAll() end
+    W.guard = nil
+    -- laid afresh after the fight, the one added stands at the top
+    local top = picks("PADDUP")
+    check(top == "spell:503" and picks("PADRSTICKUP") == top, "after the fight the stick picks as the D-pad does still")
+    -- the other stick
+    check(F.SetStick("left") == true and W.cvars.GamePadStickAxisButtons == "1" and FallensFlyoutsDB.stickWas == "0"
+        and picks("PADLSTICKUP") == top and picks("PADRSTICKUP") == nil,
+        "the left stick picked instead: it picks, the right one no more")
+    -- none: the game's setting back as it was
+    check(F.SetStick(nil) == true and F.Stick() == nil and W.cvars.GamePadStickAxisButtons == "0"
+        and FallensFlyoutsDB.stickWas == nil and FallensFlyoutsDB.stick == nil
+        and picks("PADLSTICKUP") == nil and picks("PADDUP") == top,
+        "neither: no stick picks, and the game's setting is put back as it was")
+    -- one who had the game's setting on already keeps it on
+    W.cvars.GamePadStickAxisButtons = "1"
+    F.SetStick("right")
+    F.SetStick(nil)
+    check(W.cvars.GamePadStickAxisButtons == "1" and FallensFlyoutsDB.stickWas == nil,
+        "a setting on before a stick was picked stays on after")
+    -- put back by something else while a stick picks: set again at the next login
+    W.cvars.GamePadStickAxisButtons = "0"
+    F.SetStick("right")
+    W.cvars.GamePadStickAxisButtons = "0"
+    login("Player-1-0000000S")
+    F = NS.Flyouts
+    flyout, unit = F.At("ActionButton1")
+    menu = unit.menu
+    check(F.Stick() == "right" and W.cvars.GamePadStickAxisButtons == "1" and FallensFlyoutsDB.stickWas == "0"
+        and picks("PADRSTICKUP") == top,
+        "at login, with a stick picking, the game's setting is on again, and the stick picks")
+    -- the drop down on the Controller page
+    NS.ControllerUI.Build()
+    NS.Arrange.Refresh()
+    local drop = NS.ControllerUI.panel.arrange.stick
+    drop:GenerateMenu()
+    check(#drop.rows == 3 and drop.rows[1].label == "Off" and drop.rows[2].label == "The left stick"
+        and drop.rows[3].label == "The right stick" and drop.Text.text == "The right stick",
+        "Pick with a stick too: a drop down of Off and each stick, the one picking shown")
+    drop.rows[1].pick()
+    check(F.Stick() == nil and drop.Text.text == "Off" and W.cvars.GamePadStickAxisButtons == "0",
+        "Off picked there: no stick picks, and the game's setting is back")
+    drop.rows[2].pick()
+    check(F.Stick() == "left" and drop.Text.text == "The left stick", "a stick picked there is set, and shown")
+    check(pcall(drop.scripts.OnEnter, drop) and W.tipLines[1][1] == NS.Arrange.TEXT.stickTip,
+        "its tooltip says what it does")
+    drop.rows[1].pick()
+    W.cvars = nil
+    F.Forget(flyout)
+    for _ = 1, 4 do flushAll() end
+end
+
 -- what ships names nobody else's addon and nothing of the dev folder
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")

@@ -111,6 +111,10 @@ local TEXT = {
         .. "keep how they pick. Any flyout can be swapped as it is made in gamepad mode, or in Edit Flyout.",
     cross = { opposite = "The other cross from its button", dpad = "The D-pad", face = "The face buttons",
         same = "The same cross as its button" },
+    stick = "Pick with a stick too",
+    stickTip = "On a controller, with a flyout open, tilting this stick picks an icon as the D-pad does: up "
+        .. "picks the icon D-pad up picks, and so on. For every character on this account.",
+    sticks = { none = "Off", left = "The left stick", right = "The right stick" },
 }
 A.TEXT = TEXT
 
@@ -299,6 +303,7 @@ function A.Refresh()
         p.icon:SetEnabled(flyout ~= nil)
         p.around:SetChecked(F.Around())
         p.faces:GenerateMenu()
+        p.stick:GenerateMenu()
         p.plate:SetChecked(F.Plate())
         for i, button in ipairs(p.icons) do
             local entry = flyout and flyout.entries[i]
@@ -582,6 +587,19 @@ function A.FillCross(_, root)
         root:CreateRadio(TEXT.cross[cross], IsOn, A.Cross, cross)
     end
 end
+-- A player's ask (2026-12-01): "is it possible to have the flyout selection work with analog stick instead of
+-- dpad?"
+function A.Stick(which)
+    local ok, why = F.SetStick(which ~= "none" and which or nil)
+    if not ok and why then ns.Warn(why) end
+    A.Refresh()
+end
+function A.FillStick(_, root)
+    local function IsOn(which) return (F.Stick() or "none") == which end
+    for _, which in ipairs({ "none", "left", "right" }) do
+        root:CreateRadio(TEXT.sticks[which], IsOn, A.Stick, which)
+    end
+end
 function A.Plate(on)
     local ok, why = F.SetPlate(on)
     if not ok and why then ns.Warn(why) end
@@ -721,7 +739,18 @@ function A.BuildPad(page, scrolled)
     p.faces:HookScript("OnEnter", ShowTip)
     p.faces:HookScript("OnLeave", HideTip)
     p.faces:SetupMenu(A.FillCross)
-    local head = Head(padHolder, TEXT.head, p.faces, -GAP * 3)
+    -- which stick picks too, if any: the same again
+    local stickLabel = padHolder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    stickLabel:SetPoint("TOPLEFT", p.faces, "BOTTOMLEFT", 0, -GAP)
+    stickLabel:SetText(TEXT.stick)
+    p.stick = CreateFrame("DropdownButton", nil, padHolder, "WowStyle1DropdownTemplate")
+    p.stick:SetPoint("TOPLEFT", stickLabel, "BOTTOMLEFT", 0, -GAP / 2)
+    p.stick:SetWidth(260)
+    p.stick.tip = TEXT.stickTip
+    p.stick:HookScript("OnEnter", ShowTip)
+    p.stick:HookScript("OnLeave", HideTip)
+    p.stick:SetupMenu(A.FillStick)
+    local head = Head(padHolder, TEXT.head, p.stick, -GAP * 3)
     p.status = padHolder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     p.status:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -GAP)
     p.status:SetJustifyH("LEFT")
