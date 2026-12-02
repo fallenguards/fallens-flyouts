@@ -2652,22 +2652,12 @@ do
     check(prompts.add.shown and prompts.add.label == "Use Face Buttons" and NS.Flyouts.Faces(made) == false,
         "and A, its work done, now offers the pad's other cross for picking from this flyout")
     press("PAD1")
-    check(NS.Flyouts.Faces(made) == true and made.face == true and prompts.add.label == "Use Left Stick" and up(),
-        "A again: this flyout picks with the face buttons, and the bar offers the left stick next")
+    check(NS.Flyouts.Faces(made) == true and made.face == true and prompts.add.label == "Use D-Pad" and up(),
+        "A again: this flyout picks with the face buttons, and the bar offers the D-pad back")
     check(view:IsShown() and view.tokens[1].pad == "PAD4" and view.tokens[2].pad == "PAD2" and view.tokens[1].icon.texture == 702,
         "and the picture changes with it: the flyout as it now is, each icon under its face button")
-    -- His words (2026-12-02): "we should be allowing btwn l stick or r stick ... so allow to cycle btwn 4 diff
-    -- options with A"
     press("PAD1")
-    check(NS.Flyouts.PickWith(made) == "left" and prompts.add.label == "Use Right Stick"
-        and view.tokens[1].pad == "PADLSTICKUP" and view.tokens[2].pad == "PADLSTICKRIGHT",
-        "A again: the left stick, each icon under its way of it, and the bar offers the right stick next")
-    press("PAD1")
-    check(NS.Flyouts.PickWith(made) == "right" and prompts.add.label == "Use D-Pad" and view.tokens[1].pad == "PADRSTICKUP",
-        "A again: the right stick, and the bar offers the D-pad back")
-    press("PAD1")
-    check(NS.Flyouts.PickWith(made) == "dpad" and NS.Flyouts.Faces(made) == false and prompts.add.label == "Use Face Buttons"
-        and view.tokens[1].pad == "PADDUP", "and again: the D-pad once more")
+    check(NS.Flyouts.Faces(made) == false and prompts.add.label == "Use Face Buttons", "and again: the D-pad once more")
     dialog:ExitBindingMode()
     check(not up(), "the dialog shut, the bar goes with it")
 
@@ -3028,15 +3018,9 @@ do
         tap("PAD1")
         check(Edit.Editing().mark == 1, "A again, past the last: the first one round, the icon on the right")
         tap("PAD4")
-        check(NS.Flyouts.Faces(target) == true and prompts.edit.label == "Use Left Stick" and tokens[1].pad == "PAD2",
+        check(NS.Flyouts.Faces(target) == true and prompts.edit.label == "Use D-Pad" and tokens[1].pad == "PAD2",
             "Y: this flyout picks with the face buttons, the picture with it")
         tap("PAD4")
-        check(NS.Flyouts.PickWith(target) == "left" and prompts.edit.label == "Use Right Stick"
-            and tokens[1].pad == "PADLSTICKRIGHT", "Y again: the left stick, the picture with it")
-        tap("PAD4")
-        tap("PAD4")
-        check(NS.Flyouts.PickWith(target) == "dpad" and prompts.edit.label == "Use Face Buttons",
-            "the right stick, then the D-pad once more")
         tap("PADLSHOULDER")
         check(NS.Flyouts.Plate() == false and prompts.plate.label == "Show Background" and not Pad.View().plate.rim.shown,
             "LB: the background is off, in the picture too")
@@ -6691,121 +6675,6 @@ do
     W.placed[11] = false
     fire("ACTIONBAR_SLOT_CHANGED", 11)
     W.placed = hadPlaced
-    for _ = 1, 4 do flushAll() end
-end
-
-print("a flyout may pick with the left or the right stick in the D-pad's stead")
-do
-    -- A player's ask (2026-12-01): "is it possible to have the flyout selection work with analog stick instead
-    -- of dpad?" His words (2026-12-02): "allow to cycle btwn 4 diff options with A". The game turns a tilt into
-    -- a press of a key of its own (PADLSTICKUP and the like) with its setting for sticks as buttons on, which
-    -- is off as it comes.
-    login("Player-1-0000000S")
-    local F = NS.Flyouts
-    W.cvars = { GamePadStickAxisButtons = "0" }
-    stack("ActionButton1", 501)
-    stack("ActionButton1", 502)
-    local flyout, unit = F.At("ActionButton1")
-    local menu = unit.menu
-    -- what a press of `key` in the open flyout casts, nil for nothing; the flyout shut after
-    local function picks(key)
-        if menu:IsShown() then tap("ESCAPE") end
-        local before = #W.casts
-        tap("1")
-        local opened = menu:IsShown()
-        tap(key)
-        local cast = #W.casts > before and W.casts[#W.casts] or nil
-        if menu:IsShown() then tap("ESCAPE") end
-        if not opened then return "not opened" end
-        return cast
-    end
-    check(flyout ~= nil and #flyout.entries == 3 and F.PickWith(flyout) == "dpad" and picks("PADDUP") == "spell:502"
-        and picks("PADRSTICKUP") == nil and picks("PADLSTICKUP") == nil and W.cvars.GamePadStickAxisButtons == "0",
-        "as it comes a flyout picks with the D-pad, no stick picks, and the game's setting for sticks as buttons is "
-        .. "left as it is")
-    check(F.NextPick(flyout) == "face" and F.SetPick(flyout, "right") == true and F.PickWith(flyout) == "right"
-        and flyout.stick == "right" and W.cvars.GamePadStickAxisButtons == "1" and FallensFlyoutsDB.stickWas == "0",
-        "set to the right stick: the game's setting is on, and what it was is kept")
-    check(picks("PADRSTICKUP") == "spell:502" and picks("PADRSTICKDOWN") == "spell:101"
-        and picks("PADRSTICKRIGHT") == "spell:501",
-        "open, the right stick tilted up picks the icon D-pad up picked, down the one by the button, right the one "
-        .. "between")
-    check(picks("PADDUP") == nil and picks("PADDDOWN") == nil and picks("PADLSTICKUP") == nil,
-        "the stick picks in the D-pad's stead: the D-pad picks nothing of it, nor the left stick")
-    check(unit.picks[3].pad == "PADRSTICKUP" and unit.picks[1].pad == "PADRSTICKDOWN",
-        "each icon is marked with its way of the stick: " .. tostring(unit.picks[3].pad))
-    check(GetBindingAction("PADRSTICKUP", true) == "" and not menu:IsShown(), "shut, the stick is bound to nothing")
-    check(select(2, FallensFlyouts_KeyTarget("ActionButton1", "PADRSTICKUP")) == "tap",
-        "our key layers addon is told the stick's ways are its picks")
-    -- in a fight an icon added gets its spot's way of the stick: the secure code writes the picks afresh
-    W.guard = true
-    fire("PLAYER_REGEN_DISABLED")
-    W.combat = true
-    flushAll()
-    C_Spell.PickupSpell(503)
-    fire("CURSOR_CHANGED")
-    DropOn(unit.opener)
-    flushAll()
-    check(#flyout.entries == 4 and picks("PADRSTICKLEFT") == "spell:503" and picks("PADDLEFT") == nil
-        and picks("PADRSTICKUP") == "spell:502",
-        "an icon added in a fight is picked by the stick too: " .. tostring(picks("PADRSTICKLEFT")))
-    check(F.SetPick(flyout, "left") == false and F.PickWith(flyout) == "right", "in a fight it is not changed")
-    W.combat = false
-    fire("PLAYER_REGEN_ENABLED")
-    for _ = 1, 4 do flushAll() end
-    W.guard = nil
-    -- laid afresh after the fight, the one added stands at the top
-    local top = picks("PADRSTICKUP")
-    check(top == "spell:503", "after the fight the stick picks as ever: " .. tostring(top))
-    -- the left stick
-    check(F.SetPick(flyout, "left") == true and W.cvars.GamePadStickAxisButtons == "1" and FallensFlyoutsDB.stickWas == "0"
-        and picks("PADLSTICKUP") == top and picks("PADRSTICKUP") == nil and picks("PADDUP") == nil,
-        "set to the left stick: it picks, the right one and the D-pad no more")
-    -- one flyout on a stick keeps the game's setting on for all; another flyout goes on with the D-pad
-    stack("ActionButton2", 601)
-    local other = F.At("ActionButton2")
-    check(other ~= nil and F.PickWith(other) == "dpad" and W.cvars.GamePadStickAxisButtons == "1",
-        "another flyout picks with the D-pad, and the setting stays on for the one on a stick")
-    -- back to the D-pad: no flyout on a stick, the game's setting back as it was
-    check(F.SetPick(flyout, "dpad") == true and F.PickWith(flyout) == "dpad" and flyout.stick == nil
-        and W.cvars.GamePadStickAxisButtons == "0" and FallensFlyoutsDB.stickWas == nil
-        and picks("PADLSTICKUP") == nil and picks("PADDUP") == top,
-        "back to the D-pad: the D-pad picks, no stick does, and the game's setting is put back as it was")
-    -- the face buttons in a flyout's own word clear a stick
-    F.SetPick(flyout, "right")
-    F.SetFace(flyout, true)
-    check(F.PickWith(flyout) == "face" and flyout.stick == nil and W.cvars.GamePadStickAxisButtons == "0",
-        "set to the face buttons, no stick picks")
-    -- one who had the game's setting on already keeps it on
-    W.cvars.GamePadStickAxisButtons = "1"
-    F.SetPick(flyout, "right")
-    F.SetPick(flyout, "dpad")
-    check(W.cvars.GamePadStickAxisButtons == "1" and FallensFlyoutsDB.stickWas == nil,
-        "a setting on before a flyout picked with a stick stays on after")
-    -- put back by something else while a flyout picks with a stick: set again at the next login
-    W.cvars.GamePadStickAxisButtons = "0"
-    F.SetPick(flyout, "right")
-    W.cvars.GamePadStickAxisButtons = "0"
-    login("Player-1-0000000S")
-    F = NS.Flyouts
-    flyout, unit = F.At("ActionButton1")
-    menu = unit.menu
-    check(F.PickWith(flyout) == "right" and W.cvars.GamePadStickAxisButtons == "1" and FallensFlyoutsDB.stickWas == "0"
-        and picks("PADRSTICKUP") == top,
-        "kept with the flyout: at login the game's setting is on again, and the stick picks")
-    -- the order A goes through them
-    local order = {}
-    F.SetPick(flyout, "dpad")
-    for _ = 1, 4 do
-        local nxt = F.NextPick(flyout)
-        order[#order + 1] = nxt
-        F.SetPick(flyout, nxt)
-    end
-    check(table.concat(order, " ") == "face left right dpad" and W.cvars.GamePadStickAxisButtons == "0",
-        "A goes from the D-pad to the face buttons, the left stick, the right stick, and back: " .. table.concat(order, " "))
-    F.Forget(F.At("ActionButton2"))
-    F.Forget(flyout)
-    W.cvars = nil
     for _ = 1, 4 do flushAll() end
 end
 

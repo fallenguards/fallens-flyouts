@@ -58,11 +58,6 @@ function P.SetHints(on)
     return true
 end
 
--- The game's setting for sticks as buttons as it was before a flyout picked with a stick, to be put back when
--- none does. For the whole account, as the game's setting is.
-function P.StickWas() return db and db.stickWas end
-function P.SetStickWas(value) if db then db.stickWas = value end end
-
 -- the three every character is offered
 local function Standard()
     return { { name = P.Own(), kind = "own" }, { name = P.Class(), kind = "class" }, { name = ALL, kind = "all" } }

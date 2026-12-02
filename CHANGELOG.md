@@ -4,7 +4,6 @@
 
 ### Added
 - A flyout's "Advanced settings" tab has "Make flyout icon the last used ability", for "This flyout" and as the "Default for all flyouts".
-- A flyout can pick with the left or right stick instead of the D-pad, set with "Use Left Stick" or "Use Right Stick" in gamepad mode.
 
 ## [1.1.10] - 2026-11-30
 
