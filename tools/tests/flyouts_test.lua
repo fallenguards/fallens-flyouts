@@ -5106,6 +5106,98 @@ do
     settle()
     check(#F3.List() == 0 and select(2, GetActionInfo(9)) == 901, "the bar is as it was for the next case")
 
+    -- A flyout's button lifted carries the icon the button showed. The game puts the ability the button really
+    -- held on the cursor; where the button showed the flyout's own picture (the one used last, or a chosen picture
+    -- that is one of its icons'), the cursor is given that icon, and the button holds it where it is set down.
+    -- His recordings and words (2026-12-03): "why.... is the icon... changing while dragging.... the icon it's
+    -- changing to is afrom a spell that isnt even in the list!", and of the same seen again: "does this look fixed
+    -- to you?"
+    stack("ActionButton9", 902)
+    stack("ActionButton9", 903)
+    flyout = F3.At("ActionButton9")
+    flyout.showLast = true
+    flyout.last = { kind = "spell", id = 903 }
+    F3.Apply()
+    settle()
+    check(F3.Icon(flyout.entries[1]) ~= F3.Icon(flyout.entries[3]), "its icons have pictures of their own")
+    PickupAction(9)
+    settle()
+    check(alive() and select(4, GetCursorInfo()) == 903 and flyout.main.id == 903 and F3.At("ActionButton9") == nil,
+        "a flyout showing the one used last, lifted: the cursor holds that one, as the button showed it: "
+            .. tostring(select(4, GetCursorInfo())))
+    PlaceAction(11)
+    settle()
+    check(alive() and F3.At("ActionButton11") == flyout and select(2, GetActionInfo(11)) == 903 and #flyout.entries == 3
+        and GetCursorInfo() == nil,
+        "set down: the button holds that one, with the flyout on it, whole, and the cursor is empty")
+    -- another spell dropped on its button: the flyout comes onto the cursor looking as its button did
+    flyout.last = { kind = "spell", id = 902 }
+    W.cursor = { "spell", 7, "spell", 960, 960 }
+    PlaceAction(11)
+    settle()
+    check(alive() and select(2, GetActionInfo(11)) == 960 and select(4, GetCursorInfo()) == 902 and flyout.main.id == 902
+        and F3.At("ActionButton11") == nil,
+        "another spell dropped on its button: that one is a plain button, and the cursor holds what the flyout showed")
+    PlaceAction(9)
+    settle()
+    check(alive() and F3.At("ActionButton9") == flyout and select(2, GetActionInfo(9)) == 902 and #flyout.entries == 3,
+        "set down on a free button: the flyout is there, whole")
+    -- one that shows its button's own: the cursor keeps what the game put on it
+    flyout.showLast = false
+    flyout.last = { kind = "spell", id = 903 }
+    PickupAction(9)
+    settle()
+    check(select(4, GetCursorInfo()) == 902 and flyout.main.id == 902,
+        "a flyout showing its button's own, lifted: the cursor holds that, as the game put it there")
+    PlaceAction(9)
+    settle()
+    -- a picture chosen for it that is one of its icons': the cursor holds that icon
+    flyout.icon = F3.Icon(flyout.entries[1])
+    PickupAction(9)
+    settle()
+    check(select(4, GetCursorInfo()) == 901 and flyout.main.id == 901,
+        "a flyout with a chosen picture that is one of its icons', lifted: the cursor holds that icon")
+    PlaceAction(9)
+    settle()
+    check(alive() and F3.At("ActionButton9") == flyout and select(2, GetActionInfo(9)) == 901, "and set down again")
+    -- a client that will not put it on the cursor: the cursor holds what the game put there, and the flyout goes
+    -- along with that as before
+    flyout.icon = nil
+    flyout.showLast = true
+    flyout.last = { kind = "spell", id = 903 }
+    do
+        local pick = C_Spell.PickupSpell
+        C_Spell.PickupSpell = function() end
+        PickupAction(9)
+        settle()
+        C_Spell.PickupSpell = pick
+        check(alive() and select(4, GetCursorInfo()) == 901 and flyout.main.id == 901 and F3.At("ActionButton9") == nil,
+            "a cursor that will not take it holds what the game put there; the flyout is still with it, unchanged")
+        PlaceAction(9)
+        settle()
+        check(alive() and F3.At("ActionButton9") == flyout and select(2, GetActionInfo(9)) == 901 and #flyout.entries == 3,
+            "and set down, the flyout is on that button, whole")
+    end
+    -- in a fight nothing is put on the cursor: it holds what the game put there
+    W.combat = true
+    PickupAction(9)
+    check(select(4, GetCursorInfo()) == 901 and flyout.main.id == 901, "in a fight the cursor is left as the game has it")
+    PlaceAction(9)
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    settle()
+    check(alive() and F3.At("ActionButton9") == flyout, "and the flyout is on its button after it")
+    F3.Forget(flyout)
+    F3.Apply()
+    for slot, id in pairs({ [9] = 901, [10] = false, [11] = false, [12] = false }) do
+        W.placed[slot] = id
+        fire("ACTIONBAR_SLOT_CHANGED", slot)
+    end
+    W.cursor = nil
+    settle()
+    check(#F3.List() == 0 and select(2, GetActionInfo(9)) == 901 and GetCursorInfo() == nil,
+        "the bar is as it was for the next case")
+
     -- the same ability on two buttons: one done away with, the flyout stays with the other
     stack("ActionButton9", 902)
     flyout = F3.At("ActionButton9")

@@ -2034,6 +2034,51 @@ function F.Lead(flyout, entry)
     return true
 end
 
+-- A flyout's bar button lifted onto the cursor. The game puts on the cursor the ability the button really held,
+-- and draws that one's picture there; the button showed the flyout's own picture: the icon picked from it last
+-- (F.ShowsLast), or a picture chosen for it that is one of its icons'. The cursor is given that icon instead, so
+-- what is carried looks as the button did, and it is the button's own from here on: set down, the button holds
+-- it, under the same picture. What the button held stays in the flyout where it is one of its icons.
+-- His recordings and words (2026-12-03): "why.... is the icon... changing while dragging.... the icon it's
+-- changing to is afrom a spell that isnt even in the list!", and, of the same seen again: "does this look fixed
+-- to you?" Out of a fight only: nothing is put on the cursor in one.
+function F.Carry(flyout)
+    if InCombatLockdown() or not flyout or flyout.auto or not flyout.main then return false end
+    local shown
+    local last = flyout.last
+    if type(last) == "table" and F.ShowsLast(flyout) then
+        for _, entry in ipairs(flyout.entries or {}) do
+            if not shown and Same(entry, last) then shown = entry end
+        end
+    end
+    if not shown and flyout.icon then
+        for _, entry in ipairs(flyout.entries or {}) do
+            if not shown and F.Icon(entry) == flyout.icon then shown = entry end
+        end
+    end
+    local was = flyout.main
+    if not shown or Same(shown, was) then return false end
+    -- Onto the cursor in the place of what the game put there. Nothing is taken off the cursor first: a client
+    -- that will not have it leaves the cursor as it was, and nothing is lost. Should the cursor be left empty
+    -- all the same, what the button held is put back on it; and failing that too the flyout is said to be gone
+    -- from the hand (second answer), so it waits for its ability and is not removed.
+    Pickup(shown)
+    local now = ns.Drop and ns.Drop.Carried()
+    if not (now and Same(now, shown)) then
+        if not GetCursorInfo() then Pickup(was) end
+        local empty = not GetCursorInfo()
+        ns.Log(("carry: the cursor did not take %s for %s; it %s"):format(Name(shown), Name(was),
+            empty and "is empty: the flyout waits" or "holds what it held"))
+        return false, empty
+    end
+    flyout.main = Copy(shown)
+    if not flyout.first then flyout.first = Copy(was) end
+    if Same(flyout.first, shown) then flyout.first = nil end
+    ns.Log(("carry: the button of %s was lifted showing %s: the cursor holds that one, the flyout's own now")
+        :format(Name(was), Name(shown)))
+    return true
+end
+
 -- The button's own again: no icon of the player's choosing, and the ability it had before another of
 -- the flyout's was put on it, when that one is still in the flyout.
 function F.Reset(flyout)
@@ -3951,9 +3996,16 @@ local function Lifted()
             -- does not properly pick up the flyout to place it somewhere else. the dropped spell just disappears
             -- entirely." (The flyout stayed on its button, led by the new one, and its face covered it.)
             if not (held and Bars.Holds(held, flyout.main)) then
-                -- the buttons that hold the same ability already are not where it goes (F.Follow)
-                if not inHand[flyout] then Run(flyout).apart = Bars.Holders(flyout.main) end
-                inHand[flyout] = true
+                local gone = false
+                if not inHand[flyout] then
+                    -- the cursor carries what the button showed, the flyout's own from here on (F.Carry)
+                    gone = select(2, F.Carry(flyout)) == true
+                    -- the buttons that hold the same ability already are not where it goes (F.Follow)
+                    Run(flyout).apart = Bars.Holders(flyout.main)
+                end
+                -- left with nothing on the cursor by no hand of the player's: it waits, as one whose ability
+                -- left the bars by no hand
+                if not gone then inHand[flyout] = true end
             end
         end
     end
