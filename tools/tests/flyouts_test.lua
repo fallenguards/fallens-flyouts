@@ -4885,12 +4885,53 @@ do
     fire("ACTIONBAR_SLOT_CHANGED", 12)
     settle()
 
+    -- The same ability on two buttons, one of them a flyout's: the flyout lifted off its button goes along with the
+    -- cursor, and onto the button it is set down on. It went to the other button the moment it was lifted, and
+    -- what the cursor set down was a plain button.
+    -- His recording and words (2026-12-03): "flyouts randomly clearing when they're moved to diff icon slots"
+    -- (Fear Ward on two buttons, one of them a flyout's: each lift sent the flyout to the other one).
+    stack("ActionButton9", 902)
+    flyout = F3.At("ActionButton9")
+    fromBook(901, 10)
+    PickupAction(9)
+    settle()
+    check(alive() and F3.At("ActionButton9") == nil and F3.At("ActionButton10") == nil
+        and select(4, GetCursorInfo()) == 901,
+        "its ability on a plain button too: the flyout lifted off its own is with the cursor, not on the other button")
+    PlaceAction(11)
+    settle()
+    check(alive() and F3.At("ActionButton11") == flyout and F3.At("ActionButton10") == nil and #flyout.entries == 2
+        and select(2, GetActionInfo(10)) == 901,
+        "set down on a free button: the flyout is on that one, whole, and the other button stays a plain one")
+    W.placed[12] = 960
+    fire("ACTIONBAR_SLOT_CHANGED", 12)
+    settle()
+    PickupAction(11)
+    settle()
+    PlaceAction(12)
+    settle()
+    check(alive() and F3.At("ActionButton12") == flyout and F3.At("ActionButton10") == nil
+        and select(4, GetCursorInfo()) == 960,
+        "set down on a button that holds another ability: the flyout is on that one, the other ability on the cursor")
+    ClearCursor()
+    settle()
+    check(alive() and F3.At("ActionButton12") == flyout and F3.At("ActionButton10") == nil,
+        "and the cursor emptied, the flyout stays where it was set down")
+    F3.Forget(flyout)
+    for slot, id in pairs({ [9] = 901, [10] = false, [12] = false }) do
+        W.placed[slot] = id
+        fire("ACTIONBAR_SLOT_CHANGED", slot)
+    end
+    settle()
+    check(#F3.List() == 0 and select(2, GetActionInfo(9)) == 901, "the bar is as it was for the next case")
+
     -- the same ability on two buttons: one done away with, the flyout stays with the other
     stack("ActionButton9", 902)
     flyout = F3.At("ActionButton9")
     fromBook(901, 10)
     PickupAction(9)
     settle()
+    check(alive() and F3.At("ActionButton10") == nil, "lifted, the flyout is with the cursor")
     ClearCursor()
     settle()
     check(alive() and F3.At("ActionButton10") == flyout, "the same ability on two buttons, one of them done away with: the flyout is on the other")

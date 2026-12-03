@@ -653,10 +653,17 @@ end
 
 -- The first shown button that holds an action, by name. With `hidden`, and
 -- none shown, a button of the game's own bars that holds it on a hidden bar.
-function B.Find(main, buttons, hidden)
+-- `apart`: names of buttons passed over while another shown button holds it (see B.Holders).
+function B.Find(main, buttons, hidden, apart)
+    local other
     for _, button in ipairs(buttons or B.All(true)) do
-        if button:IsVisible() and B.Holds(button, main) then return button:GetName() end
+        if button:IsVisible() and B.Holds(button, main) then
+            local name = button:GetName()
+            if not (apart and apart[name]) then return name end
+            other = other or name
+        end
     end
+    if other then return other end
     if not hidden then return nil end
     for _, bar in ipairs(CLIENT_BARS) do
         for i = 1, 12 do
@@ -665,4 +672,14 @@ function B.Find(main, buttons, hidden)
         end
     end
     return nil
+end
+
+-- every button that holds an action right now, shown or not, as a set of names
+function B.Holders(main, buttons)
+    local out = {}
+    for _, button in ipairs(buttons or B.All(true)) do
+        local name = button:GetName()
+        if name and B.Holds(button, main) then out[name] = true end
+    end
+    return out
 end

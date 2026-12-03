@@ -537,6 +537,7 @@ W.CHANGES = {
         { name = "Fixed", items = {
             "A spell dropped on a flyout's bar button takes that spot, and the flyout comes onto the cursor " ..
                 "with its own spell to set down elsewhere, as on any bar button.",
+            "A flyout moved to another slot no longer jumps to a second button that holds the same spell.",
         } },
     } },
     { version = "1.1.11", date = "2026-12-02", parts = {
