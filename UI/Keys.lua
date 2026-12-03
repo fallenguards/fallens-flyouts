@@ -2,6 +2,7 @@ local _, ns = ...
 -- luacheck: read globals InCombatLockdown KeybindFrames_InQuickKeybindMode GameTooltip
 -- luacheck: read globals CreateKeyChordStringUsingMetaKeyState IsKeyPressIgnoredForBinding QuickKeybindFrame
 -- luacheck: read globals IsAltKeyDown IsControlKeyDown IsShiftKeyDown CreateFrame GetTime geterrorhandler
+-- luacheck: read globals hooksecurefunc
 
 -- An icon's own key inside its flyout: on the addon's settings page, a click on the icon's key and then
 -- the key (K.Listen); or in the game's Quick Keybind Mode, a hover over the icon and the key. Nothing
@@ -49,6 +50,26 @@ end
 
 function K.Leave() hovered = nil end
 
+-- The game's Cancel in its Quick Keybind Mode puts its own bindings back as they were saved (the window's
+-- CancelBinding loads them again), and its Okay keeps them. An icon's own key is the addon's, and counts from
+-- the moment it is pressed: what a flyout's keys were before the first change made in the mode is kept here,
+-- put back at Cancel and let go of at Okay.
+-- His words (2026-12-03): "when editing flyout binds via quick keybind mode, it doesn't respect hitting
+-- \"cancel\" on the quick mode. like it doesn't actually cancel whatever rebinding done in it."
+local before = {}
+function K.Kept()
+    for flyout in pairs(before) do before[flyout] = nil end
+end
+function K.Cancel()
+    local count = 0
+    for flyout, kept in pairs(before) do
+        F.SetKeys(flyout, kept)
+        count = count + 1
+    end
+    K.Kept()
+    ns.Log(("keys: the game's mode was cancelled: the keys of %d flyouts are as they were before it"):format(count))
+end
+
 -- a key or pad button pressed over the hovered icon
 function K.Pressed(key, pad)
     local frame = hovered
@@ -57,6 +78,7 @@ function K.Pressed(key, pad)
     if not (frame and frame.flyout and K.On()) then return K.Leave() end
     if ALONE[key] or (IsKeyPressIgnoredForBinding and IsKeyPressIgnoredForBinding(key)) then return end
     local flyout, i = frame.flyout, frame.entryIndex
+    before[flyout] = before[flyout] or F.Keys(flyout)
     if RESET[key] then
         F.SetKey(flyout, i, nil, false)
         F.SetKey(flyout, i, nil, true)
@@ -199,6 +221,14 @@ local function HookQuick()
     end
     QuickKeybindFrame:HookScript("OnKeyDown", Seen)
     QuickKeybindFrame:HookScript("OnGamePadButtonDown", Seen)
+    -- its Cancel button and the game menu's key both go through the window's CancelBinding; Okay is the button's
+    -- own click; the mode entered afresh starts with nothing to put back
+    if type(QuickKeybindFrame.CancelBinding) == "function" then
+        hooksecurefunc(QuickKeybindFrame, "CancelBinding", function() xpcall(K.Cancel, geterrorhandler()) end)
+    end
+    local okay = QuickKeybindFrame.OkayButton
+    if type(okay) == "table" and type(okay.HookScript) == "function" then okay:HookScript("OnClick", K.Kept) end
+    QuickKeybindFrame:HookScript("OnShow", K.Kept)
 end
 
 -- the mouse came onto a flyout icon; true when this mode took it

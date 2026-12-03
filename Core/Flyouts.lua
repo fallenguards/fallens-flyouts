@@ -3163,6 +3163,26 @@ function F.SetKey(flyout, i, key, pad)
     return true
 end
 
+-- Every icon's own key and pad button as they are now (F.Keys), and put back as they were then (F.SetKeys): for
+-- the game's Cancel in its Quick Keybind Mode (UI/Keys.lua). In a fight they are bound when it is over.
+function F.Keys(flyout)
+    local out = {}
+    for _, entry in ipairs(Full(flyout)) do out[#out + 1] = { entry = entry, key = entry.key, pad = entry.pad } end
+    return out
+end
+function F.SetKeys(flyout, kept)
+    for _, was in ipairs(kept) do was.entry.key, was.entry.pad = was.key, was.pad end
+    if InCombatLockdown() then
+        pending = true
+        return true
+    end
+    local unit = Run(flyout).unit
+    local shown = unit ~= nil and open == unit
+    if root then Rebind() end
+    if shown then F.Show(unit.index) end
+    return true
+end
+
 -- the key and pad button each icon of a flyout on the bars is picked with
 -- Gives a flyout a shape of the player's own: a side of its button, and a
 -- way to lie along it or none for straight out. No side: the bar's way

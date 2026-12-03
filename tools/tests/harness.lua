@@ -1345,6 +1345,21 @@ local function boot(alone)
     -- the game's Quick Keybind window: it has its own handlers for every key
     local quickFrame = CreateFrame("Button", "QuickKeybindFrame", UIParent)
     quickFrame.scripts.OnKeyDown, quickFrame.scripts.OnGamePadButtonDown = noop, noop
+    -- Its two ways out, as the client's QuickKeybind.lua has them: the Cancel button calls the window's
+    -- CancelBinding (the saved bindings loaded again, the window put away), the Okay button saves and puts it away.
+    -- Out of the mode the window is put away, and shown when the mode is entered.
+    quickFrame.shown = false
+    quickFrame.CancelButton = CreateFrame("Button", nil, quickFrame)
+    quickFrame.OkayButton = CreateFrame("Button", nil, quickFrame)
+    function quickFrame:CancelBinding()
+        W.quick = false
+        self:Hide()
+    end
+    quickFrame.CancelButton.scripts.OnClick = function() quickFrame:CancelBinding() end
+    quickFrame.OkayButton.scripts.OnClick = function()
+        W.quick = false
+        quickFrame:Hide()
+    end
     UIParent.w, UIParent.h = 1920, 1080
     local kind = barWorld()
     local other = kind ~= "game"

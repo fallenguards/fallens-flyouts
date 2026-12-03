@@ -931,6 +931,48 @@ quick.scripts.OnKeyDown(quick, "T")
 check(mine.entries[4].key == nil, "off the icon a key sets nothing")
 W.quick = false
 
+print("the game's Cancel in Quick Keybind Mode puts a flyout's own keys back, and its Okay keeps them")
+do
+    -- His words (2026-12-03): "when editing flyout binds via quick keybind mode, it doesn't respect hitting
+    -- \"cancel\" on the quick mode. like it doesn't actually cancel whatever rebinding done in it."
+    local function enter()
+        W.quick = true
+        quick:Show()
+        top.scripts.OnEnter(top)
+    end
+    NS.Flyouts.SetKey(mine, 3, "T")
+    local was = label(4)
+    enter()
+    quick.scripts.OnKeyDown(quick, "R")
+    quick.scripts.OnGamePadButtonDown(quick, "PADRSHOULDER")
+    check(mine.entries[4].key == "R" and mine.entries[4].pad == "PADRSHOULDER", "a key and a pad button set in the mode")
+    quick.scripts.OnKeyDown(quick, "T")
+    check(mine.entries[4].key == "T" and mine.entries[3].key == nil, "and a key another icon of the flyout had, taken from it")
+    quick.CancelButton.scripts.OnClick(quick.CancelButton)
+    check(not KeybindFrames_InQuickKeybindMode() and mine.entries[4].key == nil and mine.entries[4].pad == nil
+        and mine.entries[3].key == "T",
+        "Cancel: every icon of the flyout has the key and pad button it had before the mode")
+    check(label(4) == was and label(3) == "T", "and the open flyout shows them so: " .. tostring(label(4)))
+    -- Okay keeps what was set, and a Cancel in the mode entered again does not take it back
+    enter()
+    quick.scripts.OnKeyDown(quick, "R")
+    quick.OkayButton.scripts.OnClick(quick.OkayButton)
+    check(mine.entries[4].key == "R", "Okay: the key set in the mode stays")
+    enter()
+    quick.CancelButton.scripts.OnClick(quick.CancelButton)
+    check(mine.entries[4].key == "R", "a later Cancel with nothing changed leaves what Okay kept")
+    -- Backspace in the mode gives an icon its own back; Cancel undoes that too
+    enter()
+    quick.scripts.OnKeyDown(quick, "BACKSPACE")
+    check(mine.entries[4].key == nil, "Backspace in the mode takes the icon's own key away")
+    quick.CancelButton.scripts.OnClick(quick.CancelButton)
+    check(mine.entries[4].key == "R", "and Cancel puts it back")
+    top.scripts.OnLeave(top)
+    NS.Flyouts.SetKey(mine, 4, nil)
+    NS.Flyouts.SetKey(mine, 3, nil)
+    W.quick = false
+end
+
 if menu:IsShown() then mouse(host) end
 
 W.cursor = { "spell", 7, "spell", 501, 501 }
