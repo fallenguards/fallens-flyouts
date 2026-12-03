@@ -48,9 +48,32 @@ local function Tip(frame)
     GameTooltip:Show()
 end
 
+-- The mouse wheel is a key too, as in the game's own key menus (MOUSEWHEELUP and MOUSEWHEELDOWN). A frame hears
+-- the wheel only while it has a script for it, and keeps it then from what lies under it (the page's scrolling,
+-- the camera's zoom): so a frame is given one only while a key is being set on it, as the game gives its own bar
+-- buttons one only in its Quick Keybind Mode (QuickKeybind.lua, UpdateMouseWheelHandler).
+-- His words (2026-12-03): "obviously if someone wants to bind mouse scroll to something, they should be able to."
+local function Hear(frame, on)
+    if type(frame) ~= "table" or type(frame.SetScript) ~= "function" then return end
+    if on then
+        frame:SetScript("OnMouseWheel", function(self, turn) K.Turned(self, turn) end)
+    else
+        frame:SetScript("OnMouseWheel", nil)
+    end
+end
+-- the icon hovered in the game's mode that hears the wheel now; never left so into a fight
+local wheeled
+local function Deaf()
+    if wheeled and not InCombatLockdown() then
+        Hear(wheeled, false)
+        wheeled = nil
+    end
+end
+
 function K.Leave()
     hovered = nil
     F.Binding(false)
+    Deaf()
 end
 
 -- The game's Cancel in its Quick Keybind Mode puts its own bindings back as they were saved (the window's
@@ -117,6 +140,8 @@ function K.Stop()
         catcher:ClearFocus()
         catcher:Hide()
     end
+    -- the key that waited leaves the wheel to the page again
+    if was then Hear(was.button, false) end
     if was and was.done then was.done() end
 end
 
@@ -187,6 +212,7 @@ function K.Listen(flyout, i, owner, done, button)
     if InCombatLockdown() then return false, F.TEXT.fight end
     if waiting then K.Stop() end
     waiting = { flyout = flyout, i = i, done = done, button = button }
+    Hear(button, true)
     local box = Catcher(owner)
     box:Show()
     box:SetFocus()
@@ -198,6 +224,7 @@ function K.ListenSpot(i, owner, done, button)
     if InCombatLockdown() then return false, F.TEXT.fight end
     if waiting then K.Stop() end
     waiting = { spot = true, i = i, done = done, button = button }
+    Hear(button, true)
     local box = Catcher(owner)
     box:Show()
     box:SetFocus()
@@ -210,7 +237,10 @@ events:RegisterEvent("PLAYER_REGEN_DISABLED")
 pcall(events.RegisterEvent, events, "GLOBAL_MOUSE_DOWN")
 events:SetScript("OnEvent", function(_, event)
     -- the last moment it can be said: in a fight a mouse button on an icon casts, as ever
-    if event == "PLAYER_REGEN_DISABLED" then F.Binding(false) end
+    if event == "PLAYER_REGEN_DISABLED" then
+        F.Binding(false)
+        Deaf()
+    end
     if not waiting then return end
     if event == "GLOBAL_MOUSE_DOWN" and waiting.button and waiting.button:IsMouseOver() then return end
     K.Stop()
@@ -243,6 +273,20 @@ function K.Mouse(frame, button)
     return false
 end
 
+-- The wheel turned over `frame`, which hears it only while a key is being set on it (Hear): that is the key.
+function K.Turned(frame, turn)
+    local key = (tonumber(turn) or 0) > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"
+    if waiting and waiting.button == frame then
+        xpcall(Take, geterrorhandler(), key, false)
+        return true
+    end
+    if hovered == frame and K.On() then
+        K.Pressed(key, false)
+        return true
+    end
+    return false
+end
+
 -- In the game's Quick Keybind Mode its own window takes every key, so the
 -- key is read off that window; its own handling of the key runs first.
 local function HookQuick()
@@ -262,7 +306,10 @@ local function HookQuick()
     if type(okay) == "table" and type(okay.HookScript) == "function" then okay:HookScript("OnClick", K.Kept) end
     QuickKeybindFrame:HookScript("OnShow", K.Kept)
     -- out of the mode a mouse button on an icon casts again
-    QuickKeybindFrame:HookScript("OnHide", function() F.Binding(false) end)
+    QuickKeybindFrame:HookScript("OnHide", function()
+        F.Binding(false)
+        Deaf()
+    end)
 end
 
 -- the mouse came onto a flyout icon; true when this mode took it
@@ -271,6 +318,12 @@ function K.Enter(frame)
     hovered = frame
     -- a mouse button pressed on it now is its key, and casts nothing
     F.Binding(true)
+    -- and the wheel turned over it
+    if wheeled ~= frame then
+        Deaf()
+        wheeled = frame
+        Hear(frame, true)
+    end
     HookQuick()
     ns.Log(("keys: waiting over %s, the game's mode, its window hooked: %s"):format(tostring(frame:GetName()),
         tostring(hooked)))

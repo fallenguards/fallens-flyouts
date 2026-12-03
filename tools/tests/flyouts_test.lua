@@ -1023,6 +1023,39 @@ do
     NS.Flyouts.SetKey(mine, 4, nil)
 end
 
+print("the mouse wheel turned over an icon hovered in Quick Keybind Mode is its key")
+do
+    -- His words (2026-12-03): "obviously if someone wants to bind mouse scroll to something, they should be able to."
+    -- An icon hears the wheel only while it is hovered in the mode, as the game's own bar buttons hear it only in
+    -- the mode: the rest of the time the wheel is the camera's.
+    if not menu:IsShown() then mouse(host) end
+    top.scripts.OnEnter(top)
+    check(top.scripts.OnMouseWheel == nil, "out of the mode a hovered icon leaves the wheel alone")
+    top.scripts.OnLeave(top)
+    W.quick = true
+    quick:Show()
+    top.scripts.OnEnter(top)
+    check(type(top.scripts.OnMouseWheel) == "function", "hovered in the mode, the icon hears the wheel")
+    top.scripts.OnMouseWheel(top, -1)
+    check(mine.entries[4].key == "MOUSEWHEELDOWN", "the wheel turned down over it is its key: " .. tostring(mine.entries[4].key))
+    W.shiftKey = true
+    top.scripts.OnMouseWheel(top, 1)
+    W.shiftKey = nil
+    check(mine.entries[4].key == "SHIFT-MOUSEWHEELUP", "turned up with a modifier held: that, with the modifier")
+    top.scripts.OnLeave(top)
+    check(top.scripts.OnMouseWheel == nil, "the mouse off the icon: it leaves the wheel alone again")
+    top.scripts.OnEnter(top)
+    fire("PLAYER_REGEN_DISABLED")
+    check(top.scripts.OnMouseWheel == nil, "a fight starting: no icon hears the wheel into it")
+    fire("PLAYER_REGEN_ENABLED")
+    top.scripts.OnEnter(top)
+    quick.CancelButton.scripts.OnClick(quick.CancelButton)
+    check(mine.entries[4].key == nil and top.scripts.OnMouseWheel == nil,
+        "Cancel: the key is as it was before the mode, and the icon leaves the wheel alone")
+    top.scripts.OnLeave(top)
+    for _ = 1, 3 do flushAll() end
+end
+
 if menu:IsShown() then mouse(host) end
 
 W.cursor = { "spell", 7, "spell", 501, 501 }
@@ -4262,6 +4295,36 @@ do
         check(flyout.entries[3].key == "SHIFT-BUTTON3", "with no key waiting a mouse button pressed on it sets nothing")
         press(3, "RightButton")
         check(flyout.entries[3].key == nil and text(3) == "3", "and a right-click gives the icon its spot's key back")
+    end
+    -- The mouse wheel turned over the waiting key is the key, as in the game's own key menu. The key hears the
+    -- wheel only while it waits, so the page scrolls under it the rest of the time.
+    -- His words (2026-12-03): "obviously if someone wants to bind mouse scroll to something, they should be able to."
+    do
+        local keyButton = row(3).key
+        check(keyButton.scripts.OnMouseWheel == nil, "a key that does not wait leaves the wheel to the page")
+        press(3)
+        check(type(keyButton.scripts.OnMouseWheel) == "function", "the waiting key hears the wheel")
+        keyButton.scripts.OnMouseWheel(keyButton, 1)
+        check(flyout.entries[3].key == "MOUSEWHEELUP" and K.Waiting() == nil and keyButton.scripts.OnMouseWheel == nil,
+            "the wheel turned up over it is the icon's key; the wait is over and the wheel is the page's again: "
+                .. tostring(flyout.entries[3].key))
+        tap("1")
+        local had = #W.casts
+        tap("MOUSEWHEELUP")
+        check(#W.casts == had + 1 and W.casts[#W.casts] == "spell:502", "with the flyout open the wheel picks the icon: "
+            .. tostring(W.casts[#W.casts]))
+        press(3)
+        W.shiftKey = true
+        keyButton.scripts.OnMouseWheel(keyButton, -1)
+        W.shiftKey = nil
+        check(flyout.entries[3].key == "SHIFT-MOUSEWHEELDOWN", "turned down with a modifier held: that, with the modifier")
+        press(3)
+        box = W.focus
+        box.scripts.OnEscapePressed(box)
+        check(K.Waiting() == nil and keyButton.scripts.OnMouseWheel == nil and flyout.entries[3].key == "SHIFT-MOUSEWHEELDOWN",
+            "Escape ends the wait: the key is as it was, and the wheel is the page's again")
+        press(3, "RightButton")
+        check(flyout.entries[3].key == nil and text(3) == "3", "a right-click gives the icon its spot's key back")
     end
     press(3)
     press(1)
