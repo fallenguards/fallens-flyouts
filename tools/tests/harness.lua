@@ -312,6 +312,13 @@ function Frame:SetIconSelector(owner) self.selector = owner end
 function Frame:SetHitRectInsets(l, r, t, b) self.hit = { l, r, t, b } end
 -- as the client: a frame kept for the snippets under an attribute of its own
 function Frame:SetFrameRef(label, frame) self.attrs["frameref-" .. label] = frame end
+-- Where the mouse is on a frame, as the client tells secure code (RestrictedFrames.lua, GetMousePosition): how far
+-- across and how far up it, each 0 to 1 from the frame's bottom left; none while the mouse is not on it.
+-- A test's to set (frame.mouseAt = { across, up }); with none set there is no reading.
+function Frame:GetMousePosition()
+    if self.mouseAt then return self.mouseAt[1], self.mouseAt[2] end
+    return nil
+end
 function Frame:GetFrameRef(label) return self.attrs["frameref-" .. label] end
 function Frame:SetScript(k, fn) self.scripts[k] = fn end
 function Frame:HookScript(k, fn)
@@ -1412,6 +1419,8 @@ local function boot(alone)
         PlayerCanAttack = function(unit) return unit == "mouseover" and W.mouseover == "foe" end,
         IsModifiedClick = function(what) return IsModifiedClick(what) end,
         strmatch = string.match,
+        abs = math.abs,
+        floor = math.floor,
         strfind = string.find,
         strsub = string.sub,
         tostring = tostring,
@@ -1435,7 +1444,9 @@ local function boot(alone)
         PlayerInCombat = function() return W.combat == true end,
     }
     W.env = setmetatable({}, { __index = function(t, k)
-        if k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" then return rawget(t, k) end
+        if k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt" then
+            return rawget(t, k)
+        end
         if asks[k] then return asks[k] end
         error("snippet read of a missing global: " .. tostring(k))
     end })
@@ -1568,15 +1579,29 @@ function TurnPage(page)
 end
 -- A drag begun on a frame, as the client runs it: the wrap's body first, which may refuse it or put
 -- something on the cursor; else the frame's own handler.
+-- (The client's Wrapped_Drag: a body before that answers "message" lets the frame's own handler run and then
+-- runs the body after, with that message. A bar button's own handler lifts what it holds onto the cursor, with
+-- the bars locked only while the game's key for it is held: ActionButton.lua, OnDragStart.)
 function DragOff(frame)
-    local wrapped = frame.wraps and frame.wraps.OnDragStart
+    local wrapped, message = frame.wraps and frame.wraps.OnDragStart, nil
     if wrapped and wrapped.before then
         local kind, value = secureRun(frame, wrapped.before, "self, button, kind, value, owner", frame, "LeftButton",
             GetCursorInfo(), nil, wrapped.header)
         if kind == false then return end
-        if kind and kind ~= "message" then return pickupAny(kind, value) end
+        if kind == "message" then
+            message = value
+        elseif kind then
+            return pickupAny(kind, value)
+        end
     end
-    if frame.scripts.OnDragStart then frame.scripts.OnDragStart(frame, "LeftButton") end
+    if frame.action then
+        if not W.locked or IsModifiedClick("PICKUPACTION") then PickupAction(frame.action) end
+    elseif frame.scripts.OnDragStart then
+        frame.scripts.OnDragStart(frame, "LeftButton")
+    end
+    if wrapped and wrapped.after and message ~= nil then
+        secureRun(frame, wrapped.after, "self, message, button, owner", frame, message, "LeftButton", wrapped.header)
+    end
 end
 -- A drag let go over a frame, as the client runs it: the wrap's body before (which is told what the
 -- cursor holds, and may answer "message", a pickup, or false), the frame's own handler (a bar button

@@ -68,6 +68,10 @@ local TEXT = {
 F.MAX, F.KEYS, F.PADS, F.CLOSE_KEYS, F.TEXT = MAX, KEYS, PADS, CLOSE_KEYS, TEXT
 -- how much further out than its own size the arrow takes a drop (the plus stands there in a fight)
 F.GRIP_REACH = 8
+-- The middle of an icon's place, this far either side of its middle as a part of the place: something held
+-- there is on the icon (it takes its place, or trades places with it), and beyond it, on the rim, is beside it.
+-- One number for the addon's own code out of a fight (UI/Move.lua) and for the secure code in one (F.WHERE).
+F.INNER = 0.25
 
 -- the open one hides; every key goes back to its opener
 local SHUT = [[
@@ -343,6 +347,34 @@ local CLICK_AFTER = [[
 ]] .. SHUT .. BIND .. [[
     owner:CallMethod("Rehomed", on, name, 0)
 ]]
+-- A flyout's bar button lifted off its slot in a fight. Out of one the addon's own code sees the lift, and the
+-- flyout is on no button while its ability is carried: no arrow, no icon of its own and no key on the slot left
+-- empty (F.Follow). In a fight that code may not touch a button, so the flyout stood on the empty slot as if
+-- nothing had been lifted, its own icon drawn there still and a click on the slot opening it, until its ability
+-- was set down or the fight was over. His words (2026-12-03): "you need to do everything you can to make all
+-- in-combat behavior match the out of combat behavior identically. still have many oddities."
+-- This runs after the game's own drag off any bar button, as DROP_AFTER runs after its drop: a flyout whose
+-- button no longer holds its ability comes off the button at once and waits (`adrift`) for the ability to be set
+-- down, by a drop (DROP_AFTER) or by a click (CLICK_AFTER). With the bars locked and no key for it held the game
+-- lifts nothing, the button holds its ability still, and nothing is done.
+F.HOST_LIFT = [[
+    if not PlayerInCombat() then return end
+    local name = self:GetName()
+    local had = owner:GetAttribute("host-" .. name)
+    if not had then return end
+    local slot = owner:GetAttribute("slot-" .. name)
+    local kind, id
+    if slot then kind, id = GetActionInfo(slot) end
+    if kind and id and owner:GetAttribute("main-" .. kind .. ":" .. tostring(id)) == had then return end
+    owner:SetAttribute("host-" .. name, nil)
+    owner:SetAttribute("hostof" .. had, nil)
+    owner:SetAttribute("okeys" .. had, 0)
+    owner:GetFrameRef("grip" .. had):Hide()
+    owner:SetAttribute("adrift", true)
+    armed, held, picked, own = nil, nil, nil, nil
+]] .. SHUT .. BIND .. [[
+    owner:CallMethod("Rehomed", 0, name, had)
+]]
 -- Action Bar 1 turned to another page: a druid's form, a stance, stealth, the bar's page arrows. His
 -- words (2026-11-23): "ours is not working on druid forms... i make the flyout then click it and it takes
 -- me out of form (casting the first ability immediately) instead of opening the flyout, and then i go back
@@ -536,7 +568,7 @@ local KEYS_OF = [[
 ]]
 local LIFT = [[
     if not PlayerInCombat() then return end
-    lifted = nil
+    lifted, liftedAt = nil, nil
     local f = self:GetAttribute("fffly")
     if not f or owner:GetAttribute("still" .. f) then return false end
     if owner:GetAttribute("barslocked") and not IsModifiedClick("PICKUPACTION") then return false end
@@ -576,6 +608,8 @@ local LIFT = [[
         end
 ]] .. BIND .. [[
         owner:CallMethod("Lifted", f, from, gone or nil)
+        -- the place it left, for a trade of places with the icon it is let go on (LAND)
+        liftedAt = from
     end
     lifted = self:GetName()
     -- a toy onto the cursor as an item by its number, which the game picks up from the Toy Box
@@ -631,6 +665,9 @@ local CARRIED = [[
         return
     end
 ]]
+-- `to`: the place it takes, as out of a fight. Let go on the plus it goes in by the button, the others moving
+-- out a place (there the flyout opens with its free place by the button, UI/Move.lua); let go on the rim of an
+-- icon, on that side of the icon (LAND).
 local ADD = CARRIED .. [[
     if owner:GetAttribute("still" .. f) then
         owner:CallMethod("Refused", owner:GetAttribute("auto" .. f) and "auto" or "fight")
@@ -661,10 +698,17 @@ local ADD = CARRIED .. [[
     owner:SetAttribute("count" .. f, n)
     owner:SetAttribute("room" .. f, room - 1)
     owner:SetAttribute("holds" .. f, has .. mark .. ";")
+    -- onto the place asked for (`to`): the icons from there on move out a place
+    if to and to >= 1 and to < n then
+        local mover, from = icon, n
+]] .. SLIDE .. [[
+    else
+        to = n
+    end
 ]] .. KEYS_OF .. [[
     icon:Show()
 ]] .. BIND .. [[
-    owner:CallMethod("Added", f, n, kind, id)
+    owner:CallMethod("Added", f, n, kind, id, to, part)
     -- the strip, one icon longer
     local by = 1
 ]] .. GROW .. [[
@@ -698,20 +742,50 @@ local SWAP = CARRIED .. [[
     self:SetAttribute("fhelp", help or nil)
     self:SetAttribute("fharm", harm or nil)
     owner:SetAttribute("holds" .. f, has .. mark .. ";")
-    owner:CallMethod("Swapped", self:GetName(), kind, id)
+    owner:CallMethod("Swapped", self:GetName(), kind, id, part)
     -- a toy comes onto the cursor as an item by its number, which the game picks up from the Toy Box
     if was == "toy" then return "clear", "item", back end
     return "clear", was, back
 ]]
--- A drop on an icon in a fight. The icon lifted off this flyout, still on the cursor, goes back in on
--- this icon's spot: this one and those after it move down a spot. Anything else on the cursor comes from
--- the spellbook, the bags, a bar or another flyout: it takes this icon's place. An icon lifted earlier
--- and let go elsewhere is told from what is carried now by its ability.
+-- A drop on an icon in a fight, by where on the icon it is let go, as out of a fight (UI/Move.lua: AimMove for an
+-- icon of the flyout's own, Aim for anything else). On the middle half of the icon, which out of a fight is the
+-- icon lit: the icon lifted off this flyout trades places with it, and anything else on the cursor (from the
+-- spellbook, the bags, a bar or another flyout) takes its place, the old one coming onto the cursor. On the rim
+-- at either end, which out of a fight is between two icons: it goes in on that side of the icon, the others
+-- moving out a place. A flyout with no room takes what comes from elsewhere in an icon's place wherever on the
+-- icon it is let go, as out of a fight. An icon lifted earlier and let go elsewhere is told from what is carried
+-- now by its ability.
+-- It went in on the icon's own spot wherever it was let go, and anything from elsewhere always took the icon's
+-- place: his words (2026-12-03), "you need to do everything you can to make all in-combat behavior match the out
+-- of combat behavior identically."
+-- `part`: how far along its place the cursor is, 0 at the end nearer the button and 1 at the far end, read off
+-- the icon itself (a place is the icon and half the space to its neighbor at each end); none where the game
+-- gives no reading, and then it does what it did before: in on the icon's spot, or in the icon's place.
+F.WHERE = ([[
+    local part
+    do
+        local way = owner:GetAttribute("mway" .. f)
+        local x, y = self:GetMousePosition()
+        if x and y and way then
+            local along = y
+            if way == "DOWN" then
+                along = 1 - y
+            elseif way == "RIGHT" then
+                along = x
+            elseif way == "LEFT" then
+                along = 1 - x
+            end
+            part = (along * %s + %s) / %s
+        end
+    end
+    local middle = part ~= nil and abs(part - 0.5) < %s
+]]):format(tostring(Art.ICON), tostring(Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
 local LAND = [[
     if not (kind and PlayerInCombat()) then return end
     local f = self:GetAttribute("fffly")
     local mover = lifted and owner:GetFrameRef(lifted)
-    lifted = nil
+    local left = liftedAt
+    lifted, liftedAt = nil, nil
     local moving = mover and f and not mover:IsShown() and mover:GetAttribute("fffly") == f
         and (mover:GetAttribute("type") == kind or (kind == "item" and mover:GetAttribute("type") == "toy"))
     if moving then
@@ -726,13 +800,33 @@ local LAND = [[
             moving = tonumber(what) ~= what or what == value
         end
     end
+    if not f then return end
+]] .. F.WHERE .. [[
+    local spot = self:GetAttribute("ffspot")
     if not moving then
+        -- on the rim, in a flyout with room whose icons stand in a line: in beside this icon
+        local room = owner:GetAttribute("room" .. f) or 0
+        if part and not middle and room >= 1 and not owner:GetAttribute("still" .. f) then
+            local to = spot
+            if part >= 0.5 then to = spot + 1 end
+]] .. ADD .. [[
+        end
 ]] .. SWAP .. [[
     end
-    local from, to = mover:GetAttribute("ffspot"), self:GetAttribute("ffspot")
+    local from, to = mover:GetAttribute("ffspot"), spot
+    -- on the rim at the far end: in after this icon
+    if part and not middle and part >= 0.5 then to = spot + 1 end
 ]] .. SLIDE .. [[
-    mover:Show()
     local n = (owner:GetAttribute("count" .. f) or 0) + 1
+    -- On the middle: the two trade places. The lifted icon is on this icon's spot now and this icon one further
+    -- out; this icon goes to the place the lifted one left.
+    local back, home
+    if middle and left and left >= 1 and left <= n and left ~= spot + 1 then
+        back, home = spot + 1, left
+        local mover, from, to = self, back, home
+]] .. SLIDE .. [[
+    end
+    mover:Show()
     owner:SetAttribute("count" .. f, n)
     owner:SetAttribute("room" .. f, (owner:GetAttribute("room" .. f) or 1) - 1)
     local mark = mover:GetAttribute("ffmark")
@@ -740,7 +834,7 @@ local LAND = [[
 ]] .. KEYS_OF .. [[
     local by = 1
 ]] .. GROW .. BIND .. [[
-    owner:CallMethod("Landed", f, to)
+    owner:CallMethod("Landed", f, to, back, home, part)
     return "clear"
 ]]
 -- A pick key acts on its press and shuts on its release, unless the
@@ -892,9 +986,9 @@ local function Arrow(unit, art)
     -- as much larger as its button is now than when it was laid
     local grown = unit.grown or 1
     Art.Set(unit.arrow, Art.NAMES[unit.art], turn, ARROW_W * grown, ARROW_H * grown)
-    -- the game draws it 2 closer while open; left as it is in a fight
+    -- the game draws it 2 closer while open. In a fight too: the arrow is a drawing, and no frame.
     local side, host = Art.SIDES[unit.side or unit.way or "UP"], unit.host
-    if host and not InCombatLockdown() then
+    if host then
         local out = (unit.menu:IsShown() and ARROW_OPEN or ARROW_OUT) * grown
         unit.arrow:ClearAllPoints()
         unit.arrow:SetPoint(side.to, host, side.to, side.x * out, side.y * out)
@@ -961,8 +1055,9 @@ local function EntryTip(self)
     if ns.Keys and ns.Keys.Enter(self) then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     F.FillTip(GameTooltip, entry)
-    -- says so beforehand when the flyout would go with it; a hint, so not where hints are turned off
-    if not InCombatLockdown() and P.Hints() then
+    -- says so beforehand when the flyout would go with it; a hint, so not where hints are turned off. In a fight
+    -- too: an icon is moved and taken off in one as out of one.
+    if P.Hints() then
         local flyout = self.flyout
         local last = flyout and F.Ends(flyout, self.entryIndex)
         local how = TEXT.how
@@ -1460,6 +1555,7 @@ local function Unit(f)
     root:WrapScript(opener, "OnReceiveDrag", [[
         if not (kind and PlayerInCombat()) then return end
         local f = self:GetAttribute("ffindex")
+        local to, part = 1, nil
     ]] .. ADD)
     root:SetAttribute("opener" .. f, OPENER .. f)
     opener:SetScript("PostClick", function(_, button, down) Tell("opener", unit, button, down) end)
@@ -1949,7 +2045,7 @@ end
 
 -- A name for the flyout, as a macro has one: written on its bar button. An empty one takes it away.
 function F.SetName(flyout, text)
-    if InCombatLockdown() then return false, TEXT.fight end
+    -- in a fight too: the name is written on the button, and no frame is touched for it
     if not flyout then return false end
     local name = ""
     if type(text) == "string" then
@@ -2007,6 +2103,8 @@ local QUESTION = 134400
 function F.SetIcon(flyout, icon)
     if icon == QUESTION then icon = nil end
     flyout.icon = icon
+    -- a picture chosen after one of its icons was (F.Lead, in a fight): the picture is what was asked for last
+    Run(flyout).lead = nil
     local unit = Run(flyout).unit
     if unit then Face(unit) end
 end
@@ -2017,8 +2115,20 @@ end
 -- then is that one: its icon, tooltip, cooldown and count, shown by the game itself. What was there
 -- stays in the flyout, and the first one so replaced is remembered as the button's own, for a reset.
 function F.Lead(flyout, entry)
-    if InCombatLockdown() then return false, TEXT.fight end
     if not (list and flyout and entry) or flyout.auto or Run(flyout).lost then return false end
+    -- In a fight the game lets nothing be put on a bar button. The button shows that icon's picture at once, as it
+    -- does out of a fight, and holds the ability itself once the fight is over (F.Settle).
+    if InCombatLockdown() then
+        local state = Run(flyout)
+        if flyout.main and Same(flyout.main, entry) then
+            flyout.icon, state.lead = nil, nil
+        else
+            flyout.icon, state.lead = F.Icon(entry), Copy(entry)
+            pending = true
+        end
+        if state.unit then Face(state.unit) end
+        return true
+    end
     local host = Bars.Named(flyout.host)
     local slot = host and Bars.Slot(host)
     if not slot then return false end
@@ -2090,8 +2200,18 @@ end
 -- The button's own again: no icon of the player's choosing, and the ability it had before another of
 -- the flyout's was put on it, when that one is still in the flyout.
 function F.Reset(flyout)
-    if InCombatLockdown() then return false, TEXT.fight end
     if not (list and flyout) then return false end
+    -- in a fight: the picture at once, and the button's first ability back on it when the fight is over (F.Lead)
+    if InCombatLockdown() then
+        local state = Run(flyout)
+        flyout.icon, state.lead = nil, nil
+        local first = flyout.first
+        for _, entry in ipairs(first and F.Full(flyout) or {}) do
+            if Same(entry, first) then return F.Lead(flyout, entry) end
+        end
+        if state.unit then Face(state.unit) end
+        return true
+    end
     flyout.icon = nil
     local first = flyout.first
     for _, entry in ipairs(first and F.Full(flyout) or {}) do
@@ -2120,7 +2240,8 @@ end
 local function HostClicked(self, button, down)
     if button ~= "RightButton" or down then return end
     local flyout = F.At(self:GetName())
-    if flyout and not root:GetAttribute("carrying") then ns.Icon.Open(flyout) end
+    -- not with something carried: that click is for setting it down (in a fight the root is not told of it)
+    if flyout and not root:GetAttribute("carrying") and not GetCursorInfo() then ns.Icon.Open(flyout) end
 end
 
 -- A bar button's click opens the flyout hung on it: wrapped once, and told which flyout at each click.
@@ -2367,6 +2488,8 @@ local function Lay(unit)
     end
     root:SetAttribute("room" .. unit.index, MAX - #whole)
     root:SetAttribute("mup" .. unit.index, upright or nil)
+    -- the way its icons run, for where on an icon something is let go in a fight (F.WHERE)
+    root:SetAttribute("mway" .. unit.index, runName)
     root:SetAttribute("mlong" .. unit.index, long)
     root:SetAttribute("mstep" .. unit.index, Art.ICON + Art.NEXT)
     root:SetAttribute("auto" .. unit.index, flyout.auto and true or nil)
@@ -2460,12 +2583,16 @@ local function Reach()
             end
             if dropWrapped[name] == nil and not InCombatLockdown() then
                 dropWrapped[name] = pcall(root.WrapScript, root, button, "OnReceiveDrag", DROP_BEFORE, DROP_AFTER)
+                -- and its drag: a flyout lifted off it in a fight comes off the button at once (F.HOST_LIFT)
+                known.lift = pcall(root.WrapScript, root, button, "OnDragStart", [[return "message", "lift"]],
+                    F.HOST_LIFT)
             end
             HostWrap(button, name)
         end
     end
 end
 F.DropWrapped = function(name) return dropWrapped[name] == true end
+F.LiftWrapped = function(name) return reached[name] ~= nil and reached[name].lift == true end
 
 -- Each button's keys click its opener, read fresh. Each flyout's picks are
 -- listed for the snippet, also under the modifiers of a key that can be held.
@@ -2925,9 +3052,15 @@ Rehomed = function(f, name, off)
     local gone = units[off]
     if gone and gone.flyout then
         -- off its button: its marks went with its grip; what was drawn on the button itself goes too
-        gone.host = nil
+        gone.host, gone.keys = nil, {}
         Face(gone)
         Named(gone)
+        -- lifted off it by hand (F.HOST_LIFT): on no button while it is carried, as out of a fight
+        if f == 0 then
+            ns.Log(("in a fight the button of %s was lifted off %s: its flyout is on no button while it is carried")
+                :format(Name(gone.flyout.main), tostring(name)))
+            Tell("unhung", gone)
+        end
     end
     local unit, host = units[f], Bars.Named(name)
     if not (unit and unit.flyout and host) then return end
@@ -3085,8 +3218,9 @@ function F.Lifted(f, from, gone)
     Tell("lifted", unit, from)
 end
 
--- The secure code put the icon it took off back in, on spot `to` of the same flyout.
-function F.Landed(f, to)
+-- The secure code put the icon it took off back in, on spot `to` of the same flyout; and, where the two traded
+-- places, moved the icon it was let go on from spot `back` to spot `home`, the place the lifted one had left.
+function F.Landed(f, to, back, home, part)
     local unit = units[f]
     local flyout, held = unit and unit.flyout, unit and unit.lifted
     if not (flyout and held) then return end
@@ -3107,14 +3241,29 @@ function F.Landed(f, to)
         end
     end
     table.insert(unit.entries, to, held.frame)
+    local traded = type(back) == "number" and type(home) == "number" and back ~= home and flyout.entries[back]
+    if traded then
+        table.insert(flyout.entries, home, table.remove(flyout.entries, back))
+        if flyout.all then
+            for i = #flyout.all, 1, -1 do
+                if flyout.all[i] == traded then table.remove(flyout.all, i) end
+            end
+            local before, place = flyout.entries[home - 1], 1
+            for i, other in ipairs(flyout.all) do
+                if other == before then place = i + 1 end
+            end
+            table.insert(flyout.all, place, traded)
+        end
+        table.insert(unit.entries, home, table.remove(unit.entries, back))
+    end
     for i, one in ipairs(unit.entries) do one.entryIndex = i end
     Repick(unit)
     pending = true
     if not InCombatLockdown() then return F.Settle() end
     Labels(unit)
     State(unit)
-    ns.Log(("in a fight %s went back into the flyout on %s, at place %d"):format(Name(held.entry),
-        tostring(flyout.host), to))
+    ns.Log(("in a fight %s went back into the flyout on %s, at place %d%s (%s)"):format(Name(held.entry),
+        tostring(flyout.host), to, traded and (", trading places with %s"):format(Name(traded)) or "", F.Along(part)))
     Tell("moved", unit)
 end
 
@@ -3134,6 +3283,19 @@ function F.Settle()
         state.lost, state.sought = not on or nil, nil
         -- off its button, or on a hidden one: the bars are searched
         if flyout.main and not (on and held:IsVisible()) then moved = true end
+    end
+    -- one of its icons chosen for its button in the fight (F.Lead): the button holds it now. Where it cannot (the
+    -- flyout is off the bars, or holds it no more) the picture chosen stays as a picture.
+    for _, flyout in ipairs(list or {}) do
+        local state = Run(flyout)
+        local lead = state.lead
+        state.lead = nil
+        for _, entry in ipairs(lead and Full(flyout) or {}) do
+            if Same(entry, lead) then
+                F.Lead(flyout, entry)
+                break
+            end
+        end
     end
     F.Apply()
     F.Follow()
@@ -3520,10 +3682,17 @@ function F.ShowLast()
     return data ~= nil and data.showLast == true
 end
 function F.SetShowLast(on)
-    if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not data then return false end
     data.showLast = on and true or nil
+    -- in a fight too: only what is drawn on the buttons changes with it
+    if InCombatLockdown() then
+        for f = 1, used do
+            if units[f].flyout then Face(units[f]) end
+        end
+        pending = true
+        return true
+    end
     F.Apply()
     return true
 end
@@ -3790,7 +3959,7 @@ end
 -- The secure code added an icon to a flyout in a fight: it is saved, and drawn, which addon code may
 -- still do then (an icon's picture, its key's text). `n`: its place; `id`: a spell or an item, or a
 -- macro's place in the list. All of it is laid afresh when the fight is over.
-function F.Added(f, n, kind, id)
+function F.Added(f, n, kind, id, to, part)
     local unit = units[f]
     local flyout, frame = unit and unit.flyout, unit and unit.entries[n]
     if not (flyout and frame) then return end
@@ -3811,16 +3980,43 @@ function F.Added(f, n, kind, id)
     if flyout.all then flyout.entries[#flyout.entries + 1] = new end
     frame.entry, frame.flyout, frame.entryIndex = new, flyout, n
     frame.icon:SetTexture(F.Icon(new))
+    -- on the place the secure code gave it (`to`): the ones from there on are a place further out
+    if type(to) == "number" and to >= 1 and to < n and flyout.entries[n] == new then
+        table.insert(flyout.entries, to, table.remove(flyout.entries, n))
+        if flyout.all then
+            -- in the whole, right after the one shown before it
+            for i = #flyout.all, 1, -1 do
+                if flyout.all[i] == new then table.remove(flyout.all, i) end
+            end
+            local before, place = flyout.entries[to - 1], 1
+            for i, other in ipairs(flyout.all) do
+                if other == before then place = i + 1 end
+            end
+            table.insert(flyout.all, place, new)
+        end
+        table.insert(unit.entries, to, table.remove(unit.entries, n))
+        for i, one in ipairs(unit.entries) do one.entryIndex = i end
+        unit.shuffled = true
+        n = to
+    end
     Repick(unit)
     pending = true
     if not InCombatLockdown() then return F.Settle() end
     Labels(unit)
     State(unit)
-    ns.Log(("in a fight %s was added to the flyout on %s, at place %d"):format(Name(new), tostring(flyout.host), n))
+    ns.Log(("in a fight %s was added to the flyout on %s, at place %d (%s)"):format(Name(new), tostring(flyout.host), n,
+        F.Along(part)))
     Tell("added", unit, n)
 end
 -- and refused to: said in red, as out of a fight
 function F.Refused(why) ns.Warn(TEXT[why] or TEXT.fight) end
+-- for the log: where on an icon something was let go in a fight, as the secure code read it (F.WHERE)
+function F.Along(part)
+    -- a reading the game keeps from addon code is not looked at
+    if Hidden(part) then return "let go where the game keeps the reading to itself" end
+    if type(part) ~= "number" then return "let go on the plus, or with no reading of where on the icon" end
+    return ("let go %.2f of the way along the icon's place"):format(part)
+end
 
 -- An ability takes the place of the icon at `i`, as on a bar slot: on its spot, with the keys the icon
 -- had there. Returns the one that gave way, and the new one. `done`: the secure code has made the icon
@@ -3882,7 +4078,7 @@ function F.Dropped(frame)
 end
 
 -- The secure code did the same in a fight: saved, and drawn. `name`: the icon's frame.
-function F.Swapped(name, kind, id)
+function F.Swapped(name, kind, id, part)
     local frame = _G[name]
     local unit, i = frame and frame.flyoutUnit, frame and frame.entryIndex
     local flyout = unit and unit.flyout
@@ -3896,8 +4092,8 @@ function F.Swapped(name, kind, id)
     pending = true
     if not InCombatLockdown() then return F.Settle() end
     State(unit)
-    ns.Log(("in a fight %s took the place of %s in the flyout on %s"):format(Name(new), Name(old),
-        tostring(flyout.host)))
+    ns.Log(("in a fight %s took the place of %s in the flyout on %s (%s)"):format(Name(new), Name(old),
+        tostring(flyout.host), F.Along(part)))
     Tell("swapped", unit, i)
 end
 

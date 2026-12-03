@@ -110,11 +110,29 @@ rightClick(host)
 window.IconSelector.picked(1, QUESTION_PATH)
 window:OkayButton_OnClick()
 check(saved() == nil and not face():IsShown(), "the ? icon gives the button its own icon back")
-W.combat = true
-rightClick(host)
-check(not window:IsShown() and W.errors[#W.errors]:find("fight"), "in a fight the window stays shut")
-W.combat = false
 check(W.released == 4, "each showing hands the game's icon list back")
+-- In a fight as out of one: the window is no frame the game guards, and a picture is a drawing.
+-- His words (2026-12-03): "make all in-combat behavior match the out of combat behavior identically".
+do
+    local said = #W.errors
+    W.combat = true
+    rightClick(host)
+    check(window:IsShown() and #W.errors == said, "in a fight a right-click on the bar button opens the window too")
+    window.IconSelector.picked(3, FIRE)
+    window:OkayButton_OnClick()
+    check(saved() == FIRE and face():IsShown() and face().texture == FIRE and face().parent == host,
+        "an icon picked in a fight is saved and drawn on the bar button at once")
+    rightClick(host)
+    window.IconSelector.picked(1, QUESTION_PATH)
+    window:OkayButton_OnClick()
+    check(saved() == nil and not face():IsShown(), "and the ? icon takes it off again, in the fight")
+    -- with something carried the click is for setting it down: no window
+    W.cursor = { "spell", 7, "spell", 605, 605 }
+    rightClick(host)
+    check(not window:IsShown(), "a right-click with an ability carried opens no window")
+    W.cursor = nil
+    W.combat = false
+end
 
 print("one of the flyout's own icons on the bar button, and a way back")
 do
@@ -164,11 +182,33 @@ do
     rightClick(host)
     reset.scripts.OnClick(reset)
     check(saved() == nil and not face():IsShown(), "and takes an icon picked from the game's list off again")
+    -- In a fight the game lets nothing be put on a bar button: the button shows the one picked at once, as out of
+    -- a fight, and holds it when the fight is over.
     W.combat = true
-    local ok, why = NS.Flyouts.Lead(record, second)
-    check(ok == false and why:find("fight") ~= nil and record.main.id == 101, "nothing is put on a bar button in a fight")
-    W.combat = false
+    rightClick(host)
+    own.buttons[2].scripts.OnClick(own.buttons[2])
+    window:OkayButton_OnClick()
     flushAll()
+    check(record.main.id == 101 and select(2, GetActionInfo(1)) == 101 and face():IsShown()
+        and face().texture == NS.Flyouts.Icon(second),
+        "in a fight one of its own icons picked for the button shows on it at once, while the button holds its ability still")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 4 do flushAll() end
+    check(select(2, GetActionInfo(1)) == second.id and record.main.id == second.id and saved() == nil and ids() == order
+        and W.cursor == nil, "the fight over, the bar button itself holds the one picked, as out of a fight")
+    -- and the way back, in a fight: the picture at once, the ability when it is over
+    W.combat = true
+    rightClick(host)
+    reset.scripts.OnClick(reset)
+    flushAll()
+    check(face():IsShown() and face().texture == NS.Flyouts.Icon(record.entries[1]) and record.main.id == second.id,
+        "Reset to default icon in a fight shows the button's first ability on it at once")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 4 do flushAll() end
+    check(select(2, GetActionInfo(1)) == 101 and record.main.id == 101 and record.first == nil and saved() == nil
+        and not face():IsShown() and ids() == order, "the fight over, the button holds its first ability again")
 end
 
 print("the window's Advanced side: what the bar button's tooltip is")
@@ -3967,14 +4007,17 @@ do
     flushAll()
     check(ids() == "101 502 501 503" and GetActionInfo(7) == "spell" and select(2, GetActionInfo(7)) == 504 and not fifth:IsShown(),
         "let go over a bar button, the game puts the ability there and the flyout is without it: " .. ids())
-    -- dragged out and dropped on the flyout's arrow: in again at the end, with its own key
+    -- dragged out and dropped on the flyout's arrow, where the plus stands: in again by the button, as anything
+    -- let go on the plus out of a fight, with its own key
     DragOff(third)
     flushAll()
     check(ids() == "101 501 503" and ours("G") == "", "an icon with a key of its own taken off: its key goes with it")
     DropOn(unit.opener)
     flushAll()
-    check(ids() == "101 501 503 502" and flyout.entries[4].key == "G" and third:IsShown() and W.cursor == nil,
-        "dropped on the flyout's arrow it is in again, at the end, with its own key: " .. ids())
+    check(ids() == "502 101 501 503" and flyout.entries[1].key == "G" and third:IsShown() and W.cursor == nil,
+        "dropped on the flyout's arrow it is in again, by the button as out of a fight, with its own key: " .. ids())
+    check(stands(third) == spots[1] and unit.entries[1] == third and third.entryIndex == 1,
+        "its icon stands on the first spot, and the addon reads it there")
     if not unit.menu:IsShown() then tap("1") end
     before = #W.casts
     tap("G")
@@ -3985,14 +4028,14 @@ do
     W.cursor = nil
     fire("ACTIONBAR_HIDEGRID")
     flushAll()
-    check(ids() == "101 501 502" and r.attrs["count" .. f] == 3, "let go of on nothing, it stays off: " .. ids())
+    check(ids() == "502 101 501" and r.attrs["count" .. f] == 3, "let go of on nothing, it stays off: " .. ids())
     DropOn(entry(f, 1))
-    check(ids() == "101 501 502", "a drop on an icon with nothing lifted and nothing carried changes nothing")
+    check(ids() == "502 101 501", "a drop on an icon with nothing lifted and nothing carried changes nothing")
     -- with the bars locked, only with the game's key for picking an ability up
     r.attrs.barslocked = true
     W.modified = W.modified or {}
     DragOff(entry(f, 1))
-    check(W.cursor == nil and ids() == "101 501 502", "bars locked and no pickup key held: the icon is not lifted")
+    check(W.cursor == nil and ids() == "502 101 501", "bars locked and no pickup key held: the icon is not lifted")
     r.attrs.barslocked = nil
     check(#W.caught == caught, "none of it raised an error")
     -- the fight over: laid afresh, each icon by its name again
@@ -4007,7 +4050,7 @@ do
         names = names and frame == entry(afterUnit.index, i) and frame.entryIndex == i and stands(frame) == spots[i]
         order[i] = tostring(frame.attrs.spell)
     end
-    check(after == flyout and names and table.concat(order, " ") == "101 501 502" and not entry(afterUnit.index, 4):IsShown(),
+    check(after == flyout and names and table.concat(order, " ") == "502 101 501" and not entry(afterUnit.index, 4):IsShown(),
         "the fight over: laid afresh as saved, each icon in its made place again: " .. table.concat(order, " "))
     tap("1")
     before = #W.casts
@@ -4111,22 +4154,30 @@ do
     DropOn(grip)
     flushAll()
     local fourth = entry(f, 4)
-    check(W.cursor == nil and ids() == "101 501 502 503", "dropped on the arrow in a fight: it is in the flyout and off the cursor: " .. ids())
-    check(fourth:IsShown() and fourth.attrs.type == "spell" and fourth.attrs.spell == 503
-        and fourth.icon.texture == F12.Icon({ kind = "spell", id = 503 }) and fourth.entry == flyout.entries[4],
-        "its icon stands on the next spot, with its picture, and casts it")
+    -- by the button, the others a place further out: where a drop on the plus puts it out of a fight
+    -- (his words, 2026-12-03: "make all in-combat behavior match the out of combat behavior identically")
+    check(W.cursor == nil and ids() == "503 101 501 502",
+        "dropped on the arrow in a fight: it is in the flyout, by the button as out of a fight, and off the cursor: " .. ids())
+    check(fourth:IsShown() and fourth.attrs.type == "spell" and fourth.attrs.spell == 503 and fourth.attrs.ffspot == 1
+        and fourth.icon.texture == F12.Icon({ kind = "spell", id = 503 }) and fourth.entry == flyout.entries[1]
+        and unit.entries[1] == fourth and entry(f, 1).attrs.ffspot == 2 and entry(f, 3).attrs.ffspot == 4,
+        "its icon stands on the first spot, with its picture, and casts it; the others stand a spot further out")
     check(long() == wide + Art12.ICON + Art12.NEXT, "the strip is one icon longer")
-    check(fourth.key.text == "4" and r.attrs["count" .. f] == 4 and r.attrs["room" .. f] == F12.MAX - 4, "its key is written on it")
+    check(fourth.key.text == "1" and entry(f, 3).key.text == "4" and r.attrs["count" .. f] == 4
+        and r.attrs["room" .. f] == F12.MAX - 4, "each icon shows the key of the spot it stands on now")
     check(not tab:IsShown(), "the plus is gone with the cursor's load")
     check(#W.errors == warned and #W.caught == caught, "with no word of refusal and no error")
     tap("1")
     local before = #W.casts
+    tap("1")
+    check(#W.casts == before + 1 and W.casts[#W.casts] == "spell:503", "the first spot's key casts it: " .. tostring(W.casts[#W.casts]))
+    tap("1")
     tap("4")
-    check(#W.casts == before + 1 and W.casts[#W.casts] == "spell:503", "its key casts it: " .. tostring(W.casts[#W.casts]))
+    check(W.casts[#W.casts] == "spell:502", "and the fourth spot's key the one moved out to it: " .. tostring(W.casts[#W.casts]))
     -- the same again is refused
     carry(503)
     DropOn(grip)
-    check(ids() == "101 501 502 503" and W.cursor ~= nil and W.errors[#W.errors] == "That is in the flyout already.",
+    check(ids() == "503 101 501 502" and W.cursor ~= nil and W.errors[#W.errors] == "That is in the flyout already.",
         "one the flyout holds already is refused in red and stays on the cursor")
     -- with the flyout open
     carry(504)
@@ -4134,11 +4185,11 @@ do
     check(unit.menu:IsShown(), "the flyout is open")
     DropOn(grip)
     flushAll()
-    check(W.cursor == nil and ids() == "101 501 502 503 504" and entry(f, 5):IsShown() and entry(f, 5).attrs.spell == 504,
-        "dropped on the arrow of the open flyout: added at the end: " .. ids())
+    check(W.cursor == nil and ids() == "504 503 101 501 502" and entry(f, 5):IsShown() and entry(f, 5).attrs.spell == 504
+        and entry(f, 5).attrs.ffspot == 1, "dropped on the arrow of the open flyout: added by the button: " .. ids())
     check(unit.menu:IsShown(), "the flyout stays open")
     before = #W.casts
-    tap("5")
+    tap("1")
     check(W.casts[#W.casts] == "spell:504" and #W.casts == before + 1, "and its key casts it at once")
     -- an item from the bags, a macro from the macro window
     W.cursor = { "item", 4540, "link" }
@@ -4146,12 +4197,12 @@ do
     DropOn(grip)
     flushAll()
     check(W.cursor == nil and entry(f, 6).attrs.type == "item" and entry(f, 6).attrs.item == "item:4540"
-        and flyout.entries[6].kind == "item" and flyout.entries[6].id == 4540, "an item is added the same way")
+        and flyout.entries[1].kind == "item" and flyout.entries[1].id == 4540, "an item is added the same way")
     PickupMacro("Mend")
     DropOn(grip)
     flushAll()
-    check(W.cursor == nil and entry(f, 7).attrs.type == "macro" and flyout.entries[7] ~= nil and flyout.entries[7].kind == "macro"
-        and flyout.entries[7].id == "Mend", "and a macro, known by its name once it is in")
+    check(W.cursor == nil and entry(f, 7).attrs.type == "macro" and flyout.entries[1] ~= nil and flyout.entries[1].kind == "macro"
+        and flyout.entries[1].id == "Mend", "and a macro, known by its name once it is in")
     PickupMacro("Mend")
     DropOn(grip)
     check(#flyout.entries == 7 and W.errors[#W.errors] == "That is in the flyout already.", "a macro it holds already is refused")
@@ -4165,18 +4216,18 @@ do
     carry(505)
     DropOn(entry(f, 3))
     flushAll()
-    check(ids() == "101 505 503 504 4540 Mend" and W.cursor ~= nil and W.cursor[4] == 502,
+    check(ids() == "Mend 4540 504 503 101 505" and W.cursor ~= nil and W.cursor[4] == 502,
         "an icon lifted and let go of on nothing is off the flyout; then a spell dropped on an icon takes that icon's "
         .. "place, and what was there is on the cursor: " .. ids())
     DropOn(grip)
     flushAll()
-    check(ids() == "101 505 503 504 4540 Mend 502" and W.cursor == nil,
+    check(ids() == "502 Mend 4540 504 503 101 505" and W.cursor == nil,
         "what came off is added again by a drop on the arrow: " .. ids())
     -- an added icon moves like any other: dragged onto another icon of its flyout, it takes that one's spot
     DragOff(entry(f, 4))
     DropOn(entry(f, 2))
     flushAll()
-    check(ids() == "101 505 504 4540 Mend 503 502" and W.cursor == nil, "an added icon is moved in the fight like any other: " .. ids())
+    check(ids() == "503 502 Mend 4540 504 101 505" and W.cursor == nil, "an added icon is moved in the fight like any other: " .. ids())
     -- to the twelfth, and no further
     for id = 506, 510 do
         carry(id)
@@ -4193,7 +4244,7 @@ do
     if not unit.menu:IsShown() then tap("1") end
     before = #W.casts
     tap("=")
-    check(#W.casts == before + 1 and W.casts[#W.casts] == "spell:510", "the twelfth has its key too: " .. tostring(W.casts[#W.casts]))
+    check(#W.casts == before + 1 and W.casts[#W.casts] == "spell:505", "the twelfth spot has its key too: " .. tostring(W.casts[#W.casts]))
     check(#W.caught == caught, "none of it raised an error")
     -- the fight over: laid afresh, all of it saved
     if unit.menu:IsShown() then tap("1") end
@@ -4201,7 +4252,7 @@ do
     fire("PLAYER_REGEN_ENABLED")
     for _ = 1, 4 do flushAll() end
     local after, afterUnit = F12.At("ActionButton1")
-    check(after == flyout and ids() == "101 505 504 4540 Mend 503 502 506 507 508 509 510",
+    check(after == flyout and ids() == "510 509 508 507 506 503 502 Mend 4540 504 101 505",
         "the fight over: the flyout holds all that was added, in its order: " .. ids())
     local laid = true
     for i = 1, F12.MAX do
@@ -4212,7 +4263,7 @@ do
     tap("1")
     before = #W.casts
     tap("2")
-    check(W.casts[#W.casts] == "spell:505" and #W.casts == before + 1, "and the keys go by the spots as ever")
+    check(W.casts[#W.casts] == "spell:509" and #W.casts == before + 1, "and the keys go by the spots as ever")
     carry(511)
     check(NS.Drop.Tab("ActionButton2") ~= nil and NS.Drop.Tab("ActionButton2"):IsShown() and NS.Drop.Tab("ActionButton2").mouse == true,
         "out of the fight the plus is on every button again and takes the drop itself")
@@ -4559,10 +4610,11 @@ do
     check(#W.casts == before + 1 and W.casts[#W.casts] == "spell:505", "that key casts the new one: " .. tostring(W.casts[#W.casts]))
     DropOn(unit.opener)
     flushAll()
-    check(ids() == "101 505 504 503" and W.cursor == nil, "what came off, dropped on the flyout's arrow, is added again: " .. ids())
+    check(ids() == "503 101 505 504" and W.cursor == nil,
+        "what came off, dropped on the flyout's arrow, is added again, by the button: " .. ids())
     carry(504)
     DropOn(entry(f, 2))
-    check(ids() == "101 505 504 503" and carries(504) and W.errors[#W.errors] == "That is in the flyout already.",
+    check(ids() == "503 101 505 504" and carries(504) and W.errors[#W.errors] == "That is in the flyout already.",
         "in a fight too, one the flyout holds already is refused and stays on the cursor")
     empty()
     if not unit.menu:IsShown() then tap("1") end
@@ -5506,11 +5558,14 @@ do
     window:OkayButton_OnClick()
     check(flyout.name == nil and not unit.label.shown and host.Name.alpha == 1,
         "the box emptied and Okay: the flyout has no name, and the button reads as the game has it")
-    -- in a fight nothing is named
-    W.combat = true
-    local ok, why = F8.SetName(flyout, "No")
-    check(ok == false and why ~= nil and flyout.name == nil, "in a fight a name is refused, with the reason")
-    W.combat = false
+    -- in a fight as out of one: a name is written on the button, and no frame is touched for it
+    W.guard, W.combat = true, true
+    local ok = F8.SetName(flyout, "In a fight")
+    check(ok == true and flyout.name == "In a fight" and unit.label.shown and unit.label.text == "In a fight"
+        and host.Name.alpha == 0, "in a fight a name is given and written on the button at once")
+    F8.SetName(flyout, "")
+    check(flyout.name == nil and not unit.label.shown and host.Name.alpha == 1, "and taken away again, in the fight")
+    W.guard, W.combat = nil, false
     -- a flyout done away with leaves nothing written on its button
     F8.SetName(flyout, "Gone soon")
     check(unit.label.shown and host.Name.alpha == 0, "named again")
@@ -6411,7 +6466,7 @@ do
         "it says what a right-click changes, in as few words as he cut it to: " .. tostring(hint and hint[1]))
     check(has(tip(W.frames.ActionButton2, 2), NS.Icon.HINT.mouse) == nil, "a bar button with no flyout has no hint")
     W.combat = true
-    check(has(tip(button, 1), NS.Icon.HINT.mouse) == nil, "in a fight there is none: the window opens out of one only")
+    check(has(tip(button, 1), NS.Icon.HINT.mouse) ~= nil, "in a fight the hint is there too: the window opens in one as out of one")
     W.combat = false
     -- an icon of the flyout has its own hint, drawn by the addon itself
     local function iconSays()
@@ -6426,6 +6481,20 @@ do
         return table.concat(said, " | ")
     end
     check(iconSays():find("to move it", 1, true) ~= nil, "an icon of the flyout ends with its own hint: " .. iconSays())
+    -- in a fight too: an icon is moved and taken off in one as out of one
+    do
+        local _, unit = F17.At("ActionButton1")
+        F17.Show(unit.index)
+        W.combat = true
+        W.tipLines = nil
+        local icon = unit.entries[2]
+        icon.scripts.OnEnter(icon)
+        local said = {}
+        for _, line in ipairs(W.tipLines or {}) do said[#said + 1] = tostring(line[1]) end
+        W.combat = false
+        F17.Shut()
+        check(table.concat(said, " | "):find("to move it", 1, true) ~= nil, "in a fight an icon of the flyout ends with its hint too")
+    end
     -- the box under General
     NS.ProfileUI.Build()
     NS.Arrange.Refresh()
@@ -7052,6 +7121,391 @@ do
         W.placed[slot] = false
         fire("ACTIONBAR_SLOT_CHANGED", slot)
     end
+    W.placed = hadPlaced
+    for _ = 1, 4 do flushAll() end
+end
+
+-- What a bar button shows of a flyout, as the player sees it: whether the secure code has one on it, whether an
+-- arrow hangs on it, whether a flyout's own picture is drawn over it, whether its key opens one, and whether a
+-- click on it opens one. The same words in a fight as out of one.
+local function lookOf(name, key)
+    local F = NS.Flyouts
+    local button, r = W.frames[name], root()
+    local units = F.Units()
+    local grip, face, shownMenu = false, false, false
+    for _, unit in ipairs(units) do
+        if unit.opener.parent == button and unit.opener.shown then grip = true end
+        if unit.face.parent == button and unit.face.shown then face = true end
+        if unit.menu:IsShown() then shownMenu = true end
+    end
+    local clicked = false
+    if not shownMenu and not GetCursorInfo() then
+        local casts = #W.casts
+        click(button, true); click(button, false)
+        for _, unit in ipairs(units) do
+            if unit.menu:IsShown() then clicked = true end
+        end
+        if clicked then
+            click(button, true); click(button, false)
+        end
+        while #W.casts > casts do table.remove(W.casts) end
+    end
+    return ("on it %s, arrow %s, picture %s, key %s, click %s"):format(tostring(r.attrs["host-" .. name] ~= nil),
+        tostring(grip), tostring(face), tostring(opens(key)), tostring(clicked))
+end
+
+print("a flyout's bar button lifted in a fight comes off its button at once, as out of one")
+do
+    -- His words (2026-12-03): "you need to do everything you can to make all in-combat behavior match the out of
+    -- combat behavior identically. still have many oddities."
+    local F = NS.Flyouts
+    local hadPlaced = W.placed
+    W.placed = W.placed or {}
+    W.placed[9], W.placed[10] = 9801, false
+    for _, slot in ipairs({ 9, 10 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    -- each of the two buttons has a key of its own
+    local hadNine, hadZero = W.base["9"], W.base["0"]
+    W.base["9"], W.base["0"] = "ACTIONBUTTON9", "ACTIONBUTTON10"
+    rebound()
+    flushAll()
+    for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton9")
+    -- a picture of its own, drawn over the button
+    F.SetIcon(flyout, 135999)
+    local nine, ten = W.frames.ActionButton9, W.frames.ActionButton10
+    check(flyout ~= nil and F.LiftWrapped("ActionButton9") and F.LiftWrapped("ActionButton10"),
+        "before a fight the secure code is run at a drag off any bar button")
+    local there = "on it true, arrow true, picture true, key true, click true"
+    local bare = "on it false, arrow false, picture false, key false, click false"
+    check(lookOf("ActionButton9", "9") == there, "the flyout on its button: " .. lookOf("ActionButton9", "9"))
+
+    -- out of a fight: lifted, it is on no button while it is carried; set down, it is on that button
+    DragOff(nine)
+    for _ = 1, 4 do flushAll() end
+    local calmLifted = lookOf("ActionButton9", "9")
+    DropOn(ten)
+    for _ = 1, 4 do flushAll() end
+    local calmDown = lookOf("ActionButton10", "0")
+    check(calmLifted == bare and calmDown == there and F.At("ActionButton10") == flyout,
+        "out of a fight a flyout lifted is on no button, and set down it is on that button: " .. calmLifted .. " / " .. calmDown)
+    DragOff(ten)
+    for _ = 1, 4 do flushAll() end
+    DropOn(nine)
+    for _ = 1, 4 do flushAll() end
+    check(F.At("ActionButton9") == flyout and lookOf("ActionButton9", "9") == there, "back on its first button")
+
+    -- in a fight: the same at every step
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    DragOff(nine)
+    flushAll()
+    local fightLifted = lookOf("ActionButton9", "9")
+    check(select(4, GetCursorInfo()) == 9801, "in a fight the button's ability is lifted onto the cursor")
+    check(fightLifted == calmLifted, "lifted in a fight, the flyout is on no button, as out of one: " .. fightLifted)
+    check(GetBindingAction("9", true) == "ACTIONBUTTON9", "and the button's key is the button's own again")
+    DropOn(ten)
+    flushAll()
+    local fightDown = lookOf("ActionButton10", "0")
+    check(fightDown == calmDown and flyout.host == "ActionButton10",
+        "set down on another button in the fight, the flyout is on that button, as out of one: " .. fightDown)
+    check(lookOf("ActionButton9", "9") == bare, "and nothing of it is left on the button it came from")
+    -- the arrow stands 2 closer to its button while the flyout is open, as the game's own: in a fight too
+    do
+        local _, unit = F.At("ActionButton10")
+        local function out() return math.abs(unit.arrow.point[4]) + math.abs(unit.arrow.point[5]) end
+        local shut = out()
+        click(ten, true); click(ten, false)
+        local opened = unit.menu:IsShown() and out()
+        click(ten, true); click(ten, false)
+        check(shut == 4 and opened == 2 and out() == 4 and not unit.menu:IsShown(),
+            ("in a fight the arrow stands closer while its flyout is open, as out of one: shut %s, open %s, shut again %s")
+                :format(tostring(shut), tostring(opened), tostring(out())))
+    end
+
+    -- with the bars locked and the game's key for it not held the game lifts nothing: the flyout stays
+    W.locked = true
+    DragOff(ten)
+    flushAll()
+    check(GetCursorInfo() == nil and lookOf("ActionButton10", "0") == there,
+        "a drag that lifts nothing (the bars locked) leaves the flyout on its button")
+    W.locked = nil
+
+    -- lifted and let go of over nothing, in the fight: off the bars at once, and removed for good after it
+    DragOff(ten)
+    flushAll()
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    check(lookOf("ActionButton10", "0") == bare and lookOf("ActionButton9", "9") == bare,
+        "lifted and let go of over nothing in a fight: no button shows the flyout, as out of one")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    local kept = false
+    for _, own in ipairs(F.List()) do kept = kept or own == flyout end
+    check(not kept and lookOf("ActionButton10", "0") == bare, "the fight over, it is removed, as one let go of out of a fight")
+    W.guard = nil
+    for _, slot in ipairs({ 9, 10 }) do
+        W.placed[slot] = false
+        fire("ACTIONBAR_SLOT_CHANGED", slot)
+    end
+    W.placed = hadPlaced
+    W.base["9"], W.base["0"] = hadNine, hadZero
+    rebound()
+    for _ = 1, 4 do flushAll() end
+end
+
+print("let go on an icon in a fight, an ability lands where it lands out of one: by where on the icon it is let go")
+do
+    -- His words (2026-12-03): "you need to do everything you can to make all in-combat behavior match the out of
+    -- combat behavior identically. still have many oddities." Each case is run twice from the same start, out of
+    -- a fight (the mouse followed by the addon's own code, UI/Move.lua) and in one (the secure code, told where
+    -- on the icon the mouse is), and the two ends are held to each other.
+    local F, Move, Art = NS.Flyouts, NS.Move, NS.Art
+    local hadPlaced = W.placed
+    W.placed = W.placed or {}
+    W.placed[9] = 9901
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    flushAll()
+    local nine = W.frames.ActionButton9
+    local flyout, unit, f
+    local function ids()
+        local out = {}
+        for i, e in ipairs(flyout.entries) do out[i] = tostring(e.id) end
+        return table.concat(out, " ")
+    end
+    -- what stands on each spot, as the secure code has it
+    local function stood()
+        local out, r = {}, root()
+        for spot = 1, r.attrs["count" .. f] or 0 do
+            local frame = W.frames[r.attrs["at" .. f .. "_" .. spot]]
+            out[spot] = tostring(frame and frame:IsShown() and (frame.attrs.spell or frame.attrs.item))
+        end
+        return table.concat(out, " ")
+    end
+    local function held()
+        local kind, _, _, id = GetCursorInfo()
+        return kind and tostring(id) or "nothing"
+    end
+    local function drop()
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+    end
+    -- the same start each time: the button's own and three more
+    local function fresh()
+        drop()
+        if Move.Preview() then Move.PreviewEnd() end
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+        F.Apply()
+        flushAll()
+        for _, id in ipairs({ 9902, 9903, 9904 }) do stack("ActionButton9", id) end
+        drop()
+        for _ = 1, 4 do flushAll() end
+        flyout, unit = F.At("ActionButton9")
+        f = unit.index
+        local long = F.Slot(4) + Art.ICON + Art.PAD
+        local upright = unit.way == "UP" or unit.way == "DOWN"
+        unit.menu.rect = upright and { 100, 100 + Art.STRIP, 300 + long, 300 } or { 100, 100 + long, 300 + Art.STRIP, 300 }
+    end
+    -- a screen point that many places along the strip (0.5 the first icon's middle)
+    local function point(r)
+        local menu = unit.menu
+        local d, s = Art.FIRST - Art.NEXT / 2 + r * (Art.ICON + Art.NEXT), menu:GetEffectiveScale()
+        local x, y = (menu.rect[1] + menu.rect[2]) / 2, (menu.rect[3] + menu.rect[4]) / 2
+        if unit.way == "UP" then y = menu.rect[4] + d end
+        if unit.way == "DOWN" then y = menu.rect[3] - d end
+        if unit.way == "RIGHT" then x = menu.rect[1] + d end
+        if unit.way == "LEFT" then x = menu.rect[2] - d end
+        return x * s, y * s
+    end
+    -- the mouse that part of the way along an icon's place, as the game tells the secure code: across and up the
+    -- icon itself, each 0 to 1
+    local function on(frame, part)
+        local g = (part * (Art.ICON + Art.NEXT) - Art.NEXT / 2) / Art.ICON
+        if unit.way == "UP" then
+            frame.mouseAt = { 0.5, g }
+        elseif unit.way == "DOWN" then
+            frame.mouseAt = { 0.5, 1 - g }
+        elseif unit.way == "RIGHT" then
+            frame.mouseAt = { g, 0.5 }
+        else
+            frame.mouseAt = { 1 - g, 0.5 }
+        end
+    end
+    local function fight(on)
+        if on then
+            W.guard = true
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+        else
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            W.guard = nil
+        end
+        for _ = 1, 4 do flushAll() end
+    end
+    -- where on an icon: its middle (held there until it is lit, out of a fight), or the rim at either end
+    local PARTS = { { "the middle", 0.5 }, { "the near rim", 0.1 }, { "the far rim", 0.9 } }
+    -- One of the flyout's own icons, the one in place `a`, dragged and let go on the one in place `b`.
+    local function calmMove(a, b, part)
+        fresh()
+        F.Show(unit.index)
+        W.mouseDown = true
+        local mover = unit.entries[a]
+        mover.scripts.OnDragStart(mover)
+        W.mouseX, W.mouseY = point(b - 1 + part)
+        -- on its middle it is lit after a fifth of a second; on a rim it is let go at once
+        local stay = part == 0.5 and 4 or 1
+        for _ = 1, stay do Move.Tick(0.1) end
+        W.mouseDown = false
+        Move.Tick(0.02)
+        for _ = 1, 40 do Move.Step(0.02) end
+        flushAll()
+        return ids()
+    end
+    local function fightMove(a, b, part)
+        fresh()
+        fight(true)
+        click(nine, true); click(nine, false)
+        local mover, target = unit.entries[a], unit.entries[b]
+        DragOff(mover)
+        flushAll()
+        on(target, part)
+        DropOn(target)
+        target.mouseAt = nil
+        flushAll()
+        local during, standing = ids(), stood()
+        fight(false)
+        flyout, unit = F.At("ActionButton9")
+        f = unit and unit.index
+        return during, standing, flyout and ids() or "no flyout"
+    end
+    for _, case in ipairs({ { 1, 3 }, { 4, 2 }, { 2, 1 }, { 2, 3 }, { 3, 4 }, { 1, 4 } }) do
+        for _, where in ipairs(PARTS) do
+            local a, b = case[1], case[2]
+            local calm = calmMove(a, b, where[2])
+            local during, standing, after = fightMove(a, b, where[2])
+            check(during == calm and standing == calm and after == calm,
+                ("its own icon %d let go on %s of icon %d: out of a fight %s; in one %s (standing %s), after it %s")
+                    :format(a, where[1], b, calm, during, standing, after))
+        end
+    end
+    -- An ability from elsewhere let go on the icon in place `b` of the open flyout.
+    local function calmAdd(b, part)
+        fresh()
+        F.Show(unit.index)
+        W.cursor = { "spell", 7, "spell", 9950, 9950 }
+        fire("CURSOR_CHANGED")
+        flushAll()
+        W.mouseX, W.mouseY = point(b - 1 + part)
+        local icon = unit.entries[b]
+        icon.scripts.OnEnter(icon)
+        local p = Move.Preview()
+        if not p then return "no preview", "" end
+        p.tab.over, p.catcher.over = false, true
+        local stay = part == 0.5 and 4 or 1
+        for _ = 1, stay do Move.Tick(0.1) end
+        p.catcher.scripts.OnReceiveDrag(p.catcher)
+        flushAll()
+        local order, carried = ids(), held()
+        drop()
+        return order, carried
+    end
+    local function fightAdd(b, part)
+        fresh()
+        fight(true)
+        click(nine, true); click(nine, false)
+        W.cursor = { "spell", 7, "spell", 9950, 9950 }
+        fire("CURSOR_CHANGED")
+        local target = unit.entries[b]
+        on(target, part)
+        DropOn(target)
+        target.mouseAt = nil
+        flushAll()
+        local during, standing, carried = ids(), stood(), held()
+        drop()
+        fight(false)
+        flyout, unit = F.At("ActionButton9")
+        f = unit and unit.index
+        return during, standing, carried, flyout and ids() or "no flyout"
+    end
+    for b = 1, 4 do
+        for _, where in ipairs(PARTS) do
+            local calm, calmHeld = calmAdd(b, where[2])
+            local during, standing, carried, after = fightAdd(b, where[2])
+            check(during == calm and standing == calm and after == calm and carried == calmHeld,
+                ("an ability from elsewhere let go on %s of icon %d: out of a fight %s, the cursor holding %s; in one %s "
+                    .. "(standing %s), the cursor holding %s, after it %s"):format(where[1], b, calm, calmHeld, during,
+                    standing, carried, after))
+        end
+    end
+    -- let go on the plus: by the button, in a fight (the plus stands on the arrow there) as out of one
+    do
+        fresh()
+        W.cursor = { "spell", 7, "spell", 9950, 9950 }
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_SHOWGRID")
+        flushAll()
+        local tab = tabOf("ActionButton9")
+        local x, y = tab:GetCenter()
+        W.mouseX, W.mouseY = x * tab:GetEffectiveScale(), y * tab:GetEffectiveScale()
+        tab.over = true
+        tab.scripts.OnEnter(tab)
+        tab.scripts.OnReceiveDrag(tab)
+        tab.over = nil
+        flushAll()
+        local calm = ids()
+        fresh()
+        fight(true)
+        W.cursor = { "spell", 7, "spell", 9950, 9950 }
+        fire("CURSOR_CHANGED")
+        DropOn(unit.opener)
+        flushAll()
+        local during, standing = ids(), stood()
+        fight(false)
+        flyout, unit = F.At("ActionButton9")
+        f = unit.index
+        check(calm == "9950 9901 9902 9903 9904" and during == calm and standing == calm and ids() == calm,
+            ("let go on the plus: out of a fight %s; in one %s (standing %s), after it %s"):format(calm, during, standing, ids()))
+    end
+    -- a full flyout takes what comes from elsewhere in an icon's place wherever on the icon it is let go
+    do
+        fresh()
+        for id = 9905, 9912 do stack("ActionButton9", id) end
+        drop()
+        for _ = 1, 4 do flushAll() end
+        flyout, unit = F.At("ActionButton9")
+        f = unit.index
+        check(#flyout.entries == F.MAX, "a flyout filled to twelve")
+        fight(true)
+        click(nine, true); click(nine, false)
+        W.cursor = { "spell", 7, "spell", 9950, 9950 }
+        fire("CURSOR_CHANGED")
+        local target = unit.entries[2]
+        on(target, 0.9)
+        DropOn(target)
+        target.mouseAt = nil
+        flushAll()
+        check(#flyout.entries == F.MAX and flyout.entries[2].id == 9950 and held() == "9902",
+            "full, in a fight: let go on an icon's rim it takes that icon's place all the same, the old one on the cursor")
+        drop()
+        fight(false)
+    end
+    drop()
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    F.Apply()
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
     W.placed = hadPlaced
     for _ = 1, 4 do flushAll() end
 end

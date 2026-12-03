@@ -704,8 +704,10 @@ function I.OpenKind(kind)
 end
 
 -- the icon window for one flyout
+-- In a fight too: the window is no frame the game guards, and what it sets is drawn (the picture, the name) or
+-- kept (the tooltip, the last one used). One of the flyout's own icons chosen for the button shows at once and is
+-- put on the button itself when the fight is over (F.Lead).
 function I.Open(flyout)
-    if InCombatLockdown() then return ns.Warn(F.TEXT.fight) end
     if not flyout then return end
     Build()
     popup:Hide()
@@ -718,8 +720,8 @@ function I.Target() return popup and popup:IsShown() and target or nil end
 
 -- A hint at the foot of the game's own tooltip for a flyout's bar button, in gray, as the icons of a
 -- flyout have theirs: how to open this window, by the right-click a mouse gives it or by RB in Edit Flyout
--- with a controller. Added after the game has filled the tooltip in, so on any bar's buttons. Not in a
--- fight (the window opens out of one only), and not where hints are turned off.
+-- with a controller. Added after the game has filled the tooltip in, so on any bar's buttons. In a fight the
+-- mouse's hint alone (Edit Flyout is out of one only), and none where hints are turned off.
 -- His words (2026-11-24): "for flyouts, can we have a message at bottom of the tooltip in gray like \"Right
 -- click to change icon/name. Turn hint off in settings.\" and then obv add ability to hide in settings?",
 -- "maybe right click to change tooltip/name. since icon doesnt really represent fact that it does/can
@@ -762,11 +764,13 @@ do
         elseif last then
             F.FillTip(tip, last)
         end
-        if InCombatLockdown() or not (ns.Profiles and ns.Profiles.Hints()) then
+        -- the mouse's way is open in a fight too; the pad's (Edit Flyout) is out of one only
+        local pad = F.PadInUse()
+        if not (ns.Profiles and ns.Profiles.Hints()) or (pad and InCombatLockdown()) then
             if mode ~= "ability" or last then tip:Show() end
             return
         end
-        tip:AddLine(F.PadInUse() and HINT.pad or HINT.mouse, GRAY, GRAY, GRAY, true)
+        tip:AddLine(pad and HINT.pad or HINT.mouse, GRAY, GRAY, GRAY, true)
         tip:AddLine(HINT.off, GRAY, GRAY, GRAY, true)
         tip:Show()
     end

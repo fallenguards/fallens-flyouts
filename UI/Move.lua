@@ -47,7 +47,8 @@ local NEAR = 0.25
 -- Lit, an icon stays lit while the cursor stays within KEEP of a place either side of its middle: a hand
 -- that moves a little keeps it, and the outer tenth either side is still the way to the free place beside
 -- it (his recording, 2026-11-24: between two icons was out of reach once one was lit).
-local INNER, KEEP, LIGHT, REST = 0.25, 0.4, 0.2, 0.15
+-- (INNER is the secure code's too, for a drop in a fight: F.INNER, Core/Flyouts.lua.)
+local INNER, KEEP, LIGHT, REST = F.INNER, 0.4, 0.2, 0.15
 
 local moving, landing
 -- something carried, its flyout open for it with a gap where it would go (further down)
