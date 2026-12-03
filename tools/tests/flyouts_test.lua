@@ -308,26 +308,41 @@ do
         "the ability's picked again, the button has its own tooltip as before: " .. own)
 end
 
-print("the window's Advanced side: the last one used, for this flyout and as the default for all")
+print("the last one used: the row's first choice for this flyout, and its default for all on the Advanced side")
 do
-    -- His words (2026-11-30): "the advanced settings should also let one pick whether to show last used ability
-    -- from the flyout ... like we do in our settings menu (ofc they should be syncd). and allow picking whether true
-    -- for this specific flyout or all flyouts. aka allow an exception to be made for a specific flyout from its
-    -- advanced settings."
-    -- Of one drop down of Off, This flyout only and All flyouts for it (2026-11-30): "is this going to be too
-    -- confusing for users? i feel like we should have a general default for all flyouts, but then also be able to
+    -- His words and snip of the row (2026-12-03): "i feel like first choice here should be \"Last used spell\" and
+    -- it should be separated from the rest of the first row items a bit to indicate it's special", "like we already
+    -- offer that setting generally. but good on individual basis too yes?", "but how to prevent it from being
+    -- confusing then".
+    -- Earlier (2026-11-30): "i feel like we should have a general default for all flyouts, but then also be able to
     -- override for individual flyouts. but be able to control the general flyout behavior from there too."
     local F = NS.Flyouts
     local Icon = NS.Icon
     local record = F.At("ActionButton1")
-    local function open()
-        rightClick(host)
-        Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
-    end
+    local chosen = window.BorderBox.SelectedIconArea.SelectedIconButton
+    local function open() rightClick(host) end
+    local function cog() Icon.tabs[2].scripts.OnClick(Icon.tabs[2]) end
     local function okay()
         window:OkayButton_OnClick()
         flushAll()
     end
+    local function hit(button) button.scripts.OnClick(button) end
+    -- which of the row are marked
+    local function marked()
+        local out = {}
+        if Icon.own.last.SelectedTexture:IsShown() then out[#out + 1] = "last" end
+        for i, button in ipairs(Icon.own.buttons) do
+            if button:IsShown() and button.SelectedTexture:IsShown() then out[#out + 1] = tostring(i) end
+        end
+        return table.concat(out, " ")
+    end
+    -- the picture the bar button shows: the one drawn over it, or its own ability's
+    local function look()
+        if face():IsShown() then return face().texture end
+        return select(2, GetActionInfo(1))
+    end
+    -- what was cast last
+    local function cast() return tonumber((W.casts[#W.casts] or ""):match("%d+")) end
     NS.ProfileUI.Build()
     local settingsBox = NS.ProfileUI.panel.arrange.last
     local function settings()
@@ -335,84 +350,261 @@ do
         return settingsBox:GetChecked()
     end
     tap("1"); tap("3")
-    check(not F.ShowLast() and record.showLast == nil and not face():IsShown(), "the default off, and no choice of this flyout's own")
+    check(not F.ShowLast() and record.showLast == nil and not face():IsShown() and cast() == 502,
+        "the default off, and no choice of this flyout's own")
+
+    -- the row
     open()
-    local own, all = Icon.advanced.last, Icon.advanced.lastAll
-    -- one heading names what the two rows set, as the tooltip's part has one
-    -- Of two rows with no heading (2026-11-30): "these aren't clearly related to the same thing. \"Default for
-    -- all flyouts\" default for what? there's nothing indicating these are related."
-    local head = Icon.advanced.lastHead
-    check(head.text == "Make flyout icon the last used ability" and head.font == Icon.advanced.head.font
-        and Icon.advanced.lastLabel.point[2] == head and Icon.advanced.lastAllLabel.point[2] == Icon.advanced.lastLabel
-        and Icon.advanced.lastLabel.font == Icon.advanced.lastAllLabel.font and Icon.advanced.lastLabel.font ~= head.font,
-        "the two rows stand under one heading that says what they set, in the look of the Tooltip heading")
-    check(Icon.advanced.lastLabel.text == "This flyout:"
-        and Icon.advanced.lastAllLabel.text == "Default for all flyouts:" and #own.rows == 3
-        and own.rows[1].label == "Default (Off)" and own.rows[2].label == "On" and own.rows[3].label == "Off"
-        and own.Text.text == "Default (Off)" and #all.rows == 2 and all.rows[1].label == "On"
-        and all.rows[2].label == "Off" and all.Text.text == "Off",
-        "two rows: this flyout's (Default, On, Off) on Default, and the default for all flyouts (On, Off) on Off as shipped")
-    check(own.point[1] == "LEFT" and all.point[1] == "LEFT" and own.point[2] == Icon.advanced.lastLabel
-        and all.point[2] == Icon.advanced.lastAllLabel and own.point[4] == all.point[4]
-        and own.point[4] > Icon.advanced.lastAllLabel:GetStringWidth(),
-        "the two drop downs stand in one column, clear of the longer line of words")
-    -- this flyout's own choice: on, the default stays off
-    own.rows[2].pick()
-    check(own.Text.text == "On" and not F.ShowsLast(record), "picked, it is not set until Okay")
+    local row = Icon.own
+    check(row:IsShown() and row.last ~= nil and row.last:IsShown() and row.last.template == "SelectorButtonTemplate"
+        and tostring(row.last.Icon.texture):find("PocketWatch", 1, true) ~= nil and row.last.point[4] == 0,
+        "the row's first choice is the last one used, in the game's own icon button, with a picture of its own")
+    local first, second = row.buttons[1], row.buttons[2]
+    check(first.Icon.texture == 101 and first.point[4] - 36 == 32 and second.point[4] - first.point[4] - 36 == 12,
+        "the flyout's own icons follow it, set apart: further from it than they are from each other")
+    W.tipLines = nil
+    row.last.scripts.OnEnter(row.last)
+    check(W.tipLines ~= nil and W.tipLines[1][1] == "Last used ability"
+        and tostring(W.tipLines[2] and W.tipLines[2][1]):find("used from this flyout last", 1, true) ~= nil,
+        "its tooltip names it and says what it does")
+    row.last.scripts.OnLeave(row.last)
+    check(marked() == "1" and chosen:GetIconTexture() == 101,
+        "with the last one used off, the one the bar button holds is the one marked: " .. marked())
+
+    -- picked for this flyout
+    hit(row.last)
+    check(marked() == "last" and chosen:GetIconTexture() == 502 and not F.ShowsLast(record),
+        "clicked, it alone is marked and the window shows the picture the button will have; unset until Okay")
     okay()
     check(not F.ShowLast() and not settings() and record.showLast == true and face():IsShown() and face().texture == 502,
-        "On for this flyout: its button shows its last one, the default for all flyouts stays off")
+        "Okay: this flyout's button shows its last one, and the default for all flyouts stays off")
     open()
-    check(own.Text.text == "On" and all.Text.text == "Off", "opened again: this flyout On, the default Off")
-    own.rows[3].pick()
+    check(marked() == "last" and chosen:GetIconTexture() == 502,
+        "opened again, the last one used is the one marked, and the window is on the picture the button shows")
+    hit(row.buttons[2])
+    check(marked() == "2", "one of its own clicked takes the mark")
     window:CancelButton_OnClick()
-    check(record.showLast == true, "Cancel leaves it as it was")
+    check(record.showLast == true and look() == 502, "Cancel leaves it as it was")
     W.combat = true
     tap("1"); tap("2")
     check(face().texture == 501, "its button follows a pick in a fight")
     W.combat = false
-    -- the default turned on from the window: the setting itself, in step with the settings page
+
+    -- one of its own picked: that one stays on the button, whatever is used after
     open()
-    own.rows[1].pick()
+    hit(row.buttons[3])
+    okay()
+    check(record.showLast == false and select(2, GetActionInfo(1)) == 502 and record.main.id == 502 and look() == 502,
+        "one of the flyout's own picked in the row: the button holds it, and the last one used is off for this flyout")
+    tap("1"); tap("2")
+    check(cast() ~= 502 and look() == 502 and not face():IsShown(),
+        "another one used after that: the button stays on the one picked for it (used " .. tostring(cast()) .. ")")
+    open()
+    check(marked() == "3", "opened again, the one picked is marked and the last one used is not: " .. marked())
+    hit(row.last)
+    okay()
+    check(record.showLast == true and face():IsShown() and face().texture == cast() and record.main.id == 502,
+        "the last one used picked again: on for this flyout, and the button shows it")
+
+    -- a picture of the game's list picked: that picture stays
+    open()
+    window.IconSelector.picked(3, FIRE)
+    check(marked() == "", "a picture of the game's list clicked: none of the row is marked")
+    okay()
+    check(record.showLast == false and saved() == FIRE and look() == FIRE,
+        "Okay: the button shows that picture, and the last one used is off for this flyout")
+    -- the very picture the button showed already, as its last one used: picked, it stays as a picture
+    open()
+    hit(row.last)
+    okay()
+    local shown = look()
+    open()
+    check(shown == cast() and chosen:GetIconTexture() == shown, "the window opens on the picture of the last one used")
+    window.IconSelector.picked(2, shown)
+    okay()
+    check(record.showLast == false and saved() == shown and look() == shown,
+        "that same picture picked in the game's list: it is the button's picture from then on, the last one used off")
+    -- an ability carried and let go on the window gives its picture, the game's own doing: a picture picked
+    open()
+    hit(row.last)
+    W.cursor = { "spell", 7, "spell", 605, 605 }
+    window:OnEvent("GLOBAL_MOUSE_UP")
+    check(W.cursor == nil and chosen:GetIconTexture() == 605 and marked() == "",
+        "an ability let go on the window gives its picture, and the last one used clicked before it is marked no more")
+    okay()
+    check(record.showLast == false and saved() == 605 and look() == 605, "Okay: that picture is the button's")
+
+    -- Reset to default icon: the button's own again, and no word of this flyout's own on the last one used
+    open()
+    W.tipLines = nil
+    Icon.reset.scripts.OnEnter(Icon.reset)
+    check(W.tipLines ~= nil and #W.tipLines == 1, "the default off: Reset's tooltip says the button's own ability and icon")
+    hit(Icon.reset)
+    flushAll()
+    check(record.showLast == nil and saved() == nil and record.main.id == 101 and look() == 101 and not face():IsShown(),
+        "Reset to default icon: the button's own ability and icon, and the flyout goes by the default again")
+
+    -- the default for all flyouts, on the Advanced side: the setting itself, in step with the settings page
+    open()
+    cog()
+    local all, head, words = Icon.advanced.lastAll, Icon.advanced.lastHead, Icon.advanced.lastAllLabel
+    -- Of rows with no heading (2026-11-30): "these aren't clearly related to the same thing. \"Default for all
+    -- flyouts\" default for what? there's nothing indicating these are related."
+    check(head.text == "Make flyout icon the last used ability" and head.font == Icon.advanced.head.font
+        and words.point[2] == head and words.text == "Default for all flyouts:" and words.font ~= head.font
+        and all.point[1] == "LEFT" and all.point[2] == words and all.point[4] > words:GetStringWidth(),
+        "under its heading the Advanced side has the default for all flyouts, its drop down clear of its words")
+    check(Icon.advanced.last == nil and Icon.advanced.lastLabel == nil and #all.rows == 2 and all.rows[1].label == "On"
+        and all.rows[2].label == "Off" and all.Text.text == "Off",
+        "and no drop down for this flyout beside it: the row is the one place for that. The default reads Off as shipped")
     all.rows[1].pick()
-    check(own.Text.text == "Default (On)" and own.rows[1].label == "Default (On)" and all.Text.text == "On"
-        and not F.ShowLast(), "the default picked On in the window: this flyout's Default choice names it, unset until Okay")
+    check(all.Text.text == "On" and marked() == "last" and not F.ShowLast(),
+        "the default picked On in the window: a flyout going by it has the last one used marked; unset until Okay")
     okay()
-    check(F.ShowLast() and settings() and record.showLast == nil and face():IsShown(),
+    check(F.ShowLast() and settings() and record.showLast == nil and face():IsShown() and face().texture == cast(),
         "Okay: the setting itself is on, the settings page shows it ticked, and this flyout goes by it")
-    -- its own choice the other way: off for this flyout, the default on
+    -- its own picked while the default is on: off for this flyout alone
     open()
-    check(own.Text.text == "Default (On)" and all.Text.text == "On", "opened again: Default (On), and On")
-    own.rows[3].pick()
+    check(marked() == "last", "opened again with the default on: the last one used is the one marked")
+    hit(row.buttons[1])
     okay()
-    check(F.ShowLast() and settings() and record.showLast == false and not face():IsShown(),
-        "Off for this flyout: its button is its own again, the default for all flyouts stays on")
+    check(F.ShowLast() and settings() and record.showLast == false and look() == 101 and not face():IsShown(),
+        "the button's own picked in the row: off for this flyout, its button its own again, the default stays on")
     -- the default changed on the settings page shows in the window; this flyout's own choice holds
     F.SetShowLast(false)
     flushAll()
     open()
-    check(own.Text.text == "Off" and all.Text.text == "Off" and own.rows[1].label == "Default (Off)",
-        "the setting turned off on the settings page: the window's default reads Off, this flyout's own Off holds")
+    cog()
+    check(all.Text.text == "Off" and marked() == "1", "the setting turned off on the settings page: the window's default reads Off")
     window:CancelButton_OnClick()
     F.SetShowLast(true)
     flushAll()
-    check(not face():IsShown(), "turned on there again: this flyout stays off, as set for it")
-    -- both at once
+    check(not face():IsShown() and look() == 101, "turned on there again: this flyout stays on its own, as picked for it")
+    -- Reset with the default on: back to the default, which is the last one used
     open()
-    own.rows[2].pick()
+    W.tipLines = nil
+    Icon.reset.scripts.OnEnter(Icon.reset)
+    check(W.tipLines ~= nil and #W.tipLines == 2 and W.tipLines[2][1]:find("last used ability again", 1, true) ~= nil,
+        "with the default on, Reset's tooltip adds that the flyout shows the last one used again")
+    hit(Icon.reset)
+    flushAll()
+    check(record.showLast == nil and face():IsShown() and face().texture == cast(),
+        "Reset to default icon with the default on: the flyout goes by it again, and shows the last one used")
+    -- both at once: the row's choice is this flyout's, whatever the default is made
+    open()
+    hit(row.last)
+    cog()
     all.rows[2].pick()
+    check(marked() == "last", "the last one used picked in the row stays marked when the default is turned Off after")
     okay()
     check(not F.ShowLast() and not settings() and record.showLast == true and face():IsShown(),
-        "On for this flyout and the default Off in one Okay: both are set")
-    -- back to the default
+        "the last one used for this flyout and the default Off in one Okay: both are set")
     open()
-    own.rows[1].pick()
-    okay()
-    check(not F.ShowLast() and record.showLast == nil and not face():IsShown(),
-        "Default again: nothing kept for this flyout, and it goes by the default, off")
+    hit(Icon.reset)
+    flushAll()
+    check(not F.ShowLast() and record.showLast == nil and not face():IsShown() and look() == 101,
+        "Reset: nothing kept for this flyout, and it goes by the default, off")
     open()
     okay()
-    check(not F.ShowLast() and record.showLast == nil, "Okay with nothing picked changes nothing")
+    check(not F.ShowLast() and record.showLast == nil and saved() == nil and look() == 101,
+        "Okay with nothing picked changes nothing")
+
+    -- In a fight as out of one: each choice of the row, made from the same start out of a fight and in one, has
+    -- the button show the same at once and the row mark the same, and leaves the flyout the same once it is over.
+    -- His words (2026-12-03): "make all in-combat behavior match the out of combat behavior identically".
+    local function fresh()
+        F.SetShowLast(false)
+        F.SetShowsLast(record, nil)
+        F.Reset(record)
+        flushAll()
+        mouse(host)
+        mouse(entry(one, 4))
+        flushAll()
+    end
+    local function run(fight, gesture)
+        fresh()
+        if fight then
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+        end
+        open()
+        gesture()
+        okay()
+        local at = tostring(look())
+        open()
+        at = at .. " marked " .. marked()
+        window:CancelButton_OnClick()
+        if fight then
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 4 do flushAll() end
+        end
+        return at, table.concat({ tostring(record.showLast), tostring(saved()), tostring(record.main.id),
+            tostring(look()) }, " ")
+    end
+    local said = #W.errors
+    for _, case in ipairs({
+        { "the last one used", function() hit(row.last) end, "503 marked last", "true nil 101 503" },
+        { "one of its own", function() hit(row.buttons[3]) end, "502 marked 3", "false nil 502 502" },
+        { "the button's own, from the last one used", function()
+            F.SetShowsLast(record, true)
+            hit(row.buttons[1])
+        end, "101 marked 1", "false nil 101 101" },
+        { "a picture", function() window.IconSelector.picked(3, FIRE) end, FIRE .. " marked 1", "false " .. FIRE .. " 101 " .. FIRE },
+    }) do
+        local calmAt, calmEnd = run(false, case[2])
+        local fightAt, fightEnd = run(true, case[2])
+        check(calmAt == case[3] and calmEnd == case[4],
+            case[1] .. " picked out of a fight: " .. calmAt .. " / " .. calmEnd)
+        check(fightAt == calmAt and fightEnd == calmEnd,
+            case[1] .. " picked in a fight: the same at once (" .. fightAt .. ") and the same when it is over (" .. fightEnd .. ")")
+    end
+    check(#W.errors == said, "and the game refused nothing in those fights")
+    -- Reset in a fight as out of one, from a flyout with the last one used on for it
+    for _, fight in ipairs({ false, true }) do
+        fresh()
+        F.SetShowsLast(record, true)
+        if fight then
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+        end
+        open()
+        hit(Icon.reset)
+        flushAll()
+        check(record.showLast == nil and look() == 101 and not face():IsShown(),
+            "Reset " .. (fight and "in a fight" or "out of a fight") .. ": the flyout goes by the default, and its button is its own")
+        W.combat = false
+        if fight then
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 4 do flushAll() end
+        end
+    end
+    fresh()
+
+    -- a row too long for the window is drawn smaller as a whole, and still ends inside it
+    local function long(n)
+        local flyout = { main = { kind = "spell", id = 9001 }, entries = {} }
+        for i = 1, n do flyout.entries[i] = { kind = "spell", id = 9000 + i } end
+        Icon.Open(flyout)
+        local strip, last = row.strip, row.buttons[n]
+        local gap = row.buttons[2].point[4] - row.buttons[1].point[4] - 36
+        local right = (strip.scale or 1) * (last.point[4] + 36)
+        window:CancelButton_OnClick()
+        return strip.scale or 1, gap, right, row.buttons[1].point[4] - 36 - gap
+    end
+    local scale, gap, right, apart = long(8)
+    check(scale == 1 and gap == 12 and apart == 20 and right <= 476,
+        "eight icons and the last one used stand at full size with the usual gap: " .. gap)
+    scale, gap, right, apart = long(10)
+    check(scale == 1 and gap < 12 and gap >= 4 and apart == 20 and right <= 476 + 0.001,
+        "ten stand closer together, at full size still: a gap of " .. gap)
+    scale, gap, right, apart = long(12)
+    check(scale < 1 and scale > 0.8 and gap == 4 and apart == 20 and right <= 476 + 0.001 and right > 470,
+        ("twelve are drawn smaller as a whole (%.2f) and end inside the window (%.1f of 476)"):format(scale, right))
+    open()
+    check(row.strip.scale == 1 and row.buttons[2].point[4] - row.buttons[1].point[4] - 36 == 12,
+        "and a short row after it stands at full size again")
+    window:CancelButton_OnClick()
 end
 
 print("the last one used on the flyout's bar button")
@@ -3703,6 +3895,32 @@ do
     flushAll()
     check(Auto.Kind("mix1").icon == 133952 and FallensFlyoutsDB.mixes.list[1].icon == nil and W.macros["Food/Drink"][1] == 133952,
         "Reset gives back its own icon")
+    -- Its flyout on the bar, right-clicked: the row has the last one used and the button's own, and no more (what
+    -- is in a flyout that fills itself is not for its button). The one place for this flyout's own choice.
+    do
+        local auto9, row = F9.At("ActionButton9"), NS.Icon.own
+        NS.Icon.Open(auto9)
+        check(row:IsShown() and row.last:IsShown() and row.buttons[1]:IsShown() and row.buttons[1].entry == auto9.main
+            and not row.buttons[2]:IsShown() and row.buttons[1].SelectedTexture:IsShown()
+            and not row.last.SelectedTexture:IsShown(),
+            "the window of a flyout that fills itself has the row too: the last one used and its button's own, the one marked")
+        row.last.scripts.OnClick(row.last)
+        window:OkayButton_OnClick()
+        flushAll()
+        check(auto9.showLast == true, "the last one used picked there: on for that flyout")
+        NS.Icon.Open(auto9)
+        check(row.last.SelectedTexture:IsShown() and not row.buttons[1].SelectedTexture:IsShown(),
+            "opened again, the last one used is the one marked")
+        row.buttons[1].scripts.OnClick(row.buttons[1])
+        window:OkayButton_OnClick()
+        flushAll()
+        check(auto9.showLast == false and auto9.icon == nil and F9.At("ActionButton9") == auto9
+            and auto9.main.id == "Food/Drink", "its own picked: off for that flyout, and the button holds what it held")
+        NS.Icon.Open(auto9)
+        NS.Icon.reset.scripts.OnClick(NS.Icon.reset)
+        flushAll()
+        check(auto9.showLast == nil and F9.At("ActionButton9") == auto9, "Reset: it goes by the default again")
+    end
     page.own[1].remove.scripts.OnClick(page.own[1].remove)
     check(W.popup ~= nil and W.popup.which == "FALLENSFLYOUTS_CONFIRM" and W.popup.text:find("Food/Drink", 1, true) ~= nil
         and Auto.Kind("mix1") ~= nil, "its x asks first")

@@ -2,6 +2,11 @@
 
 ## [1.1.12] - 2026-12-03
 
+### Changed
+- The right-click window of a flyout's bar button now has "Last used ability" as the first choice in its row of icons, in place of the "This flyout" drop down on the "Advanced settings" tab.
+- An ability or icon picked in that window now stays on the button, also with "Show the last one used on its button" on.
+- "Reset to default icon" now also puts the flyout back on the "Default for all flyouts".
+
 ### Fixed
 - A spell dropped on a flyout's bar button takes that spot, and the flyout comes onto the cursor with its own spell to set down elsewhere, as on any bar button.
 - A flyout moved to another slot no longer jumps to a second button that holds the same spell.

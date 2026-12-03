@@ -408,6 +408,16 @@ IconSelectorPopupFrameTemplateMixin = {
     end,
     OnEvent = function(self, event)
         if event == "CURSOR_CHANGED" then self:UpdateStateFromCursorType() end
+        if event == "GLOBAL_MOUSE_UP" then self:SetIconFromMouse() end
+    end,
+    -- as the client's: what is carried and let go on the window gives its icon, and is taken off the cursor
+    SetIconFromMouse = function(self)
+        local kind, id, _, spell = GetCursorInfo()
+        if not (kind == "item" or kind == "spell" or kind == "macro" or kind == "mount") then return end
+        local icon = id
+        if kind == "spell" then icon = C_Spell.GetSpellTexture(spell) end
+        ClearCursor()
+        if icon then self.BorderBox.SelectedIconArea.SelectedIconButton:SetIconTexture(icon) end
     end,
     OkayButton_OnClick = function(self) self:Hide() end,
     CancelButton_OnClick = function(self) self:Hide() end,

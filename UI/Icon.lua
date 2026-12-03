@@ -4,7 +4,7 @@ local _, ns = ...
 -- luacheck: read globals InputUtil SmartNavigation
 -- luacheck: read globals IconDataProviderMixin IconDataProviderExtraType CreateAndInitFromMixin GenerateClosure
 -- luacheck: read globals C_SpellBook C_Spell C_Item C_Container GetNumMacros GetMacroInfo NUM_BAG_SLOTS GameTooltip
--- luacheck: read globals hooksecurefunc geterrorhandler
+-- luacheck: read globals hooksecurefunc geterrorhandler GetCursorInfo
 -- luacheck: globals FallensFlyouts_TooltipHint
 
 -- The game's own icon window, for the icon a flyout shows on its bar button.
@@ -22,8 +22,12 @@ local TEXT = {
     name = "Name on the button (optional)",
     search = "Search spells, items, macros",
     own = "Click to put this one on the bar button: its icon, tooltip and cooldown show there.",
+    lastPick = "Last used ability",
+    lastPickTip = "Click to have the bar button show the one you used from this flyout last: its icon, tooltip and "
+        .. "cooldown show there.",
     reset = "Reset to default icon",
     resetTip = "Back to the button's own ability and its icon.",
+    resetLast = "It shows the last used ability again, the default for all flyouts.",
     tabIcon = "Icon and name",
     tabAdvanced = "Advanced settings",
     tipHead = "Tooltip",
@@ -36,15 +40,11 @@ local TEXT = {
     },
     tipPrompt = "Tooltip text",
     lastHead = "Make flyout icon the last used ability",
-    last = "This flyout:",
     lastAll = "Default for all flyouts:",
-    lastDefault = "Default (%s)",
     lastOn = "On",
     lastOff = "Off",
-    lastTip = "This flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, "
-        .. "until you pick another. \"On\" and \"Off\" are for this flyout alone, whatever the default is.",
-    lastAllTip = "What every flyout set to \"Default\" does. This is \"Show the last one used on its button\" in "
-        .. "the settings.",
+    lastAllTip = "What a flyout's bar button shows until you pick for that flyout in its row of icons. This is "
+        .. "\"Show the last one used on its button\" in the settings.",
 }
 I.TEXT = TEXT
 local BANK = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
@@ -52,6 +52,9 @@ local BANK = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
 -- over it: how high, how far in its first icon stands, the gap between icons, the room over them.
 local GRID_X, GRID_Y, GRID_W, GRID_H = 21, 97, 494, 361
 local ROW, ROW_IN, ROW_GAP, ROW_TOP, SLOT = 52, 9, 12, 2, 36
+-- The row's first choice, the last one used: its picture, how much further than a gap the flyout's own icons
+-- stand from it, and the least gap between two icons; a row too long for that is drawn smaller as a whole.
+local LAST_ART, ROW_APART, ROW_TIGHT = "Interface\\Icons\\INV_Misc_PocketWatch_01", 20, 4
 local DIVIDER = "Interface/Common/UI-TooltipDivider-Transparent"
 local DIVIDER_H, DIVIDER_UP = 8, 2
 -- the reset button: at the window's bottom left, as high as Cancel
@@ -65,22 +68,27 @@ local COG = "Interface\\Icons\\INV_Misc_Gear_01"
 local ADV_X, ADV_Y, ADV_GAP, TIP_W, TIP_H = 24, 79, 8, 470, 90
 -- what the tooltip can be, in the order its drop down lists them, and the drop down's width
 local TIP_MODES, TIP_DROP = { "ability", "name", "text" }, 220
--- The two rows of the last one used on the Advanced side: where the first stands, under the tooltip's part
--- with its box, how far under it the second, and the width of their drop downs; the choices of each in order
-local LAST_Y, LAST_ROW, LAST_DROP = 200, 32, 150
--- from the heading of the two rows down to the first row's words
+-- The last one used on the Advanced side, the default every flyout goes by: where its heading stands, under the
+-- tooltip's part with its box, the width of its drop down, and its choices in order
+local LAST_Y, LAST_DROP = 200, 150
+-- from the heading down to the row's words
 local LAST_GAP = 15
-local LAST_PICKS, LAST_ALLS = { "default", "on", "off" }, { "on", "off" }
+local LAST_ALLS = { "on", "off" }
+
+-- the "?" icon, as for a macro: the ability's own icon
+local QUESTION = 134400
 
 local popup, target
 -- the row, the reset button, the search box, and the icon of the flyout picked in the row
 local own, reset, search, pending
+-- What the bar button is to show, as picked in the window: "last" (the last one used), "own" (the one of the
+-- row in `pending`) or "picture" (one of the game's list); nil while nothing is picked.
+local chose
 -- the two tabs, the Advanced side, its box for the tooltip's words, which side is up, and what the tooltip is
 -- to be as picked in the window
 local tabs, advanced, tipBox, side, tipMode
--- the last one used as picked in the window: for this flyout ("default", "on" or "off"), and the default
--- every flyout goes by (true or false)
-local lastPick, lastAll
+-- the default every flyout goes by for the last one used, as picked in the window (true or false)
+local lastAll
 
 local function Usable(text)
     if issecretvalue and issecretvalue(text) then return false end
@@ -229,38 +237,100 @@ local function Mark(button, on)
     if button.SelectedTexture then button.SelectedTexture:SetShown(on) end
 end
 
--- One of the flyout's own icons picked in the row: Okay puts it on the bar button.
-local function Pick(entry)
-    pending = entry
-    for _, button in ipairs(own.buttons) do Mark(button, button.entry == entry) end
-    popup.BorderBox.SelectedIconArea.SelectedIconButton:SetIconTexture(F.Icon(entry))
+-- the picture of the one used from a flyout last, while the flyout still holds it
+local function LastIcon(flyout)
+    local last = flyout.last
+    if type(last) ~= "table" then return nil end
+    for _, entry in ipairs(flyout.entries or {}) do
+        if F.Same(entry, last) then return F.Icon(entry) end
+    end
+end
+-- the picture a flyout's bar button shows: with the last one used on, that one's once there is one
+local function Shows(flyout, last)
+    local icon = (last and LastIcon(flyout)) or flyout.icon
+    if icon then return icon end
+    local entry = flyout.main or flyout.entries[1]
+    return entry and F.Icon(entry) or QUESTION
+end
+
+-- The last one used is one of the choices of what the bar button shows, the first of the row, and the flyout's
+-- own icons are the others: one place says it for this flyout. The default for all flyouts stays the setting.
+-- His words and snip of the row (2026-12-03): "i feel like first choice here should be \"Last used spell\" and
+-- it should be separated from the rest of the first row items a bit to indicate it's special", "like we already
+-- offer that setting generally. but good on individual basis too yes?", "but how to prevent it from being
+-- confusing then".
+-- Whether the button shows the last one used, as the window stands: by what is picked in it, else by this
+-- flyout's own word on it, else by the default as the window has it.
+local function LastOn()
+    if chose then return chose == "last" end
+    if target.showLast ~= nil then return target.showLast == true end
+    return lastAll == true
+end
+-- One of the row is marked, the one the bar button shows: the last one used, or the one it holds (the one
+-- picked for it, once one is). A picture picked in the game's list leaves the row with none.
+local function Marks()
+    local last, lead = LastOn(), F.Leading(target)
+    Mark(own.last, last)
+    for _, button in ipairs(own.buttons) do
+        local entry, on = button.entry, false
+        if entry and not last and chose == "own" then
+            on = entry == pending
+        elseif entry and not last and not chose then
+            on = lead ~= nil and F.Same(entry, lead)
+        end
+        Mark(button, on)
+    end
+end
+local function Preview(icon)
+    popup.BorderBox.SelectedIconArea.SelectedIconButton:SetIconTexture(icon)
     popup:SetSelectedIconText()
 end
-I.Pick = Pick
 
--- The row shows the flyout's icons, the one on the bar button marked; the game's list starts under
--- it. A flyout that fills itself has no row: its button is the kind's own.
+-- One of the flyout's own icons picked in the row: Okay puts it on the bar button.
+local function Pick(entry)
+    pending, chose = entry, "own"
+    Marks()
+    Preview(F.Icon(entry))
+end
+I.Pick = Pick
+-- The row's first choice picked: Okay has the bar button show the last one used, for this flyout.
+local function PickLast()
+    pending, chose = nil, "last"
+    Marks()
+    Preview(Shows(target, true))
+end
+I.PickLast = PickLast
+
+-- The row: the last one used first, then, set apart from it, the flyout's icons; the one the bar button shows is
+-- marked. The game's list starts under it. A flyout that fills itself has its button's own for the second, and
+-- no more: what is in it is not for its button.
 local function Fill()
-    pending = nil
-    local entries = target and not target.auto and target.entries or {}
-    local any = false
-    -- the usual gap, or less where that many would run past the game's list
-    local gap = ROW_GAP
-    if #entries > 1 then gap = math.min(ROW_GAP, (GRID_W - 2 * ROW_IN - #entries * SLOT) / (#entries - 1)) end
+    pending, chose = nil, nil
+    local any = target ~= nil and target.kindId == nil
+    local entries = {}
+    if any then entries = target.auto and { target.main } or target.entries end
+    -- the usual gap, or less where that many would run past the game's list; and the whole row drawn smaller
+    -- where the least gap is too much still
+    local n, room, gap, scale = #entries, GRID_W - 2 * ROW_IN, ROW_GAP, 1
+    if n > 0 then gap = math.min(ROW_GAP, (room - (n + 1) * SLOT - ROW_APART) / n) end
+    if gap < ROW_TIGHT then
+        gap = ROW_TIGHT
+        scale = room / ((n + 1) * SLOT + n * gap + ROW_APART)
+    end
+    own.strip:SetScale(scale)
+    own.strip:ClearAllPoints()
+    own.strip:SetPoint("TOPLEFT", own, "TOPLEFT", ROW_IN / scale, -ROW_TOP / scale)
     for i, button in ipairs(own.buttons) do
         local entry = entries[i]
         button.entry = entry
         button:ClearAllPoints()
-        button:SetPoint("TOPLEFT", own, "TOPLEFT", ROW_IN + (i - 1) * (SLOT + gap), -ROW_TOP)
+        button:SetPoint("TOPLEFT", own.strip, "TOPLEFT", SLOT + ROW_APART + gap + (i - 1) * (SLOT + gap), 0)
         button:SetShown(entry ~= nil)
-        if entry then
-            any = true
-            Draw(button, F.Icon(entry))
-            Mark(button, target.main ~= nil and F.Same(entry, target.main))
-        end
+        if entry then Draw(button, F.Icon(entry)) end
     end
     own.any = any
     own:SetShown(any)
+    if any then Marks() end
     local list = popup.IconSelector
     if list.ClearAllPoints and list.SetPoint and list.SetHeight then
         local down = any and ROW or 0
@@ -322,40 +392,19 @@ I.TipMode = TipMode
 -- Of one drop down of Off, This flyout only and All flyouts for it (2026-11-30): "is this going to be too
 -- confusing for users? i feel like we should have a general default for all flyouts, but then also be able to
 -- override for individual flyouts. but be able to control the general flyout behavior from there too."
--- How it stands for a flyout: its own choice ("on" or "off") where it has one, else "default".
-local function LastState(flyout)
-    if flyout.showLast == true then return "on" end
-    if flyout.showLast == false then return "off" end
-    return "default"
-end
-I.LastState = LastState
+-- The default is set here, on the Advanced side; this flyout's own choice is made in the row of its icons (Marks).
 local function LastWord(on) return on and TEXT.lastOn or TEXT.lastOff end
-local function LastPick(pick)
-    lastPick = pick
-    advanced.last:GenerateMenu()
-end
-I.LastPick = LastPick
--- the default as picked in the window; this flyout's drop down names it in its "Default (...)" choice
+-- the default as picked in the window; a flyout going by it shows it in its row
 local function LastAll(key)
     lastAll = key == "on"
     advanced.lastAll:GenerateMenu()
-    advanced.last:GenerateMenu()
+    if target and own.any then Marks() end
 end
 I.LastAll = LastAll
--- on Okay: the default where it is another than it was, and this flyout's own choice
-local function SetLast(flyout, pick, all)
-    if all ~= F.ShowLast() then
-        local ok, why = F.SetShowLast(all)
-        if not ok and why then ns.Warn(why) end
-    end
-    local on
-    if pick == "on" then on = true elseif pick == "off" then on = false end
-    F.SetShowsLast(flyout, on)
-end
 
 -- the window opens on the icon the button shows now
 local function Update(self)
-    local icon = target.icon or F.Icon(target.main or target.entries[1])
+    local icon = Shows(target, F.ShowsLast(target))
     local button = self.BorderBox.SelectedIconArea.SelectedIconButton
     self.IconSelector:SetSelectedIndex(self:GetIndexOfIcon(icon))
     button:SetIconTexture(icon)
@@ -397,14 +446,15 @@ end
 
 local function OnShow(self)
     side = 1
+    lastAll = F.ShowLast()
     TemplateShow(self)
     self.iconDataProvider = NewProvider()
     self:SetIconFilter(IconSelectorPopupFrameIconFilterTypes.All)
     self:Update()
     self.IconSelector:SetSelectedCallback(function(_, icon)
         -- an icon of the game's list: nothing of the row is picked any more
-        pending = nil
-        for _, button in ipairs(own.buttons) do Mark(button, false) end
+        pending, chose = nil, "picture"
+        if own.any then Marks() end
         self.BorderBox.SelectedIconArea.SelectedIconButton:SetIconTexture(icon)
         self:SetSelectedIconText()
     end)
@@ -430,8 +480,7 @@ local function OnShow(self)
     tabs[1].art:SetTexture(self.opened)
     tipBox:SetText(target.tip or "")
     TipMode(F.TipMode(target))
-    lastPick = LastState(target)
-    LastAll(F.ShowLast() and "on" or "off")
+    advanced.lastAll:GenerateMenu()
     Side(1)
 end
 
@@ -441,22 +490,21 @@ local function OnHide(self)
         self.iconDataProvider:Release()
         self.iconDataProvider = nil
     end
-    target, pending = nil, nil
+    target, pending, chose = nil, nil, nil
 end
 
 -- Okay with nothing picked or typed changes nothing. The name in the box is the flyout's from then on.
 -- One of the flyout's own, picked in the row, goes onto the bar button itself; an icon of the game's
 -- list is drawn over the button's.
 local function Okay(self)
-    local flyout, icon, opened, picked = target, Chosen(), self.opened, pending
+    local flyout, icon, opened, picked, way = target, Chosen(), self.opened, pending, chose
     local name = self.BorderBox.IconSelectorEditBox:GetText()
     local words, mode = tipBox:GetText(), tipMode
-    local last, all = lastPick, lastAll
+    local all = lastAll
     IconSelectorPopupFrameTemplateMixin.OkayButton_OnClick(self)
     if not flyout then return end
     -- a kind of the player's own (from the settings page): its name and icon, kept with the kind
     if flyout.kindId then
-        local QUESTION = 134400
         local pick = nil
         if icon ~= opened then pick = icon end
         if pick == QUESTION then pick = false end
@@ -468,15 +516,34 @@ local function Okay(self)
     local named, whyNot = F.SetName(flyout, name)
     if not named and whyNot then ns.Warn(whyNot) end
     F.SetTip(flyout, mode, words)
-    SetLast(flyout, last, all)
-    if picked then
-        local ok, why = F.Lead(flyout, picked)
+    -- the default for all flyouts, where it is another than it was
+    if all ~= F.ShowLast() then
+        local ok, why = F.SetShowLast(all)
         if not ok and why then ns.Warn(why) end
-    elseif icon ~= opened then
+    end
+    -- What the button shows, where that was picked: the last one used, one of the flyout's own, or a picture.
+    -- Each is this flyout's own word on the last one used too: on for the first, off for the others, so what was
+    -- picked is what shows whatever the default is.
+    if not way and icon ~= opened then way = "picture" end
+    if way == "last" then
+        F.SetShowsLast(flyout, true)
+    elseif way == "own" then
+        F.SetShowsLast(flyout, false)
+        if flyout.auto then
+            -- the button of a flyout that fills itself holds its own already: no picture over it
+            F.SetIcon(flyout, nil)
+        else
+            local ok, why = F.Lead(flyout, picked)
+            if not ok and why then ns.Warn(why) end
+        end
+    elseif way == "picture" then
+        F.SetShowsLast(flyout, false)
         F.SetIcon(flyout, icon)
     end
 end
 
+-- Back to the default: the button's own ability and icon, and no word of this flyout's own on the last one used,
+-- so it goes by the default for all flyouts again.
 local function Reset()
     local flyout = target
     popup:CancelButton_OnClick()
@@ -486,6 +553,7 @@ local function Reset()
         ok, why = ns.Auto.Restyle(flyout.kindId, nil, false)
         if ns.AutoUI then ns.AutoUI.Refresh() end
     else
+        F.SetShowsLast(flyout, nil)
         ok, why = F.Reset(flyout)
     end
     if not ok and why then ns.Warn(why) end
@@ -496,6 +564,12 @@ local function RowTip(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(F.Name(self.entry))
     GameTooltip:AddLine(TEXT.own, 1, 1, 1, true)
+    GameTooltip:Show()
+end
+local function LastTip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(TEXT.lastPick)
+    GameTooltip:AddLine(TEXT.lastPickTip, 1, 1, 1, true)
     GameTooltip:Show()
 end
 local function HideTip() GameTooltip:Hide() end
@@ -522,6 +596,46 @@ local function SearchBox()
     return box
 end
 
+-- The row over the game's list, cut off from it by a line: the last one used first, then the flyout's own icons.
+local function BuildRow()
+    local row = CreateFrame("Frame", nil, popup)
+    row:SetPoint("TOPLEFT", popup, "TOPLEFT", GRID_X, -GRID_Y)
+    row:SetSize(GRID_W, ROW)
+    if popup.IconSelector.GetFrameLevel then row:SetFrameLevel(popup.IconSelector:GetFrameLevel() + 1) end
+    -- its icons stand on a strip of their own, so that a row too long is drawn smaller as a whole (Fill)
+    row.strip = CreateFrame("Frame", nil, row)
+    row.strip:SetSize(GRID_W - 2 * ROW_IN, SLOT)
+    row.strip:SetPoint("TOPLEFT", row, "TOPLEFT", ROW_IN, -ROW_TOP)
+    local function Slot(at, click, tip)
+        local button = CreateFrame("Button", nil, row.strip, "SelectorButtonTemplate")
+        button:SetSize(SLOT, SLOT)
+        button:SetPoint("TOPLEFT", row.strip, "TOPLEFT", at, 0)
+        if not button.SetIconTexture then
+            button.art = button:CreateTexture(nil, "ARTWORK")
+            button.art:SetAllPoints()
+        end
+        button:SetScript("OnClick", click)
+        button:SetScript("OnEnter", tip)
+        button:SetScript("OnLeave", HideTip)
+        return button
+    end
+    -- the last one used, in the game's own icon button as the rest
+    row.last = Slot(0, function() PickLast() end, LastTip)
+    Draw(row.last, LAST_ART)
+    row.buttons = {}
+    for i = 1, F.MAX do
+        row.buttons[i] = Slot(SLOT + ROW_APART + ROW_GAP + (i - 1) * (SLOT + ROW_GAP), function(self)
+            if self.entry then Pick(self.entry) end
+        end, RowTip)
+    end
+    row.line = row:CreateTexture(nil, "ARTWORK")
+    row.line:SetTexture(DIVIDER)
+    row.line:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, DIVIDER_UP)
+    row.line:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, DIVIDER_UP)
+    row.line:SetHeight(DIVIDER_H)
+    return row
+end
+
 local function Build()
     if popup then return end
     popup = CreateFrame("Frame", NAME, UIParent, "IconSelectorPopupFrameTemplate")
@@ -539,6 +653,19 @@ local function Build()
     popup.Update, popup.OkayButton_OnClick = Update, Okay
     -- at a change of the cursor the side that is up is laid again, not the game's icon parts over it
     popup.UpdateStateFromCursorType = function() Side(side or 1) end
+    -- An ability carried and let go on the window gives its icon (the game's own doing, which takes it off the
+    -- cursor): a picture picked, as one clicked in the game's list is.
+    local take = IconSelectorPopupFrameTemplateMixin.SetIconFromMouse
+    if take then
+        popup.SetIconFromMouse = function(self)
+            local carried = GetCursorInfo()
+            take(self)
+            if carried and not GetCursorInfo() and target then
+                pending, chose = nil, "picture"
+                if own.any then Marks() end
+            end
+        end
+    end
     popup:SetScript("OnShow", OnShow)
     popup:SetScript("OnHide", OnHide)
     -- The window's name box holds the flyout's name, as it holds a macro's in the game's own use of
@@ -551,32 +678,7 @@ local function Build()
     box:SetScript("OnEnterPressed", function() popup:OkayButton_OnClick() end)
     box:SetScript("OnEscapePressed", function() popup:CancelButton_OnClick() end)
     search = SearchBox()
-    -- the flyout's own icons in a row over the game's list, cut off from it by a line
-    own = CreateFrame("Frame", nil, popup)
-    own:SetPoint("TOPLEFT", popup, "TOPLEFT", GRID_X, -GRID_Y)
-    own:SetSize(GRID_W, ROW)
-    if popup.IconSelector.GetFrameLevel then own:SetFrameLevel(popup.IconSelector:GetFrameLevel() + 1) end
-    own.buttons = {}
-    for i = 1, F.MAX do
-        local button = CreateFrame("Button", nil, own, "SelectorButtonTemplate")
-        button:SetSize(SLOT, SLOT)
-        button:SetPoint("TOPLEFT", own, "TOPLEFT", ROW_IN + (i - 1) * (SLOT + ROW_GAP), -ROW_TOP)
-        if not button.SetIconTexture then
-            button.art = button:CreateTexture(nil, "ARTWORK")
-            button.art:SetAllPoints()
-        end
-        button:SetScript("OnClick", function(self)
-            if self.entry then Pick(self.entry) end
-        end)
-        button:SetScript("OnEnter", RowTip)
-        button:SetScript("OnLeave", HideTip)
-        own.buttons[i] = button
-    end
-    own.line = own:CreateTexture(nil, "ARTWORK")
-    own.line:SetTexture(DIVIDER)
-    own.line:SetPoint("BOTTOMLEFT", own, "BOTTOMLEFT", 0, DIVIDER_UP)
-    own.line:SetPoint("BOTTOMRIGHT", own, "BOTTOMRIGHT", 0, DIVIDER_UP)
-    own.line:SetHeight(DIVIDER_H)
+    own = BuildRow()
     -- and a way back to the button's own
     reset = CreateFrame("Button", nil, popup.BorderBox, "UIPanelButtonTemplate")
     reset:SetText(TEXT.reset)
@@ -584,6 +686,8 @@ local function Build()
     reset:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(TEXT.resetTip, 1, 1, 1, 1, true)
+        -- with the default on, the flyout shows the last one used again
+        if target and not target.kindId and F.ShowLast() then GameTooltip:AddLine(TEXT.resetLast, 1, 1, 1, true) end
         GameTooltip:Show()
     end)
     reset:SetScript("OnLeave", HideTip)
@@ -652,43 +756,28 @@ local function Build()
     advanced.box = scroll
     tipBox:SetAutoFocus(false)
     tipBox:SetMaxLetters(F.TIP_LETTERS)
-    -- The last one used: a heading that names what is set, as the tooltip's part has, and under it two rows
-    -- in fixed columns, each its words and the game's drop down. The first is this flyout's, the second the
-    -- default every flyout goes by.
+    -- The last one used: a heading that names what is set, as the tooltip's part has, and under it the default
+    -- every flyout goes by, its words and the game's drop down. This flyout's own choice is in the row of its
+    -- icons on the other side: one place for each.
     -- Of two rows with no heading (2026-11-30): "these aren't clearly related to the same thing. \"Default for
     -- all flyouts\" default for what? there's nothing indicating these are related."
     advanced.lastHead = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     advanced.lastHead:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, -LAST_Y)
     advanced.lastHead:SetText(TEXT.lastHead)
-    advanced.lastLabel = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    advanced.lastLabel:SetPoint("TOPLEFT", advanced.lastHead, "BOTTOMLEFT", 0, -LAST_GAP)
-    advanced.lastLabel:SetText(TEXT.last)
     advanced.lastAllLabel = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    advanced.lastAllLabel:SetPoint("TOPLEFT", advanced.lastLabel, "TOPLEFT", 0, -LAST_ROW)
+    advanced.lastAllLabel:SetPoint("TOPLEFT", advanced.lastHead, "BOTTOMLEFT", 0, -LAST_GAP)
     advanced.lastAllLabel:SetText(TEXT.lastAll)
-    local column = math.max(advanced.lastLabel:GetStringWidth(), advanced.lastAllLabel:GetStringWidth()) + ADV_GAP
-    local function Row(label, tip, fill)
-        local drop = CreateFrame("DropdownButton", nil, advanced, "WowStyle1DropdownTemplate")
-        drop:SetPoint("LEFT", label, "LEFT", column, 0)
-        drop:SetWidth(LAST_DROP)
-        drop:HookScript("OnEnter", function(self)
-            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:SetText(tip, 1, 1, 1, 1, true)
-            GameTooltip:Show()
-        end)
-        drop:HookScript("OnLeave", HideTip)
-        drop:SetupMenu(fill)
-        return drop
-    end
-    advanced.last = Row(advanced.lastLabel, TEXT.lastTip, function(_, root)
-        local function IsOn(pick) return lastPick == pick end
-        for _, pick in ipairs(LAST_PICKS) do
-            local words = LastWord(pick == "on")
-            if pick == "default" then words = TEXT.lastDefault:format(LastWord(lastAll)) end
-            root:CreateRadio(words, IsOn, LastPick, pick)
-        end
+    advanced.lastAll = CreateFrame("DropdownButton", nil, advanced, "WowStyle1DropdownTemplate")
+    local column = advanced.lastAllLabel:GetStringWidth() + ADV_GAP
+    advanced.lastAll:SetPoint("LEFT", advanced.lastAllLabel, "LEFT", column, 0)
+    advanced.lastAll:SetWidth(LAST_DROP)
+    advanced.lastAll:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(TEXT.lastAllTip, 1, 1, 1, 1, true)
+        GameTooltip:Show()
     end)
-    advanced.lastAll = Row(advanced.lastAllLabel, TEXT.lastAllTip, function(_, root)
+    advanced.lastAll:HookScript("OnLeave", HideTip)
+    advanced.lastAll:SetupMenu(function(_, root)
         local function IsOn(key) return (key == "on") == (lastAll == true) end
         for _, key in ipairs(LAST_ALLS) do root:CreateRadio(LastWord(key == "on"), IsOn, LastAll, key) end
     end)
