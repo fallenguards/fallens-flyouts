@@ -2041,6 +2041,12 @@ function F.Lead(flyout, entry)
     F.Apply()
     return true
 end
+-- The one a flyout's bar button is led by, as the player sees it: the one picked for it in a fight, which the
+-- button shows and holds once the fight is over, else the one the button holds.
+function F.Leading(flyout)
+    if not flyout then return nil end
+    return Run(flyout).lead or flyout.main
+end
 
 -- Lifting a flyout's bar button: the cursor gets the button's shown icon, not the held ability's.
 -- Out of a fight only; set down, the button holds that icon under the same picture.
