@@ -454,6 +454,12 @@ print("pad symbols on the icons: only while the pad is the input in use")
 local function label(i) return entry(one, i).key.text end
 local function symbol(i) return (label(i) or ""):find("|A", 1, true) ~= nil end
 check(label(1) == "1" and label(2) == "2" and label(4) == "4", "no controller: each icon shows its key")
+do
+    local icon = entry(one, 1)
+    check(icon.key.w == icon:GetWidth() - 8 and icon.key.h == 10 and icon.key.justify == "RIGHT",
+        "an icon's key stands in the game's own box for it: the icon's width less 8, 10 high, set to the right: "
+            .. tostring(icon.key.w) .. " by " .. tostring(icon.key.h) .. ", " .. tostring(icon.key.justify))
+end
 -- plugged in and never touched: the game's bars keep showing keys
 W.pad = 1
 fire("GAME_PAD_CONNECTED")
@@ -467,6 +473,7 @@ check(label(4) == "|A:Gamepad_Ltr_Up:11:11|a" and label(1):find("Gamepad_Gen_PAD
     "the controller picked up: the top icon shows D-pad up and the one by the button D-pad down, as symbols")
 check(label(3):find("PADDRIGHT", 1, true) ~= nil and label(2):find("PADDLEFT", 1, true) ~= nil,
     "the icons between take right and left")
+check(entry(one, 4).key.w == 0 and entry(one, 4).key.h == 0, "a pad's symbol is a picture, and keeps its own size")
 for i = 1, 6 do
     local text = label(i) or ""
     check(text == "" or #text == 1 or text:find("|A", 1, true) ~= nil, "label " .. i .. " is a symbol or a key, never words")
@@ -474,6 +481,7 @@ end
 W.padInUse = false
 fire("GAME_PAD_ACTIVE_CHANGED", false)
 check(label(1) == "1", "back on keyboard and mouse: the keys again")
+check(entry(one, 1).key.w == entry(one, 1):GetWidth() - 8 and entry(one, 1).key.h == 10, "in their box again")
 -- the game switched and no word of it came: nothing stays stuck past the next showing
 W.padInUse = true
 mouse(host)

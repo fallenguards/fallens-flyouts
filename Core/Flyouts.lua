@@ -1307,6 +1307,7 @@ local function EntryButton(unit, i)
     -- one label, where the game puts a small button's key: the key, or the pad's symbol
     entry.key = entry:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmallGray")
     entry.key:SetPoint("TOPRIGHT", Art.KEY_X, Art.KEY_Y)
+    entry.key:SetJustifyH("RIGHT")
     -- the font's own gray is darker than the one the game's bars show a key in
     if ACTIONBAR_HOTKEY_FONT_COLOR then entry.key:SetVertexColor(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB()) end
     -- how many there are, in the game's own font for it and the corner its small buttons use
@@ -1758,10 +1759,16 @@ function Labels(unit)
     local style = pad and PadStyle()
     for i, frame in ipairs(unit.entries) do
         local pick = unit.picks[i]
-        local text = ""
+        local text, symbol = "", false
         if pick then
             text = pad and pick.pad and Glyph(pick.pad, style) or ""
-            if text == "" then text = KeyText(pick.key) end
+            symbol = text ~= ""
+            if not symbol then text = KeyText(pick.key) end
+        end
+        if symbol then
+            frame.key:SetSize(0, 0)
+        else
+            frame.key:SetSize(math.max(1, frame:GetWidth() - Art.KEY_IN), Art.KEY_H)
         end
         frame.key:SetText(text)
     end
