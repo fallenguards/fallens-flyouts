@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.12] - 2026-12-03
+
+### Fixed
+- A spell dropped on a flyout's bar button takes that spot, and the flyout comes onto the cursor with its own spell to set down elsewhere, as on any bar button.
+
 ## [1.1.11] - 2026-12-02
 
 ### Added
