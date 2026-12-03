@@ -1619,6 +1619,14 @@ local function click(frame, down, button)
     local function bar()
         if W.cursor and (W.cursor[1] == "spell" or W.cursor[1] == "macro") then
             if not down then PlaceAction(frame.action) end
+        elseif W.quick then
+            -- In its Quick Keybind Mode the game's bar button casts nothing, and a mouse button other than the left
+            -- and the right is given to the mode's window as the key for that button (ActionButton.lua OnClick,
+            -- QuickKeybind.lua QuickKeybindButtonOnClick: a call of the window's method, no script of it runs).
+            if button ~= "LeftButton" and button ~= "RightButton" then
+                W.quickKeys = W.quickKeys or {}
+                W.quickKeys[#W.quickKeys + 1] = frame.name .. ":" .. button
+            end
         elseif down then
             W.casts[#W.casts + 1] = "bar:" .. frame.name
         end

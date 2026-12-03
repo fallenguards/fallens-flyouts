@@ -1023,6 +1023,62 @@ do
     NS.Flyouts.SetKey(mine, 4, nil)
 end
 
+print("a mouse button pressed on a flyout's own bar button in Quick Keybind Mode is the bar button's key")
+do
+    -- His words (2026-12-03): "i still cant bind mouse buttons to flyout base. even though i can flyout interior and
+    -- non-flyout spells." In that mode the game's bar button takes a mouse button other than the left and the right
+    -- as its key from its own click (QuickKeybind.lua, QuickKeybindButtonOnClick); the wrap on a flyout's button
+    -- answered every click itself, so the game never saw the press.
+    local function pressOn(frame, button)
+        click(frame, true, button)
+        click(frame, false, button)
+    end
+    local function given() return W.quickKeys and #W.quickKeys or 0 end
+    if menu:IsShown() then mouse(host) end
+    W.quick = true
+    quick:Show()
+    host.scripts.OnEnter(host)
+    check(menu:IsShown(), "hovered in the mode, the flyout's button opens its flyout, as before")
+    local casts, was = #W.casts, given()
+    pressOn(host, "Button4")
+    check(given() == was + 2 and W.quickKeys[was + 1] == host.name .. ":Button4" and #W.casts == casts
+        and menu:IsShown(), "mouse button 4 pressed on it goes to the game's own click, which takes it as the bar "
+            .. "button's key: nothing is cast and the flyout stays as it was (" .. tostring(given() - was) .. ")")
+    pressOn(host, "MiddleButton")
+    check(given() == was + 4 and W.quickKeys[given()] == host.name .. ":MiddleButton", "the middle button too")
+    mouse(host)
+    check(given() == was + 4 and not menu:IsShown() and #W.casts == casts,
+        "the left button there still opens and shuts the flyout, and is no key")
+    -- over an icon and off it again, then back on the bar button
+    mouse(host)
+    top.scripts.OnEnter(top)
+    top.scripts.OnLeave(top)
+    host.scripts.OnEnter(host)
+    pressOn(host, "Button5")
+    check(given() == was + 6, "back from an icon onto the bar button: a mouse button is the bar button's key again")
+    -- out of the mode a mouse button on the flyout's button opens its flyout, as a click does
+    quick.OkayButton.scripts.OnClick(quick.OkayButton)
+    if menu:IsShown() then mouse(host) end
+    host.scripts.OnEnter(host)
+    pressOn(host, "Button4")
+    check(given() == was + 6 and menu:IsShown() and #W.casts == casts,
+        "out of the mode mouse button 4 on the flyout's button opens the flyout and the game's click is not reached")
+    mouse(host)
+    -- a fight begun in the mode: nothing is set in one, the press opens the flyout
+    W.quick = true
+    quick:Show()
+    host.scripts.OnEnter(host)
+    if menu:IsShown() then mouse(host) end
+    W.combat = true
+    fire("PLAYER_REGEN_DISABLED")
+    pressOn(host, "Button4")
+    check(given() == was + 6, "in a fight the press is no key")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    quick.OkayButton.scripts.OnClick(quick.OkayButton)
+    if menu:IsShown() then mouse(host) end
+end
+
 print("the mouse wheel turned over an icon hovered in Quick Keybind Mode is its key")
 do
     -- His words (2026-12-03): "obviously if someone wants to bind mouse scroll to something, they should be able to."

@@ -330,3 +330,15 @@ function K.Enter(frame)
     Tip(frame)
     return true
 end
+
+-- The mouse came onto a bar button in the game's mode: a mouse button pressed on it now is that bar button's own
+-- key, the game's to take, a flyout hung on it or none (HOST_WRAP lets it through). Until the mode's end, a fight
+-- or the mouse leaving a flyout icon.
+-- His words (2026-12-03): "i still cant bind mouse buttons to flyout base. even though i can flyout interior and
+-- non-flyout spells."
+function K.Host()
+    if not K.On() then return false end
+    F.Binding(true)
+    HookQuick()
+    return true
+end

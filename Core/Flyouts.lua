@@ -200,6 +200,14 @@ local HOST_WRAP = [[
         end
         return
     end
+    -- In the game's Quick Keybind Mode a mouse button other than the left and the right pressed on a bar button
+    -- is the key being set for that button: the button's own click takes it and casts nothing (QuickKeybind.lua,
+    -- QuickKeybindButtonOnClick; ActionButton.lua, OnClick). So it goes on to the game, on a flyout's button as on
+    -- any other (UI/Keys.lua, K.Host).
+    if owner:GetAttribute("binding") and button ~= "LeftButton" and button ~= "RightButton" and button ~= "Key"
+        and not PlayerInCombat() then
+        return
+    end
     if button == "RightButton" then return false end
     if down then return false end
     armed, held, picked, own = nil, nil, nil, nil
@@ -2104,6 +2112,7 @@ local function HostSized(self)
 end
 local function HostEntered(self)
     if not (ns.Keys and ns.Keys.On()) then return end
+    ns.Keys.Host()
     local _, unit = F.At(self:GetName())
     if unit and open ~= unit then F.Show(unit.index) end
 end
