@@ -7,6 +7,7 @@
 - A flyout moved to another slot no longer jumps to a second button that holds the same spell.
 - "Cancel" in Quick Keybind Mode now also undoes the flyout keys set in it.
 - Mouse buttons 3 and up can now be a flyout icon's key, set under "Flyout keys" in the settings or in Quick Keybind Mode.
+- A long key name on a flyout icon is now cut at the icon's edge, as on the game's own bar buttons.
 
 ## [1.1.11] - 2026-12-02
 

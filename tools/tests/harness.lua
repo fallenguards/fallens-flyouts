@@ -68,6 +68,8 @@ function Frame:SetSize(w, h) self.w, self.h = w, h end
 function Frame:LockHighlight() self.lit = true end
 function Frame:UnlockHighlight() self.lit = false end
 function Frame:SetWidth(w) self.w = w end
+-- how a line of words is set in its box
+function Frame:SetJustifyH(how) self.justify = how end
 function Frame:SetHeight(h) self.h = h end
 function Frame:GetSize() return self.w or 10, self.h or 10 end
 function Frame:SetAtlas(atlas) self.atlas = atlas end
