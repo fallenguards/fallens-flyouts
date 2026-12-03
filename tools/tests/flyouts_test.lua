@@ -130,6 +130,13 @@ do
     W.cursor = { "spell", 7, "spell", 605, 605 }
     rightClick(host)
     check(not window:IsShown(), "a right-click with an ability carried opens no window")
+    -- it set the ability down, as out of a fight, and the flyout's own came onto the cursor: set down again by a
+    -- click, the flyout is on its button as it was
+    check(select(2, GetActionInfo(1)) == 605 and select(4, GetCursorInfo()) == 101,
+        "it sets the ability down on the button, as out of a fight, the button's own coming onto the cursor")
+    click(host, true); click(host, false)
+    check(select(2, GetActionInfo(1)) == 101 and NS.Flyouts.At("ActionButton1") ~= nil and root().attrs["host-ActionButton1"] ~= nil,
+        "and the button's own set down again by a click, its flyout is on the button as it was")
     W.cursor = nil
     W.combat = false
 end
@@ -7830,6 +7837,166 @@ do
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     W.placed = hadPlaced
     for _ = 1, 4 do flushAll() end
+end
+
+print("an ability carried and set down by a click on a flyout's bar button: in a fight as out of one")
+do
+    -- His words (2026-12-03): "dragging ability ONTO the main flyout button to replace the flyout position when the
+    -- button dragging there does not work in combat. it just opens the flyout." In a fight the addon's own code may
+    -- not tell the secure code that the cursor is full, and a click that was to set an ability down opened the
+    -- flyout. The secure code now asks the game's own word for it, the macro condition [cursor].
+    -- The last of the tests that play: it ends on a world made anew.
+    local F = NS.Flyouts
+    W.placed = W.placed or {}
+    W.base["9"], W.base["0"] = "ACTIONBUTTON9", "ACTIONBUTTON10"
+    local nine, ten = W.frames.ActionButton9, W.frames.ActionButton10
+    check(root().attrs.cursors == true, "the game's own word for a full cursor is known here, and the secure code is told so")
+    -- the same start each time: a flyout of three on button 9 with a picture of its own, button 10 empty
+    local function start()
+        W.combat = false
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+        W.placed[9], W.placed[10] = 9801, false
+        for _, slot in ipairs({ 9, 10 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+        F.Apply()
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        local flyout = F.At("ActionButton9")
+        F.SetIcon(flyout, 135999)
+        return flyout
+    end
+    local function carry(id)
+        W.cursor = { "spell", 7, "spell", id, id }
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_SHOWGRID")
+        flushAll()
+    end
+    local function fight(on)
+        if on then
+            W.guard = true
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+            flushAll()
+        else
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 6 do flushAll() end
+            W.guard = nil
+        end
+    end
+    local function anyOpen()
+        for _, unit in ipairs(F.Units()) do
+            if unit.menu:IsShown() then return true end
+        end
+        return false
+    end
+    local function mouse9(button)
+        click(button, true); click(button, false)
+        for _ = 1, 4 do flushAll() end
+    end
+    -- An ability carried, a click on the flyout's button, then a click on the empty button with what that left on
+    -- the cursor: what the player sees after each.
+    local function run(inFight)
+        local flyout = start()
+        if inFight then fight(true) end
+        local casts, said = #W.casts, #W.errors
+        carry(9850)
+        mouse9(nine)
+        local first = ("button 9 holds %s, the cursor %s, %d cast, a flyout open %s; button 9: %s"):format(
+            tostring(select(2, GetActionInfo(9))), tostring(W.cursor and W.cursor[4]), #W.casts - casts,
+            tostring(anyOpen()), lookOf("ActionButton9", "9"))
+        mouse9(ten)
+        local second = ("button 10 holds %s, the cursor %s, %d cast; button 10: %s"):format(
+            tostring(select(2, GetActionInfo(10))), tostring(W.cursor and W.cursor[4]), #W.casts - casts,
+            lookOf("ActionButton10", "0"))
+        local refused = #W.errors - said
+        if inFight then fight(false) end
+        local last = ("the flyout on button 10 %s; button 9: %s"):format(tostring(F.At("ActionButton10") == flyout),
+            lookOf("ActionButton9", "9"))
+        return first, second, last, refused
+    end
+    local bare = "on it false, arrow false, picture false, key false, click false"
+    local there = "on it true, arrow true, picture true, key true, click true"
+    local calmFirst, calmSecond, calmLast = run(false)
+    check(calmFirst == "button 9 holds 9850, the cursor 9801, 0 cast, a flyout open false; button 9: " .. bare,
+        "out of a fight an ability set down by a click on a flyout's button takes the button, and the flyout comes off "
+            .. "it with its own ability on the cursor: " .. calmFirst)
+    check(calmSecond == "button 10 holds 9801, the cursor nil, 0 cast; button 10: " .. there,
+        "that ability set down by a click on an empty button, the flyout is on that button: " .. calmSecond)
+    local fightFirst, fightSecond, fightLast, refused = run(true)
+    check(fightFirst == calmFirst, "in a fight the same click does the same, and opens nothing: " .. fightFirst)
+    check(fightSecond == calmSecond, "and the flyout is set down by the next click as out of one: " .. fightSecond)
+    check(fightLast == calmLast and refused == 0,
+        "the fight over, all stands as after the same out of one, and the game refused nothing: " .. fightLast)
+
+    -- with nothing carried a click in a fight opens the flyout as ever, and casts nothing
+    do
+        start()
+        fight(true)
+        local casts, asked = #W.casts, W.asked or 0
+        mouse9(nine)
+        check(anyOpen() and #W.casts == casts and select(2, GetActionInfo(9)) == 9801 and (W.asked or 0) > asked,
+            "in a fight, the cursor empty, a click on the flyout's button opens it: the game was asked, and said so")
+        -- an icon clicked with an ability carried casts nothing, in a fight as out of one
+        local _, unit = F.At("ActionButton9")
+        carry(9850)
+        local icon = unit.entries[2]
+        click(icon, true); click(icon, false)
+        flushAll()
+        check(#W.casts == casts and select(4, GetCursorInfo()) == 9850,
+            "in a fight an icon clicked with an ability carried casts nothing, as out of one")
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        click(icon, true); click(icon, false)
+        flushAll()
+        check(#W.casts == casts + 1, "and with the cursor empty again it casts")
+        fight(false)
+    end
+
+    -- A client that does not know the game's word for a full cursor: it is asked once, at the login, and never
+    -- again; in a fight a click with an ability carried opens the flyout as it did, and nothing is cast or lost.
+    do
+        -- the bars as they were, before the world is made anew
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+        F.Apply()
+        BEFORE_LOGIN = function() W.noCursorWord = true end
+        login("Player-1-0000000C")
+        BEFORE_LOGIN = nil
+        F = NS.Flyouts
+        local unknown = 0
+        for _, line in ipairs(W.chat) do
+            if tostring(line):find("Unknown macro option", 1, true) then unknown = unknown + 1 end
+        end
+        check(root().attrs.cursors == nil and unknown == 2,
+            "a client that does not know it is asked once (the game says so twice, for the two sides of the question): "
+                .. unknown)
+        nine, ten = W.frames.ActionButton9, W.frames.ActionButton10
+        W.placed = {}
+        W.base["9"], W.base["0"] = "ACTIONBUTTON9", "ACTIONBUTTON10"
+        start()
+        fight(true)
+        local casts, asked = #W.casts, W.asked or 0
+        carry(9850)
+        mouse9(nine)
+        check(anyOpen() and #W.casts == casts and select(2, GetActionInfo(9)) == 9801 and select(4, GetCursorInfo()) == 9850
+            and (W.asked or 0) == asked, "there a click with an ability carried opens the flyout, as before; no more is asked")
+        if anyOpen() then mouse9(nine) end
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        fight(false)
+        W.noCursorWord = nil
+    end
 end
 
 -- what ships names nobody else's addon and nothing of the dev folder

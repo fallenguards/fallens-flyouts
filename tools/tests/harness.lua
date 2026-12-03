@@ -509,6 +509,40 @@ local function minimalSlider(f)
     end
 end
 
+-- The game's macro conditions: the first part of the line whose conditions hold is answered, without them. Known
+-- here: [cursor] (something is carried) and [combat], each with "no" before it. A client that does not know
+-- [cursor] (W.noCursorWord) says so in chat and takes the condition as not met, with "no" before it too.
+function SecureCmdOptionParse(text)
+    W.asked = (W.asked or 0) + 1
+    for part in (text .. ";"):gmatch("([^;]*);") do
+        local holds, rest = true, part
+        local conds, after = part:match("^%s*%[([^%]]*)%]%s*(.-)%s*$")
+        if conds then
+            rest = after
+            for cond in conds:gmatch("[^,%s]+") do
+                local no, word = cond:match("^(no)(%a+)$")
+                word = word or cond
+                local met
+                if word == "cursor" then
+                    if W.noCursorWord then
+                        W.chat[#W.chat + 1] = "Unknown macro option: " .. cond
+                        holds = false
+                    end
+                    met = W.cursor ~= nil
+                elseif word == "combat" then
+                    met = W.combat == true
+                else
+                    error("the harness knows no macro condition " .. cond)
+                end
+                if no then met = not met end
+                if not met then holds = false end
+            end
+        end
+        if holds then return (rest:gsub("^%s+", ""):gsub("%s+$", "")) end
+    end
+    return nil
+end
+
 function CreateFrame(otype, name, parent, template)
     local protected = template ~= nil and template:find("Secure") ~= nil
     local f = setmetatable({ name = name, scripts = {}, attrs = {}, shown = true, otype = otype, parent = parent,
@@ -1452,6 +1486,8 @@ local function boot(alone)
         GetBonusBarIndex = function() return 6 + (W.bonus or 0) end,
         GetActionBarPage = function() return W.barPage or 1 end,
         PlayerInCombat = function() return W.combat == true end,
+        -- the game's macro conditions, as a snippet may ask them
+        SecureCmdOptionParse = function(text) return SecureCmdOptionParse(text) end,
     }
     W.env = setmetatable({}, { __index = function(t, k)
         if k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt" then

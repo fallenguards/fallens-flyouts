@@ -6,7 +6,7 @@ local _, ns = ...
 -- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
 -- luacheck: read globals RED_FONT_COLOR RANGE_INDICATOR UnitExists C_ActionBar IsActionInRange IsUsableAction
--- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal
+-- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal SecureCmdOptionParse
 
 -- Flyouts on bar buttons. One secure root owns every key.
 local F = {}
@@ -193,8 +193,19 @@ local OPENER_WRAP = [[
 -- new spot, until combat ends...", 2026-11-22). On a button with no flyout it lets the click through.
 -- While a flyout has lost its button in a fight (`adrift`) it also says what the button held, and
 -- CLICK_AFTER looks at the button once the game has dealt with the click.
+-- A full cursor in a fight. Out of one the addon's own code says so (`carrying`); in one it may tell this code
+-- nothing, and a click that was to set an ability down on a flyout's button opened the flyout. His words
+-- (2026-12-03): "dragging ability ONTO the main flyout button to replace the flyout position when the button
+-- dragging there does not work in combat. it just opens the flyout." The game has a word of its own for it that
+-- this code may ask in a fight, the macro condition [cursor] (true while an item, a spell or a macro is carried;
+-- `cursors` says this client knows it, F.CursorTold). So the click goes on to the game, which sets down what is
+-- carried as on any bar button, and what that leaves is seen to after it, as after a drop ("drop", CLICK_AFTER).
 local HOST_WRAP = [[
     local mine = owner:GetAttribute("host-" .. self:GetName())
+    if mine and owner:GetAttribute("cursors") and PlayerInCombat()
+        and SecureCmdOptionParse("[cursor] 1; 0") == "1" then
+        return nil, "drop"
+    end
     if not mine or owner:GetAttribute("carrying") then
         if not mine and owner:GetAttribute("adrift") and PlayerInCombat() then
             local slot = owner:GetAttribute("slot-" .. self:GetName())
@@ -331,7 +342,14 @@ local DROP_AFTER = [[
 -- what the button held as `message`). If the click changed what the button holds to the ability of a
 -- flyout that has no button, it was that ability set down from the cursor: the flyout hangs here. A
 -- click that only cast changes nothing, and a flyout that is on its button is never taken off it.
+-- After a click that set down what was carried on a flyout's own button (HOST_WRAP sent "drop"): what a drop
+-- does. The button's flyout, its ability now on the cursor, is off the button until that is set down; a flyout
+-- whose ability was set down here hangs here.
 local CLICK_AFTER = [[
+    if message == "drop" then
+]] .. DROP_AFTER .. [[
+        return
+    end
     if not PlayerInCombat() then return end
     local name = self:GetName()
     if owner:GetAttribute("host-" .. name) then return end
@@ -887,8 +905,13 @@ local MOUSECAST = [[
 -- remove since can just shift drag to remove like usual anyway."
 local ENTRY_WRAP = [[
     -- out of a fight a mouse click with something carried sets it down on this icon, as on a bar slot,
-    -- and casts nothing (in a fight nothing says what the cursor holds)
+    -- and casts nothing. In a fight the game's own word says the cursor is full ([cursor], HOST_WRAP) but not
+    -- with what: the click casts nothing there either, and what is carried goes in by a drag let go on the icon.
     if button == "LeftButton" and owner:GetAttribute("carrying") and not PlayerInCombat() then return false end
+    if button == "LeftButton" and owner:GetAttribute("cursors") and PlayerInCombat()
+        and SecureCmdOptionParse("[cursor] 1; 0") == "1" then
+        return false
+    end
     -- hovered in the game's Quick Keybind Mode, a mouse button other than the left and the right is the key
     -- being set for this icon (UI/Keys.lua) and casts nothing, as the game's own bar buttons cast nothing then
     if owner:GetAttribute("binding") and button ~= "LeftButton" and button ~= "RightButton" and button ~= "Key"
@@ -2968,6 +2991,7 @@ function F.Apply()
     end
     root:SetAttribute("paging", Bars.MainBar() ~= nil or nil)
     root:SetAttribute("twice", F.Twice() or nil)
+    root:SetAttribute("cursors", F.CursorTold() or nil)
     F.PageWrap()
     for lead in pairs(mains) do
         if not leads[lead] then root:SetAttribute("main-" .. lead, nil) end
@@ -4377,6 +4401,26 @@ end
 -- something on the cursor: a click on a host goes to the bar, to place it
 function F.Carrying(on)
     if root and not InCombatLockdown() then root:SetAttribute("carrying", on or nil) end
+end
+-- In a fight the secure code asks the game itself, by its macro condition [cursor] (HOST_WRAP). Whether this
+-- client knows that condition is asked once, of a line whose answer tells: one that does not know it answers
+-- with the last part, and the secure code then never asks (`cursors`).
+do
+    local known
+    function F.CursorTold()
+        if known == nil then
+            local ok, said = pcall(SecureCmdOptionParse, "[cursor] 1; [nocursor] 2; 3")
+            known = ok and (said == "1" or said == "2") or false
+            ns.Log(("cursor: the game's own word for a full cursor is %s here (it answered %s)"):format(
+                known and "known" or "not known", tostring(said)))
+        end
+        return known
+    end
+    -- what the game says of the cursor right now: "1" full, "0" empty
+    function F.CursorSays()
+        if not F.CursorTold() then return nil end
+        return (SecureCmdOptionParse("[cursor] 1; 0"))
+    end
 end
 
 -- flyouts stay on their buttons while a layer is held, whoever asks

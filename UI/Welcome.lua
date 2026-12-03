@@ -565,6 +565,9 @@ W.CHANGES = {
                 "for the button shows at once and goes on the button when combat ends.",
             "A flyout's arrow now moves in while the flyout is open in combat too, and the tooltip hints show " ..
                 "in combat.",
+            "In combat, an ability on the cursor clicked onto a flyout's bar button now takes that spot, and " ..
+                "the flyout comes onto the cursor to set down elsewhere, as out of combat. It opened the flyout.",
+            "In combat, clicking a flyout icon with an ability on the cursor no longer casts that icon.",
         } },
     } },
     { version = "1.1.11", date = "2026-12-02", parts = {
