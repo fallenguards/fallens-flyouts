@@ -989,6 +989,60 @@ do
     NS.Flyouts.SetKey(mine, 4, nil)
 end
 
+print("a mouse button pressed on a flyout's own bar button in Quick Keybind Mode is the bar button's key")
+do
+    -- Mouse buttons bind to a flyout's bar button in Quick Keybind Mode, as on any bar button:
+    -- the game takes them from its click (QuickKeybindButtonOnClick), so the wrap lets the click through.
+    local function pressOn(frame, button)
+        click(frame, true, button)
+        click(frame, false, button)
+    end
+    local function given() return W.quickKeys and #W.quickKeys or 0 end
+    if menu:IsShown() then mouse(host) end
+    W.quick = true
+    quick:Show()
+    host.scripts.OnEnter(host)
+    check(menu:IsShown(), "hovered in the mode, the flyout's button opens its flyout, as before")
+    local casts, was = #W.casts, given()
+    pressOn(host, "Button4")
+    check(given() == was + 2 and W.quickKeys[was + 1] == host.name .. ":Button4" and #W.casts == casts
+        and menu:IsShown(), "mouse button 4 pressed on it goes to the game's own click, which takes it as the bar "
+            .. "button's key: nothing is cast and the flyout stays as it was (" .. tostring(given() - was) .. ")")
+    pressOn(host, "MiddleButton")
+    check(given() == was + 4 and W.quickKeys[given()] == host.name .. ":MiddleButton", "the middle button too")
+    mouse(host)
+    check(given() == was + 4 and not menu:IsShown() and #W.casts == casts,
+        "the left button there still opens and shuts the flyout, and is no key")
+    -- over an icon and off it again, then back on the bar button
+    mouse(host)
+    top.scripts.OnEnter(top)
+    top.scripts.OnLeave(top)
+    host.scripts.OnEnter(host)
+    pressOn(host, "Button5")
+    check(given() == was + 6, "back from an icon onto the bar button: a mouse button is the bar button's key again")
+    -- out of the mode a mouse button on the flyout's button opens its flyout, as a click does
+    quick.OkayButton.scripts.OnClick(quick.OkayButton)
+    if menu:IsShown() then mouse(host) end
+    host.scripts.OnEnter(host)
+    pressOn(host, "Button4")
+    check(given() == was + 6 and menu:IsShown() and #W.casts == casts,
+        "out of the mode mouse button 4 on the flyout's button opens the flyout and the game's click is not reached")
+    mouse(host)
+    -- a fight begun in the mode: nothing is set in one, the press opens the flyout
+    W.quick = true
+    quick:Show()
+    host.scripts.OnEnter(host)
+    if menu:IsShown() then mouse(host) end
+    W.combat = true
+    fire("PLAYER_REGEN_DISABLED")
+    pressOn(host, "Button4")
+    check(given() == was + 6, "in a fight the press is no key")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    quick.OkayButton.scripts.OnClick(quick.OkayButton)
+    if menu:IsShown() then mouse(host) end
+end
+
 print("the mouse wheel turned over an icon hovered in Quick Keybind Mode is its key")
 do
     -- The wheel binds on an icon hovered in the mode; the rest of the time it is the camera's.

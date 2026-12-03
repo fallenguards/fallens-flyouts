@@ -315,3 +315,12 @@ function K.Enter(frame)
     Tip(frame)
     return true
 end
+
+-- Mouse on a bar button in the game's mode: a mouse button there is that button's key (HOST_WRAP passes it).
+-- Until the mode ends, a fight, or the mouse leaves a flyout icon.
+function K.Host()
+    if not K.On() then return false end
+    F.Binding(true)
+    HookQuick()
+    return true
+end
