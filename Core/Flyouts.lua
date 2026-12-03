@@ -2683,15 +2683,25 @@ function F.Follow()
         if main and not asleep and not (on and held:IsVisible()) then
             -- off its button or its bar hidden: looked for once
             local why = on and "hidden" or "off"
-            if search or state.sought ~= why then
+            -- Lifted by hand and still on the cursor: it goes where set down, never to a button in `apart`.
+            local apart = not on and state.apart or nil
+            local carried = apart and ns.Drop and ns.Drop.Carried()
+            if carried and Same(main, carried) then
+                state.sought = "hand"
+                if not state.lost then
+                    Tell("follow", flyout, flyout.host, nil)
+                    state.lost, change = true, true
+                end
+            elseif search or state.sought ~= why then
                 state.sought = why
                 buttons = buttons or Bars.All(true)
                 -- its saved button gone for good (a bar addon taken off): a hidden bar of the game's will do
-                local found = Bars.Find(main, buttons, held == nil)
+                local found = Bars.Find(main, buttons, held == nil, apart)
                 if found then
                     Tell("follow", flyout, flyout.host, found)
                     flyout.host, state.lost, state.sought, change = found, nil, nil, true
                     flyout.slot = F.SlotOn(Bars.Named(found))
+                    state.apart = nil
                 elseif not on and not state.lost then
                     Tell("follow", flyout, flyout.host, nil)
                     state.lost, change = true, true
@@ -2700,7 +2710,7 @@ function F.Follow()
             -- a hidden bar's button still holds it: it stays there
             if on and state.lost then state.lost, change = nil, true end
         else
-            state.sought = nil
+            state.sought, state.apart = nil, nil
             if state.lost then
                 state.lost, change = nil, true
             elseif state.unit and held and Bars.Placed(held) ~= state.unit.placed then
@@ -3665,6 +3675,9 @@ function F.Discard(flyout)
             if away or button:IsVisible() then
                 ns.Log(("the button of %s was let go of, but %s holds that ability still: its flyout is kept for it")
                     :format(Name(flyout.main), tostring(button:GetName())))
+                -- and goes to it now: while on the cursor it went to no button (F.Follow)
+                moved = true
+                F.Follow()
                 return false
             end
             unseen = unseen or button:GetName()
@@ -3712,7 +3725,11 @@ local function Lifted()
         -- spellbook) was lifted off nothing
         if flyout.main and Same(flyout.main, carried) and not Run(flyout).lost and not F.Sleeps(flyout) then
             local held = Bars.Named(flyout.host)
-            if not (held and Bars.Holds(held, flyout.main)) then inHand[flyout] = true end
+            if not (held and Bars.Holds(held, flyout.main)) then
+                -- the buttons that hold the same ability already are not where it goes (F.Follow)
+                if not inHand[flyout] then Run(flyout).apart = Bars.Holders(flyout.main) end
+                inHand[flyout] = true
+            end
         end
     end
 end
