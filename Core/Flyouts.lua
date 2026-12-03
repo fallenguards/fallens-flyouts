@@ -662,11 +662,18 @@ local SWAP = CARRIED .. [[
     if was == "toy" then return "clear", "item", back end
     return "clear", was, back
 ]]
+-- In-combat drop by position: the middle half swaps or replaces, either rim inserts on that side.
+-- `part`: 0 at the button end to 1 at the far end; in a gap it is read off the strip instead.
 F.WHERE = ([[
     local part
     do
         local way = owner:GetAttribute("mway" .. f)
         local x, y = self:GetMousePosition()
+        local onIcon = x and y
+        if not onIcon then
+            local strip = owner:GetFrameRef("menu" .. f)
+            if strip then x, y = strip:GetMousePosition() end
+        end
         if x and y and way then
             local along = y
             if way == "DOWN" then
@@ -676,11 +683,21 @@ F.WHERE = ([[
             elseif way == "LEFT" then
                 along = 1 - x
             end
-            part = (along * %s + %s) / %s
+            if onIcon then
+                part = (along * %s + %s) / %s
+            else
+                local long = owner:GetAttribute("mlong" .. f)
+                if long then
+                    local places = (along * long - %s) / %s
+                    part = 1
+                    if places < (self:GetAttribute("ffspot") or 1) - 0.5 then part = 0 end
+                end
+            end
         end
     end
     local middle = part ~= nil and abs(part - 0.5) < %s
-]]):format(tostring(Art.ICON), tostring(Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
+]]):format(tostring(Art.ICON), tostring(Art.NEXT / 2), tostring(Art.ICON + Art.NEXT),
+    tostring(Art.FIRST - Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
 local LAND = [[
     if not (kind and PlayerInCombat()) then return end
     local f = self:GetAttribute("fffly")
@@ -2326,6 +2343,13 @@ local function Lay(unit)
         if entry and entry.kind == "macro" then marked = Macros.Find(entry) end
         frame:SetAttribute("ffmark", marked and (entry.kind .. ":" .. tostring(marked)) or nil)
         frame:SetShown(entry ~= nil)
+        -- Its reach takes in half the space to its neighbor at each end, so that what is let go between two icons
+        -- lands on one of them (the secure code tells the side, F.WHERE). The game's own flyout takes the mouse
+        -- over its whole strip (SpellFlyout.xml), where ours lets it through between its icons. Around a button,
+        -- the icon alone.
+        local half = unit.radial and 0 or Art.NEXT / 2
+        local across, up = upright and 0 or -half, upright and -half or 0
+        frame:SetHitRectInsets(across, across, up, up)
     end
     Face(unit)
     Named(unit)
