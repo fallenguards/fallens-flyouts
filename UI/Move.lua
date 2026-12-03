@@ -15,7 +15,9 @@ local GROW, GROW_TIME, SLIDE, LAND_TIME = 0.8, 0.12, 16, 0.12
 local REACH = Art.ICON * 0.75
 -- a slide this close to its place is there
 local NEAR = 0.25
-local INNER, KEEP, LIGHT, REST = 0.25, 0.4, 0.2, 0.15
+-- Drop aim tuned like Android's Launcher3: icons part after a REST between two; the middle replaces.
+-- An icon lights after LIGHT on its middle half (INNER, also F.INNER) and stays lit within KEEP.
+local INNER, KEEP, LIGHT, REST = F.INNER, 0.4, 0.2, 0.15
 
 local moving, landing
 -- something carried, its flyout open for it with a gap where it would go (further down)
