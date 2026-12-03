@@ -487,6 +487,10 @@ function Row(banner, i)
         if banner.every then return A.SpotKey(i, button, self) end
         A.Key(banner.flyout, i, button, self)
     end)
+    -- while it waits, a mouse button other than the left and the right pressed on it is the key
+    key:SetScript("OnMouseDown", function(self, button)
+        if ns.Keys then ns.Keys.Mouse(self, button) end
+    end)
     key:SetScript("OnEnter", ShowTip)
     key:SetScript("OnLeave", HideTip)
     return row

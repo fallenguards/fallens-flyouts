@@ -48,7 +48,10 @@ local function Tip(frame)
     GameTooltip:Show()
 end
 
-function K.Leave() hovered = nil end
+function K.Leave()
+    hovered = nil
+    F.Binding(false)
+end
 
 -- The game's Cancel in its Quick Keybind Mode puts its own bindings back as they were saved (the window's
 -- CancelBinding loads them again), and its Okay keeps them. An icon's own key is the addon's, and counts from
@@ -206,10 +209,39 @@ local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 pcall(events.RegisterEvent, events, "GLOBAL_MOUSE_DOWN")
 events:SetScript("OnEvent", function(_, event)
+    -- the last moment it can be said: in a fight a mouse button on an icon casts, as ever
+    if event == "PLAYER_REGEN_DISABLED" then F.Binding(false) end
     if not waiting then return end
     if event == "GLOBAL_MOUSE_DOWN" and waiting.button and waiting.button:IsMouseOver() then return end
     K.Stop()
 end)
+
+-- A mouse button's name as a key's, as the game's own key menus name it (BindingUtil.lua,
+-- GetConvertedKeyOrButton). The left and the right button are never keys: they click.
+local function MouseKey(button)
+    if button == "MiddleButton" then return "BUTTON3" end
+    local n = type(button) == "string" and tonumber(button:match("^Button(%d+)$"))
+    if n and n >= 4 and n <= 31 then return "BUTTON" .. n end
+    return nil
+end
+
+-- A mouse button pressed on `frame`: on the key that waits on the settings page, or on the icon hovered in the
+-- game's Quick Keybind Mode, it becomes the key, as a mouse button pressed on a bar button does in that mode
+-- (QuickKeybind.lua, QuickKeybindButtonOnClick). True when it was taken for one.
+-- A player's words (2026-12-03): "it doesnt seem like you can map mouse4 and 5 to the flyouts."
+function K.Mouse(frame, button)
+    local key = MouseKey(button)
+    if not (key and frame) then return false end
+    if waiting and waiting.button == frame then
+        xpcall(Take, geterrorhandler(), key, false)
+        return true
+    end
+    if hovered == frame and K.On() then
+        K.Pressed(key, false)
+        return true
+    end
+    return false
+end
 
 -- In the game's Quick Keybind Mode its own window takes every key, so the
 -- key is read off that window; its own handling of the key runs first.
@@ -229,12 +261,16 @@ local function HookQuick()
     local okay = QuickKeybindFrame.OkayButton
     if type(okay) == "table" and type(okay.HookScript) == "function" then okay:HookScript("OnClick", K.Kept) end
     QuickKeybindFrame:HookScript("OnShow", K.Kept)
+    -- out of the mode a mouse button on an icon casts again
+    QuickKeybindFrame:HookScript("OnHide", function() F.Binding(false) end)
 end
 
 -- the mouse came onto a flyout icon; true when this mode took it
 function K.Enter(frame)
     if not K.On() then return false end
     hovered = frame
+    -- a mouse button pressed on it now is its key, and casts nothing
+    F.Binding(true)
     HookQuick()
     ns.Log(("keys: waiting over %s, the game's mode, its window hooked: %s"):format(tostring(frame:GetName()),
         tostring(hooked)))

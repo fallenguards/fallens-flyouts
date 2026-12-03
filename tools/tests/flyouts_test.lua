@@ -973,6 +973,44 @@ do
     W.quick = false
 end
 
+print("a mouse button pressed on an icon hovered in Quick Keybind Mode is its key, and casts nothing")
+do
+    -- A player's words (2026-12-03): "it doesnt seem like you can map mouse4 and 5 to the flyouts." The game's own
+    -- bar buttons take a mouse button other than the left and the right for their key in that mode, and cast nothing.
+    local function pressOn(frame, button)
+        if frame.scripts.OnMouseDown then frame.scripts.OnMouseDown(frame, button) end
+        click(frame, true, button)
+        click(frame, false, button)
+    end
+    if not menu:IsShown() then mouse(host) end
+    W.quick = true
+    quick:Show()
+    top.scripts.OnEnter(top)
+    local casts = #W.casts
+    pressOn(top, "Button4")
+    check(mine.entries[4].key == "BUTTON4" and #W.casts == casts and menu:IsShown(),
+        "mouse button 4 pressed on the hovered icon is its key; nothing is cast and the flyout stays open: "
+            .. tostring(mine.entries[4].key))
+    W.shiftKey = true
+    pressOn(top, "MiddleButton")
+    W.shiftKey = nil
+    check(mine.entries[4].key == "SHIFT-BUTTON3" and #W.casts == casts,
+        "the middle button with a modifier held: that button with the modifier")
+    quick.OkayButton.scripts.OnClick(quick.OkayButton)
+    check(mine.entries[4].key == "SHIFT-BUTTON3", "Okay keeps it")
+    tap("SHIFT-BUTTON3")
+    check(#W.casts == casts + 1 and W.casts[#W.casts] == "spell:503" and not menu:IsShown(),
+        "with the flyout open that button picks the icon: " .. tostring(W.casts[#W.casts]))
+    -- out of the mode a mouse button on an icon casts it, as ever, and sets nothing
+    mouse(host)
+    top.scripts.OnEnter(top)
+    pressOn(top, "Button5")
+    check(#W.casts == casts + 2 and mine.entries[4].key == "SHIFT-BUTTON3",
+        "out of the mode a mouse button on an icon casts it and sets no key")
+    top.scripts.OnLeave(top)
+    NS.Flyouts.SetKey(mine, 4, nil)
+end
+
 if menu:IsShown() then mouse(host) end
 
 W.cursor = { "spell", 7, "spell", 501, 501 }
@@ -4187,6 +4225,32 @@ do
     press(3)
     press(3)
     check(K.Waiting() == nil and text(3) == "3", "a second click on the waiting key stops the wait")
+    -- A mouse button other than the left and the right pressed on the waiting key is the key, as in the game's own
+    -- key menu. A player's words (2026-12-03): "it doesnt seem like you can map mouse4 and 5 to the flyouts."
+    do
+        local keyButton = row(3).key
+        press(3)
+        keyButton.scripts.OnMouseDown(keyButton, "LeftButton")
+        check(K.Waiting() ~= nil and flyout.entries[3].key == nil, "the left button pressed on the waiting key sets nothing")
+        keyButton.scripts.OnMouseDown(keyButton, "Button4")
+        check(flyout.entries[3].key == "BUTTON4" and K.Waiting() == nil,
+            "mouse button 4 pressed on the waiting key is the icon's key, and the wait is over: "
+                .. tostring(flyout.entries[3].key))
+        tap("1")
+        local had = #W.casts
+        tap("BUTTON4")
+        check(#W.casts == had + 1 and W.casts[#W.casts] == "spell:502", "with the flyout open that button picks the icon: "
+            .. tostring(W.casts[#W.casts]))
+        press(3)
+        W.shiftKey = true
+        keyButton.scripts.OnMouseDown(keyButton, "MiddleButton")
+        W.shiftKey = nil
+        check(flyout.entries[3].key == "SHIFT-BUTTON3", "the middle button with a modifier held: that button with the modifier")
+        keyButton.scripts.OnMouseDown(keyButton, "Button5")
+        check(flyout.entries[3].key == "SHIFT-BUTTON3", "with no key waiting a mouse button pressed on it sets nothing")
+        press(3, "RightButton")
+        check(flyout.entries[3].key == nil and text(3) == "3", "and a right-click gives the icon its spot's key back")
+    end
     press(3)
     press(1)
     check(K.Waiting() ~= nil and K.Waiting().i == 1 and text(3) == "3" and text(1) == "Press a key",

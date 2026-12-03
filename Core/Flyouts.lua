@@ -768,6 +768,12 @@ local ENTRY_WRAP = [[
     -- out of a fight a mouse click with something carried sets it down on this icon, as on a bar slot,
     -- and casts nothing (in a fight nothing says what the cursor holds)
     if button == "LeftButton" and owner:GetAttribute("carrying") and not PlayerInCombat() then return false end
+    -- hovered in the game's Quick Keybind Mode, a mouse button other than the left and the right is the key
+    -- being set for this icon (UI/Keys.lua) and casts nothing, as the game's own bar buttons cast nothing then
+    if owner:GetAttribute("binding") and button ~= "LeftButton" and button ~= "RightButton" and button ~= "Key"
+        and not PlayerInCombat() then
+        return false
+    end
 ]] .. MOUSECAST .. [[
     if button == "LeftButton" or button == "RightButton" then
         if down then
@@ -1361,6 +1367,10 @@ local function EntryButton(unit, i)
     root:WrapScript(entry, "OnReceiveDrag", LAND)
     entry:HookScript("OnEnter", EntryTip)
     entry:HookScript("OnLeave", HideTip)
+    -- a mouse button pressed on it while its key is being set is the key (UI/Keys.lua)
+    entry:HookScript("OnMouseDown", function(self, button)
+        if ns.Keys then ns.Keys.Mouse(self, button) end
+    end)
     -- the game's dark slot, seen at the icon's cut corners
     entry.back = entry:CreateTexture(nil, "BACKGROUND", nil, -1)
     entry.back:SetAtlas(Art.NAMES.back)
@@ -3161,6 +3171,15 @@ function F.SetKey(flyout, i, key, pad)
     -- the open one's picks are bound by the snippet: run it again
     if shown then F.Show(unit.index) end
     return true
+end
+
+-- While an icon is hovered in the game's Quick Keybind Mode, a mouse button other than the left and the right
+-- pressed on it is the key being set and casts nothing (ENTRY_WRAP). Not said in a fight: nothing is set then.
+function F.Binding(on)
+    local want = on and true or nil
+    if root and not InCombatLockdown() and root:GetAttribute("binding") ~= want then
+        root:SetAttribute("binding", want)
+    end
 end
 
 -- Every icon's own key and pad button as they are now (F.Keys), and put back as they were then (F.SetKeys): for

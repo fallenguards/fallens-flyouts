@@ -539,6 +539,8 @@ W.CHANGES = {
                 "with its own spell to set down elsewhere, as on any bar button.",
             "A flyout moved to another slot no longer jumps to a second button that holds the same spell.",
             "\"Cancel\" in Quick Keybind Mode now also undoes the flyout keys set in it.",
+            "Mouse buttons 3 and up can now be a flyout icon's key, set under \"Flyout keys\" in the settings " ..
+                "or in Quick Keybind Mode.",
         } },
     } },
     { version = "1.1.11", date = "2026-12-02", parts = {
