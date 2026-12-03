@@ -5,6 +5,7 @@
 ### Fixed
 - A spell dropped on a flyout's bar button takes that spot, and the flyout comes onto the cursor with its own spell to set down elsewhere, as on any bar button.
 - A flyout moved to another slot no longer jumps to a second button that holds the same spell.
+- A flyout picked up from its bar button now shows the same icon on the cursor as it did on the bar.
 - "Cancel" in Quick Keybind Mode now also undoes the flyout keys set in it.
 - Mouse buttons 3 and up and the mouse wheel can now be a flyout icon's key, set under "Flyout keys" in the settings or in Quick Keybind Mode.
 - A long key name on a flyout icon is now cut at the icon's edge, as on the game's own bar buttons.

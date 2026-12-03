@@ -1929,6 +1929,45 @@ function F.Lead(flyout, entry)
     return true
 end
 
+-- Lifting a flyout's bar button: the cursor gets the button's shown icon, not the held ability's.
+-- Out of a fight only; set down, the button holds that icon under the same picture.
+function F.Carry(flyout)
+    if InCombatLockdown() or not flyout or flyout.auto or not flyout.main then return false end
+    local shown
+    local last = flyout.last
+    if type(last) == "table" and F.ShowsLast(flyout) then
+        for _, entry in ipairs(flyout.entries or {}) do
+            if not shown and Same(entry, last) then shown = entry end
+        end
+    end
+    if not shown and flyout.icon then
+        for _, entry in ipairs(flyout.entries or {}) do
+            if not shown and F.Icon(entry) == flyout.icon then shown = entry end
+        end
+    end
+    local was = flyout.main
+    if not shown or Same(shown, was) then return false end
+    -- Onto the cursor in the place of what the game put there. Nothing is taken off the cursor first: a client
+    -- that will not have it leaves the cursor as it was, and nothing is lost. Should the cursor be left empty
+    -- all the same, what the button held is put back on it; and failing that too the flyout is said to be gone
+    -- from the hand (second answer), so it waits for its ability and is not removed.
+    Pickup(shown)
+    local now = ns.Drop and ns.Drop.Carried()
+    if not (now and Same(now, shown)) then
+        if not GetCursorInfo() then Pickup(was) end
+        local empty = not GetCursorInfo()
+        ns.Log(("carry: the cursor did not take %s for %s; it %s"):format(Name(shown), Name(was),
+            empty and "is empty: the flyout waits" or "holds what it held"))
+        return false, empty
+    end
+    flyout.main = Copy(shown)
+    if not flyout.first then flyout.first = Copy(was) end
+    if Same(flyout.first, shown) then flyout.first = nil end
+    ns.Log(("carry: the button of %s was lifted showing %s: the cursor holds that one, the flyout's own now")
+        :format(Name(was), Name(shown)))
+    return true
+end
+
 -- The button's own again: no icon of the player's choosing, and the ability it had before another of
 -- the flyout's was put on it, when that one is still in the flyout.
 function F.Reset(flyout)
@@ -3772,9 +3811,16 @@ local function Lifted()
         if flyout.main and Same(flyout.main, carried) and not Run(flyout).lost and not F.Sleeps(flyout) then
             local held = Bars.Named(flyout.host)
             if not (held and Bars.Holds(held, flyout.main)) then
-                -- the buttons that hold the same ability already are not where it goes (F.Follow)
-                if not inHand[flyout] then Run(flyout).apart = Bars.Holders(flyout.main) end
-                inHand[flyout] = true
+                local gone = false
+                if not inHand[flyout] then
+                    -- the cursor carries what the button showed, the flyout's own from here on (F.Carry)
+                    gone = select(2, F.Carry(flyout)) == true
+                    -- the buttons that hold the same ability already are not where it goes (F.Follow)
+                    Run(flyout).apart = Bars.Holders(flyout.main)
+                end
+                -- left with nothing on the cursor by no hand of the player's: it waits, as one whose ability
+                -- left the bars by no hand
+                if not gone then inHand[flyout] = true end
             end
         end
     end
