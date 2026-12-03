@@ -553,6 +553,7 @@ W.CHANGES = {
                 "middle, and goes in beside it when dropped on its edge, as out of combat.",
             "In combat, an icon moved inside its flyout now trades places with the icon it is dropped on, or " ..
                 "goes in beside it when dropped on its edge, as out of combat.",
+            "In combat, an ability dropped between two flyout icons now goes in between them. It was lost.",
             "The right-click window of a flyout's bar button now opens in combat too. An ability picked there " ..
                 "for the button shows at once and goes on the button when combat ends.",
             "A flyout's arrow now moves in while the flyout is open in combat too, and the tooltip hints show " ..

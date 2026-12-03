@@ -7477,6 +7477,110 @@ do
         check(calm == "9950 9901 9902 9903 9904" and during == calm and standing == calm and ids() == calm,
             ("let go on the plus: out of a fight %s; in one %s (standing %s), after it %s"):format(calm, during, standing, ids()))
     end
+    -- Let go in the space between two icons. Out of a fight it goes in between them. In a fight the mouse is on
+    -- neither icon there, and what was let go fell through the flyout: an icon's reach takes in half that space
+    -- at each end, the nearer icon is run, and the side is read off the strip.
+    do
+        fresh()
+        local hit, upright = unit.entries[2].hit, unit.way == "UP" or unit.way == "DOWN"
+        local half = Art.NEXT / 2
+        check(hit ~= nil and hit[1] == (upright and 0 or -half) and hit[2] == hit[1] and hit[3] == (upright and -half or 0)
+            and hit[4] == hit[3], "an icon's reach takes in half the space to its neighbor at each end of it, along the flyout")
+        -- the mouse on the strip that many places along it, as the game tells the secure code
+        local function strip(r)
+            local long = root().attrs["mlong" .. f]
+            local g = (Art.FIRST - Art.NEXT / 2 + r * (Art.ICON + Art.NEXT)) / long
+            if unit.way == "UP" then
+                unit.menu.mouseAt = { 0.5, g }
+            elseif unit.way == "DOWN" then
+                unit.menu.mouseAt = { 0.5, 1 - g }
+            elseif unit.way == "RIGHT" then
+                unit.menu.mouseAt = { g, 0.5 }
+            else
+                unit.menu.mouseAt = { 1 - g, 0.5 }
+            end
+        end
+        -- its own icon in place `a`, let go between the icons in places `x` and `x + 1` (as they stood at first)
+        local function calmBetween(a, x)
+            fresh()
+            F.Show(unit.index)
+            W.mouseDown = true
+            local mover = unit.entries[a]
+            mover.scripts.OnDragStart(mover)
+            W.mouseX, W.mouseY = point(x)
+            Move.Tick(0.1)
+            W.mouseDown = false
+            Move.Tick(0.02)
+            for _ = 1, 40 do Move.Step(0.02) end
+            flushAll()
+            return ids()
+        end
+        local function fightBetween(a, x, onFirst)
+            fresh()
+            fight(true)
+            click(nine, true); click(nine, false)
+            local mover, first, second = unit.entries[a], unit.entries[x], unit.entries[x + 1]
+            DragOff(mover)
+            flushAll()
+            -- the space between the two as they stand now, the mouse on neither icon
+            strip(first.attrs.ffspot)
+            DropOn(onFirst and first or second)
+            unit.menu.mouseAt = nil
+            flushAll()
+            local during, standing = ids(), stood()
+            fight(false)
+            flyout, unit = F.At("ActionButton9")
+            f = unit and unit.index
+            return during, standing, flyout and ids() or "no flyout"
+        end
+        for _, case in ipairs({ { 1, 3 }, { 4, 1 }, { 1, 2 }, { 4, 2 } }) do
+            local a, x = case[1], case[2]
+            local calm = calmBetween(a, x)
+            for _, onFirst in ipairs({ true, false }) do
+                local during, standing, after = fightBetween(a, x, onFirst)
+                check(during == calm and standing == calm and after == calm,
+                    ("its own icon %d let go between icons %d and %d (within reach of the %s): out of a fight %s; in one %s "
+                        .. "(standing %s), after it %s"):format(a, x, x + 1, onFirst and "first" or "second", calm, during,
+                        standing, after))
+            end
+        end
+        for x = 1, 3 do
+            fresh()
+            F.Show(unit.index)
+            W.cursor = { "spell", 7, "spell", 9950, 9950 }
+            fire("CURSOR_CHANGED")
+            flushAll()
+            W.mouseX, W.mouseY = point(x)
+            local icon = unit.entries[x]
+            icon.scripts.OnEnter(icon)
+            local p = Move.Preview()
+            p.tab.over, p.catcher.over = false, true
+            Move.Tick(0.1)
+            p.catcher.scripts.OnReceiveDrag(p.catcher)
+            flushAll()
+            local calm = ids()
+            for _, onFirst in ipairs({ true, false }) do
+                fresh()
+                fight(true)
+                click(nine, true); click(nine, false)
+                W.cursor = { "spell", 7, "spell", 9950, 9950 }
+                fire("CURSOR_CHANGED")
+                strip(x)
+                DropOn(unit.entries[onFirst and x or x + 1])
+                unit.menu.mouseAt = nil
+                flushAll()
+                local during, standing, carried = ids(), stood(), held()
+                drop()
+                fight(false)
+                flyout, unit = F.At("ActionButton9")
+                f = unit and unit.index
+                check(during == calm and standing == calm and carried == "nothing" and flyout ~= nil and ids() == calm,
+                    ("an ability from elsewhere let go between icons %d and %d (within reach of the %s): out of a fight %s; "
+                        .. "in one %s (standing %s), the cursor holding %s"):format(x, x + 1, onFirst and "first" or "second",
+                        calm, during, standing, carried))
+            end
+        end
+    end
     -- a full flyout takes what comes from elsewhere in an icon's place wherever on the icon it is let go
     do
         fresh()
