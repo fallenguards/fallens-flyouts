@@ -205,6 +205,7 @@ local HOST_WRAP = [[
 -- In a fight a flyout follows its ability dropped on another button; the button left is `adrift`.
 -- OnReceiveDrag wrap: "message" lets the game place what is carried, then runs the after body.
 local DROP_BEFORE = [[
+    setdown, setwhat = nil, nil
     return "message", "drop"
 ]]
 -- the flyout `mine` hung on this button (`self`, `name`), with this button's keys
@@ -668,6 +669,8 @@ local SWAP = CARRIED .. [[
     self:SetAttribute("fhelp", help or nil)
     self:SetAttribute("fharm", harm or nil)
     owner:SetAttribute("holds" .. f, has .. mark .. ";")
+    -- set down by a press that became a drag (LIFT): what the icon held is on the cursor at the release
+    if pressed then setwhat = gone end
     owner:CallMethod("Swapped", self:GetName(), kind, id, part)
     -- a toy comes onto the cursor as an item by its number, which the game picks up from the Toy Box
     if was == "toy" then return "clear", "item", back end
@@ -711,6 +714,20 @@ F.WHERE = ([[
     tostring(Art.FIRST - Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
 local LAND = [[
     if not (kind and PlayerInCombat()) then return end
+    -- The release of a press that set down on this icon what was carried (LIFT, below): what that left on the
+    -- cursor is not set down a second time.
+    if setdown and not pressed then
+        local here, what = setdown == self:GetName(), setwhat
+        setdown, setwhat = nil, nil
+        if here and what then
+            local now = value
+            if kind == "spell" then
+                local _, spell = ...
+                now = spell
+            end
+            if what == kind .. ":" .. tostring(now) then return false end
+        end
+    end
     local f = self:GetAttribute("fffly")
     local mover = lifted and owner:GetFrameRef(lifted)
     local left = liftedAt
@@ -766,6 +783,27 @@ local LAND = [[
     owner:CallMethod("Landed", f, to, back, home, part)
     return "clear"
 ]]
+-- A press on an icon with something carried, the mouse moved before it is let go. The game calls that a drag
+-- begun on the icon, and LIFT took the icon off its flyout: what was carried was thrown away for it, and a flyout
+-- of two was no flyout any more. Out of a fight such a press sets down what is carried, on the icon (UI/Move.lua,
+-- M.Start; F.Dropped). The game tells this code what the cursor holds at a drag's start as it does at a drop
+-- (Wrapped_Drag), so with the cursor full it does here what a drop on the icon does (LAND). The release that
+-- follows is a drop on the same icon of what that left on the cursor, and is let be (`setdown`, `setwhat`).
+LIFT = [[
+    if kind and PlayerInCombat() then
+        local pressed = true
+        do
+            local now = value
+            if kind == "spell" then
+                local _, spell = ...
+                now = spell
+            end
+            setdown, setwhat = self:GetName(), kind .. ":" .. tostring(now)
+        end
+        owner:CallMethod("Pressed", self:GetName(), kind)
+]] .. LAND .. [[
+    end
+]] .. LIFT
 -- A pick key acts on its press and shuts on its release, unless the
 -- flyout's key is still held. The mouse acts on its release, as on the
 -- game's own flyouts: its press may be the start of a move, and a press
@@ -792,6 +830,7 @@ local MOUSECAST = [[
 -- Right-click casts like left, on release, with its button, so [button:2] macros work.
 -- An icon comes off by a drag off the flyout, as off a bar.
 local ENTRY_WRAP = [[
+    if down then setdown, setwhat = nil, nil end
     -- out of a fight a mouse click with something carried sets it down on this icon, as on a bar slot,
     -- and casts nothing. In a fight the game's own word says the cursor is full ([cursor], HOST_WRAP) but not
     -- with what: the click casts nothing there either, and what is carried goes in by a drag let go on the icon.
@@ -1092,6 +1131,8 @@ local function Build()
     root.Refused = function(_, ...) xpcall(F.Refused, geterrorhandler(), ...) end
     root.Swapped = function(_, ...) xpcall(F.Swapped, geterrorhandler(), ...) end
     root.Paged = function(_, ...) xpcall(F.Paged, geterrorhandler(), ...) end
+    root.Pressed = function(_, name, kind) Tell("pressed", name, kind) end
+    root.Cursor = function(_, state, asked) Tell("cursor", state, asked) end
     for i, key in ipairs(CLOSE_KEYS) do root:SetAttribute("ckey" .. i, key) end
     root:SetAttribute("ckeys", #CLOSE_KEYS)
     root:SetAttribute("units", 0)
@@ -2842,6 +2883,7 @@ function F.Apply()
     root:SetAttribute("twice", F.Twice() or nil)
     root:SetAttribute("cursors", F.CursorTold() or nil)
     F.PageWrap()
+    F.CursorWatch()
     for lead in pairs(mains) do
         if not leads[lead] then root:SetAttribute("main-" .. lead, nil) end
     end
@@ -4204,6 +4246,18 @@ do
     function F.CursorSays()
         if not F.CursorTold() then return nil end
         return (SecureCmdOptionParse("[cursor] 1; 0"))
+    end
+    local WATCHER, watcher = "FallensFlyoutsCursor", nil
+    function F.CursorWatch()
+        if watcher or InCombatLockdown() or not root or not F.CursorTold() then return end
+        watcher = CreateFrame("Frame", WATCHER, UIParent, "SecureHandlerStateTemplate")
+        watcher:Hide()
+        watcher:SetFrameRef("root", root)
+        watcher:SetAttribute("_onstate-ffcursor", [[
+            self:GetFrameRef("root"):CallMethod("Cursor", newstate, SecureCmdOptionParse("[cursor] 1; 0"))
+        ]])
+        local ok = pcall(RegisterStateDriver, watcher, "ffcursor", "[cursor] 1; 0")
+        ns.Log(("cursor: the game's own word for a full cursor is followed by a state driver: %s"):format(tostring(ok)))
     end
 end
 

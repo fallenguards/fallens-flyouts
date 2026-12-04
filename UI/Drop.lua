@@ -328,3 +328,10 @@ events:SetScript("OnEvent", function(_, event)
     end
     Refresh()
 end)
+
+-- A flyout moved in a fight with the cursor still full: redraw the marks.
+F.Watch(function(what)
+    if (what ~= "moved" and what ~= "unhung") or not InCombatLockdown() then return end
+    lastKind = nil
+    Refresh()
+end)
