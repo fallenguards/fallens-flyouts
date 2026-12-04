@@ -338,3 +338,13 @@ events:SetScript("OnEvent", function(_, event)
     end
     Refresh()
 end)
+
+-- A flyout moved in a fight with something still carried: lifted off its button, set down on another, or put
+-- back by a swap that left another ability on the cursor. The marks were those of the moment the cursor filled,
+-- and what is carried after a swap is of the same kind as before it, so nothing drew them again: a flyout set
+-- down in a fight had no plus until the cursor was emptied and filled once more (seen on his hunter, 2026-12-04).
+F.Watch(function(what)
+    if (what ~= "moved" and what ~= "unhung") or not InCombatLockdown() then return end
+    lastKind = nil
+    Refresh()
+end)

@@ -303,7 +303,8 @@ function Frame:SetAttribute(k, v)
     -- a state handler frame (SecureHandler_StateOnAttributeChanged): its snippet for that state
     local stateid = type(k) == "string" and k:match("^state%-(.+)")
     local onstate = stateid and self.protected and self.attrs["_onstate-" .. stateid]
-    if onstate then RunAttributeWrap(self, { before = onstate }, stateid, v) end
+    -- (its body is told "self,stateid,newstate")
+    if onstate then RunStateSnippet(self, onstate, stateid, v) end
 end
 function Frame:GetAttribute(k) return self.attrs[k] end
 -- the game's icon window's parts are told which window they belong to
@@ -1493,6 +1494,8 @@ local function boot(alone)
         if k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt" then
             return rawget(t, k)
         end
+        -- `pressed` is a local of the snippet run at a drag's start, and never set in any other
+        if k == "setdown" or k == "setwhat" or k == "pressed" then return rawget(t, k) end
         if asks[k] then return asks[k] end
         error("snippet read of a missing global: " .. tostring(k))
     end })
@@ -1563,6 +1566,10 @@ function RunAttributeWrap(frame, wrapped, name, value)
     if not frame.protected then return end
     secureRun(frame, wrapped.before, "self, name, value, owner", frame, name, value, wrapped.header)
 end
+-- a state handler's snippet for one of its states (the client's SecureHandler_StateOnAttributeChanged)
+function RunStateSnippet(frame, body, stateid, value)
+    secureRun(frame, body, "self, stateid, newstate", frame, stateid, value)
+end
 -- a frame's own snippet, run by secure code (the client's RunAttribute)
 function Frame:RunAttribute(attribute)
     local body = self.attrs[attribute]
@@ -1584,12 +1591,16 @@ function ResolveDrivers()
         if n then return (W.bonus or 0) == tonumber(n) end
         n = cond:match("^bar:(%d)$")
         if n then return (W.barPage or 1) == tonumber(n) end
+        -- something is carried: the game's own word for it (SecureCmdOptionParse above)
+        if cond == "cursor" then return W.cursor ~= nil end
         return cond == ""
     end
     for _, driver in ipairs(W.drivers or {}) do
         local value
         for clause in driver.conditions:gmatch("[^;]+") do
-            local cond, v = clause:match("^%[(.-)%](.*)$")
+            -- the spaces around a clause and its value are not part of them
+            clause = clause:match("^%s*(.-)%s*$")
+            local cond, v = clause:match("^%[(.-)%]%s*(.*)$")
             if not cond then cond, v = "", clause end
             if value == nil and holds(cond) then value = v end
         end
@@ -1628,16 +1639,26 @@ end
 -- (The client's Wrapped_Drag: a body before that answers "message" lets the frame's own handler run and then
 -- runs the body after, with that message. A bar button's own handler lifts what it holds onto the cursor, with
 -- the bars locked only while the game's key for it is held: ActionButton.lua, OnDragStart.)
+-- (The body is told all that GetCursorInfo gives at a drag's start too, "self,button,kind,value,...": the cursor
+-- can be full already, of what an earlier swap left on it, and a press with the mouse moved is a drag begun.)
+local function secureLift(frame, body, header, ...)
+    local fn = assert(load("local owner = ...\nreturn (function(self, button, kind, value, ...)\n" .. body
+        .. "\nend)(select(2, ...))", frame.name, "t", W.env))
+    W.secure = true
+    local ok, a, b, c = pcall(fn, header, frame, "LeftButton", ...)
+    W.secure = false
+    if not ok then error(a, 0) end
+    return a, b, c
+end
 function DragOff(frame)
     local wrapped, message = frame.wraps and frame.wraps.OnDragStart, nil
     if wrapped and wrapped.before then
-        local kind, value = secureRun(frame, wrapped.before, "self, button, kind, value, owner", frame, "LeftButton",
-            GetCursorInfo(), nil, wrapped.header)
+        local kind, value, more = secureLift(frame, wrapped.before, wrapped.header, GetCursorInfo())
         if kind == false then return end
         if kind == "message" then
             message = value
         elseif kind then
-            return pickupAny(kind, value)
+            return pickupAny(kind, value, more)
         end
     end
     if frame.action then

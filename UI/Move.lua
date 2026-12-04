@@ -825,6 +825,10 @@ function M.Start(frame, driven)
     local unit, i = frame.flyoutUnit, frame.entryIndex
     local flyout = unit and unit.flyout
     if moving or not (flyout and flyout.entries[i]) then return false end
+    -- A press with something carried is that being set down on the icon, though the mouse moved before the
+    -- release: the icon is not lifted for it. Out of a fight the release sets it down (F.Dropped), in one the
+    -- secure code has by now (Core/Flyouts.lua, LIFT).
+    if not driven and GetCursorInfo() then return false end
     -- icons around their button have no line to slide along: they are arranged in the settings
     if unit.radial then return false end
     if not driven and F.BarsLocked() and not IsModifiedClick("PICKUPACTION") then return false end

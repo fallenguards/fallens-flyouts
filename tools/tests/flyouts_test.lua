@@ -7673,6 +7673,84 @@ do
                     standing, carried, after))
         end
     end
+    -- The same ability, on the cursor with no mouse button held (what a swap leaves there), set down by a press on
+    -- the icon with the mouse moved before the release: the game takes that for a drag begun on the icon and
+    -- tells the secure code what the cursor holds. In a fight the icon was lifted off its flyout for it and what
+    -- was carried thrown away. It is set down as a drop there is, and the release that follows, a drop on the
+    -- same icon of what that left on the cursor, sets nothing down a second time.
+    local function fightPress(b, part)
+        fresh()
+        fight(true)
+        click(nine, true); click(nine, false)
+        W.cursor = { "spell", 7, "spell", 9950, 9950 }
+        fire("CURSOR_CHANGED")
+        local target = unit.entries[b]
+        on(target, part)
+        click(target, true)
+        DragOff(target)
+        flushAll()
+        if GetCursorInfo() then DropOn(target) end
+        target.mouseAt = nil
+        flushAll()
+        local during, standing, carried = ids(), stood(), held()
+        drop()
+        fight(false)
+        flyout, unit = F.At("ActionButton9")
+        f = unit and unit.index
+        return during, standing, carried, flyout and ids() or "no flyout"
+    end
+    for b = 1, 4 do
+        for _, where in ipairs(PARTS) do
+            local calm, calmHeld = calmAdd(b, where[2])
+            local casts = #W.casts
+            local during, standing, carried, after = fightPress(b, where[2])
+            check(during == calm and standing == calm and after == calm and carried == calmHeld and #W.casts == casts,
+                ("an ability on the cursor set down by a press on %s of icon %d, the mouse moved before the release: "
+                    .. "as let go there out of a fight (%s, the cursor holding %s); in one %s (standing %s), the cursor "
+                    .. "holding %s, after it %s"):format(where[1], b, calm, calmHeld, during, standing, carried, after))
+        end
+    end
+    -- one the flyout holds already: nothing changes, and it is refused once, not at the press and at the release
+    do
+        fresh()
+        fight(true)
+        click(nine, true); click(nine, false)
+        W.cursor = { "spell", 7, "spell", 9903, 9903 }
+        fire("CURSOR_CHANGED")
+        local target, said = unit.entries[2], #W.errors
+        on(target, 0.5)
+        click(target, true)
+        DragOff(target)
+        if GetCursorInfo() then DropOn(target) end
+        target.mouseAt = nil
+        flushAll()
+        check(ids() == "9901 9902 9903 9904" and stood() == "9901 9902 9903 9904" and held() == "9903"
+            and #W.errors == said + 1 and W.errors[#W.errors] == "That is in the flyout already.",
+            "one the flyout holds already, pressed on an icon in a fight: nothing moves, it stays on the cursor, and it "
+            .. "is refused once: " .. ids() .. ", " .. tostring(#W.errors - said) .. " said")
+        drop()
+        fight(false)
+        flyout, unit = F.At("ActionButton9")
+        f = unit.index
+    end
+    -- out of a fight too a press with something carried lifts no icon: the release sets it down
+    do
+        fresh()
+        F.Show(unit.index)
+        W.cursor = { "spell", 7, "spell", 9950, 9950 }
+        fire("CURSOR_CHANGED")
+        flushAll()
+        local icon = unit.entries[2]
+        icon.scripts.OnDragStart(icon)
+        check(Move.Moving() == nil and ids() == "9901 9902 9903 9904",
+            "out of a fight a press on an icon with an ability carried lifts no icon, the mouse moved or not")
+        drop()
+        if Move.Preview() then Move.PreviewEnd() end
+        icon.scripts.OnDragStart(icon)
+        check(Move.Moving() ~= nil, "and with the cursor empty a drag on it lifts it, as ever")
+        Move.Cancel()
+        flushAll()
+    end
     -- let go on the plus: by the button, in a fight (the plus stands on the arrow there) as out of one
     do
         fresh()
@@ -7962,6 +8040,81 @@ do
         fight(false)
     end
 
+    -- A flyout moved in a fight with an ability still on the cursor has its plus where it stands now. Seen on his
+    -- hunter (2026-12-04): a flyout's button lifted, set down on another button, lifted again and put back by a
+    -- swap, which left another ability on the cursor: no plus on it, the marks being those of the moment the
+    -- cursor filled, and what a swap leaves on the cursor being of the same kind as what it took.
+    do
+        local Drop = NS.Drop
+        local function plus(name)
+            local tab = Drop.Tab(name)
+            return tab ~= nil and tab:IsShown() and tab.point ~= nil and tab.point[2] == W.frames[name]
+        end
+        local function marks() return ("9 %s, 10 %s"):format(tostring(plus("ActionButton9")), tostring(plus("ActionButton10"))) end
+        start()
+        fight(true)
+        carry(9850)
+        check(marks() == "9 true, 10 false", "in a fight, an ability carried: the plus stands on the flyout's button: " .. marks())
+        -- let go on the flyout's own button: the ability takes it, the flyout is on no button, its ability carried
+        DropOn(nine)
+        flushAll()
+        check(select(4, GetCursorInfo()) == 9801 and marks() == "9 false, 10 false",
+            "its button taken by the ability let go on it, the flyout is on no button, and no plus stands for it: " .. marks())
+        -- set down on the empty button: the cursor is empty, and no plus stands
+        DropOn(ten)
+        flushAll()
+        check(GetCursorInfo() == nil and F.At("ActionButton10") ~= nil and marks() == "9 false, 10 false",
+            "set down on another button the flyout is there, and with the cursor empty no plus stands: " .. marks())
+        -- lifted again and put back on the first button, which holds the other ability: that one is on the cursor
+        DragOff(ten)
+        flushAll()
+        check(select(4, GetCursorInfo()) == 9801 and marks() == "9 false, 10 false", "lifted again, it is on no button: " .. marks())
+        DropOn(nine)
+        flushAll()
+        check(select(4, GetCursorInfo()) == 9850 and F.At("ActionButton9") ~= nil and marks() == "9 true, 10 false",
+            "put back by a swap that leaves the other ability on the cursor, the flyout has its plus where it stands "
+            .. "now: " .. marks())
+        -- and that ability let go on the plus goes in, by the button
+        local flyout, unit = F.At("ActionButton9")
+        DropOn(unit.opener)
+        flushAll()
+        local ids = {}
+        for i, e in ipairs(flyout.entries) do ids[i] = tostring(e.id) end
+        check(GetCursorInfo() == nil and table.concat(ids, " ") == "9850 9801 9802 9803",
+            "let go on that plus it is added to the flyout: " .. table.concat(ids, " "))
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        fight(false)
+    end
+
+    -- The game's own word for a full cursor is followed by a state driver, and what the game's manager tells the
+    -- secure code of it, in a fight, is passed on to whoever watches: on his hunter the addon's plain code was
+    -- answered "empty" in a fight with a spell carried, so what the secure code is told there has to be seen.
+    do
+        local told = {}
+        F.Watch(function(what, state, asked)
+            if what == "cursor" then told[#told + 1] = tostring(state) .. "/" .. tostring(asked) end
+        end)
+        local watcher = W.frames.FallensFlyoutsCursor
+        check(watcher ~= nil and watcher.protected == true and watcher.attrs["_onstate-ffcursor"] ~= nil,
+            "the condition is followed by a state driver on a frame of the addon's own")
+        start()
+        fight(true)
+        local before = #told
+        carry(9850)
+        ResolveDrivers()
+        check(#told == before + 1 and told[#told] == "1/1",
+            "in a fight, an ability carried: the watcher is told the driver's state and what the secure code was "
+            .. "answered when it asked: " .. tostring(told[#told]))
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        ResolveDrivers()
+        check(#told == before + 2 and told[#told] == "0/0", "and again when the cursor is empty: " .. tostring(told[#told]))
+        fight(false)
+    end
+
     -- A client that does not know the game's word for a full cursor: it is asked once, at the login, and never
     -- again; in a fight a click with an ability carried opens the flyout as it did, and nothing is cast or lost.
     do
@@ -7977,9 +8130,9 @@ do
         for _, line in ipairs(W.chat) do
             if tostring(line):find("Unknown macro option", 1, true) then unknown = unknown + 1 end
         end
-        check(root().attrs.cursors == nil and unknown == 2,
-            "a client that does not know it is asked once (the game says so twice, for the two sides of the question): "
-                .. unknown)
+        check(root().attrs.cursors == nil and unknown == 2 and W.frames.FallensFlyoutsCursor == nil,
+            "a client that does not know it is asked once (the game says so twice, for the two sides of the question), "
+                .. "and no state driver follows it there: " .. unknown)
         nine, ten = W.frames.ActionButton9, W.frames.ActionButton10
         W.placed = {}
         W.base["9"], W.base["0"] = "ACTIONBUTTON9", "ACTIONBUTTON10"

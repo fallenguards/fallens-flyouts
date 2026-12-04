@@ -568,6 +568,10 @@ W.CHANGES = {
             "In combat, an ability on the cursor clicked onto a flyout's bar button now takes that spot, and " ..
                 "the flyout comes onto the cursor to set down elsewhere, as out of combat. It opened the flyout.",
             "In combat, clicking a flyout icon with an ability on the cursor no longer casts that icon.",
+            "In combat, a flyout moved to another button with an ability still on the cursor now has its plus " ..
+                "there. It had none until the cursor was emptied.",
+            "An ability on the cursor pressed onto a flyout icon now goes in even if the mouse moves before " ..
+                "it is let go. In combat that took the icon off the flyout, and the ability was lost.",
         } },
     } },
     { version = "1.1.11", date = "2026-12-02", parts = {
