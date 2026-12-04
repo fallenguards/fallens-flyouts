@@ -533,7 +533,7 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
-    { version = "1.1.12", date = "2026-12-03", parts = {
+    { version = "1.1.12", date = "2026-12-04", parts = {
         { name = "Changed", items = {
             "The right-click window of a flyout's bar button now has \"Last used ability\" as the first choice " ..
                 "in its row of icons, in place of the \"This flyout\" drop down on the \"Advanced settings\" tab.",
@@ -567,8 +567,6 @@ W.CHANGES = {
                 "in combat.",
             "In combat, a flyout moved to another button with an ability still on the cursor now has its plus " ..
                 "there. It had none until the cursor was emptied.",
-            "An ability on the cursor pressed onto a flyout icon now goes in even if the mouse moves before " ..
-                "it is let go. In combat that took the icon off the flyout, and the ability was lost.",
         } },
     } },
     { version = "1.1.11", date = "2026-12-02", parts = {
