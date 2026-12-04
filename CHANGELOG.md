@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.1.12] - 2026-12-03
+## [1.1.12] - 2026-12-04
 
 ### Changed
 - The right-click window of a flyout's bar button now has "Last used ability" as the first choice in its row of icons, in place of the "This flyout" drop down on the "Advanced settings" tab.
@@ -23,7 +23,6 @@
 - The right-click window of a flyout's bar button now opens in combat too. An ability picked there for the button shows at once and goes on the button when combat ends.
 - A flyout's arrow now moves in while the flyout is open in combat too, and the tooltip hints show in combat.
 - In combat, a flyout moved to another button with an ability still on the cursor now has its plus there. It had none until the cursor was emptied.
-- An ability on the cursor pressed onto a flyout icon now goes in even if the mouse moves before it is let go. In combat that took the icon off the flyout, and the ability was lost.
 
 ## [1.1.11] - 2026-12-02
 
