@@ -553,20 +553,6 @@ W.CHANGES = {
             "In Quick Keybind Mode, a mouse button can now be set as the key of a flyout's own bar button.",
             "A long key name on a flyout icon is now cut at the icon's edge, as on the game's own bar " ..
                 "buttons.",
-            "In combat, a flyout picked up from its bar button now comes off that button at once, as out of " ..
-                "combat.",
-            "In combat, an ability dropped on the plus now goes in first, by the button, as out of combat.",
-            "In combat, an ability dropped on a flyout icon now takes that icon's place when dropped on its " ..
-                "middle, and goes in beside it when dropped on its edge, as out of combat.",
-            "In combat, an icon moved inside its flyout now trades places with the icon it is dropped on, or " ..
-                "goes in beside it when dropped on its edge, as out of combat.",
-            "In combat, an ability dropped between two flyout icons now goes in between them. It was lost.",
-            "The right-click window of a flyout's bar button now opens in combat too. An ability picked there " ..
-                "for the button shows at once and goes on the button when combat ends.",
-            "A flyout's arrow now moves in while the flyout is open in combat too, and the tooltip hints show " ..
-                "in combat.",
-            "In combat, a flyout moved to another button with an ability still on the cursor now has its plus " ..
-                "there. It had none until the cursor was emptied.",
         } },
     } },
     { version = "1.1.11", date = "2026-12-02", parts = {
