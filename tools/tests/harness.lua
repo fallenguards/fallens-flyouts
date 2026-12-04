@@ -527,7 +527,8 @@ function SecureCmdOptionParse(text)
                         W.chat[#W.chat + 1] = "Unknown macro option: " .. cond
                         holds = false
                     end
-                    met = W.cursor ~= nil
+                    -- In a fight the game answers that nothing is carried, whatever is.
+                    met = W.cursor ~= nil and W.combat ~= true
                 elseif word == "combat" then
                     met = W.combat == true
                 else
@@ -1580,7 +1581,7 @@ function ResolveDrivers()
         n = cond:match("^bar:(%d)$")
         if n then return (W.barPage or 1) == tonumber(n) end
         -- something is carried: the game's own word for it (SecureCmdOptionParse above)
-        if cond == "cursor" then return W.cursor ~= nil end
+        if cond == "cursor" then return W.cursor ~= nil and W.combat ~= true end
         return cond == ""
     end
     for _, driver in ipairs(W.drivers or {}) do
