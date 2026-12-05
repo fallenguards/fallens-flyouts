@@ -11,6 +11,8 @@ ignore = {
 globals = {
     "FallensFlyoutsDB",
     "FallensFlyouts_AttachDevTools",
+    -- another addon's setup holds the welcome window (UI/Welcome.lua)
+    "FallensFlyoutsAPI",
     "FallensFlyouts_OnAddonCompartmentClick",
     -- the way in for our key layers addon
     "FallensFlyouts_KeyTarget",

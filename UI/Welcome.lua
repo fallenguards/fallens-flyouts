@@ -283,6 +283,12 @@ events:SetScript("OnEvent", function()
     if waiting then W.Check() end
 end)
 
+-- Another addon that walks a new player through a setup of its own says so before the login: a new install then
+-- owes no window and has no news to hear. The call names no addon.
+local held
+FallensFlyoutsAPI = FallensFlyoutsAPI or {}
+function FallensFlyoutsAPI.HoldWelcome() held = true end
+
 ns.OnStart(function()
     local db = FallensFlyoutsDB
     -- judged once: saved data that holds a flyout is not a new install
@@ -294,6 +300,7 @@ ns.OnStart(function()
         end
         db.welcome = has and DONE or OWED
     end
+    if db.welcome == OWED and held then db.welcome, db.seenVersion = DONE, W.Version() end
     if db.welcome == OWED then C_Timer.After(WAIT, W.Check) end
 end)
 

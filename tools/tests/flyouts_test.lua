@@ -5986,6 +5986,19 @@ do
     up = NS.Welcome.Frame()
     up.close.scripts.OnClick(up.close)
     check(FallensFlyoutsDB.welcome == "done" and not up:IsShown(), "so does its x")
+    -- another addon's setup takes its place (2026-12-05: "flyouts i feel shouldnt get a popup at all when installed
+    -- alongside this addon at same time"): said before the login, a new install owes nothing and hears no news
+    FallensFlyoutsDB = nil
+    char.guid, char.class, char.name = "Player-1-0000000W", "MAGE", "Tester W"
+    BEFORE_LOGIN = function() FallensFlyoutsAPI.HoldWelcome() end
+    boot()
+    BEFORE_LOGIN = nil
+    flushAll()
+    check(NS.Welcome.Frame() == nil and FallensFlyoutsDB.welcome == "done"
+        and FallensFlyoutsDB.seenVersion == NS.Welcome.Version(),
+        "held by another addon's setup: no window, done with, and this version counted as seen (no news line)")
+    login("Player-1-0000000W")
+    check(NS.Welcome.Frame() == nil, "nor at the next login")
     -- a login in a fight: it waits for the fight's end
     FallensFlyoutsDB = nil
     char.guid, char.class, char.name = "Player-1-0000000W", "MAGE", "Tester W"
