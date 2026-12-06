@@ -223,11 +223,18 @@ function Frame:SetupMenu(fill) self.fill = fill; self:GenerateMenu() end
 function Frame:GenerateMenu()
     local drop = self
     drop.rows, drop.Text = {}, drop.Text or region()
+    drop.dividers = 0
     local boxes, ticked = false, {}
     drop.fill(drop, { CreateRadio = function(_, label, isOn, pick, data)
-        drop.rows[#drop.rows + 1] = { label = label, pick = function() pick(data) end }
+        -- a row can be put out of use (the client's SetEnabled on a row of a menu): `off` then
+        local row = { label = label, pick = function() pick(data) end, data = data }
+        function row:SetEnabled(on) self.off = not on end
+        drop.rows[#drop.rows + 1] = row
         if isOn(data) then drop.Text:SetText(label) end
+        return row
     end,
+    -- a line between two groups of rows
+    CreateDivider = function() drop.dividers = (drop.dividers or 0) + 1 end,
     -- a box to tick: any number may be ticked, and the drop down reads what is, or its own words
     CreateCheckbox = function(_, label, isOn, pick, data)
         boxes = true

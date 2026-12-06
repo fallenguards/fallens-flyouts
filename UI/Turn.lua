@@ -247,6 +247,25 @@ end
 
 function T.Turning() return turning ~= nil end
 
+-- A flyout's shapes for a list of them (the Advanced side of its icon window): the one it has now, by its
+-- name among T.Shapes, and one of them given to it by that name.
+function T.Key(flyout)
+    local unit = flyout and F.UnitOf(flyout)
+    if not unit then return nil end
+    for _, shape in ipairs(T.Shapes(unit)) do
+        if Is(shape, unit) then return shape.key end
+    end
+end
+function T.Give(flyout, key)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local unit = flyout and F.UnitOf(flyout)
+    if not unit then return false end
+    for _, shape in ipairs(T.Shapes(unit)) do
+        if shape.key == key then return Set(unit, shape, false) end
+    end
+    return false
+end
+
 -- The next shape that fits, for those with no mouse to pull the grip: a
 -- flyout on the bars is stepped through its shapes one press at a time.
 function T.Next(flyout)
