@@ -540,6 +540,20 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.2.0", date = "2026-12-06", parts = {
+        { name = "Added", items = {
+            "A flyout's \"Advanced settings\" tab now sets the direction it opens and its icon keys, and, while " ..
+                "a controller is in use, which buttons pick its icons.",
+        } },
+        { name = "Changed", items = {
+            "\"Show the last one used on its button\" is now named \"Show the last used ability on its button\". " ..
+                "Its \"Default for all flyouts\" row has left the \"Advanced settings\" tab.",
+        } },
+        { name = "Fixed", items = {
+            "Hovering enemies no longer drops frames when a flyout's bar button is hidden or gone and a " ..
+                "mouseover macro is on the bars.",
+        } },
+    } },
     { version = "1.1.12", date = "2026-12-04", parts = {
         { name = "Changed", items = {
             "The right-click window of a flyout's bar button now has \"Last used ability\" as the first choice " ..

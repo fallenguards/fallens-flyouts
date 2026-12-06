@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.2.0] - 2026-12-06
+
+### Added
+- A flyout's "Advanced settings" tab now sets the direction it opens and its icon keys, and, while a controller is in use, which buttons pick its icons.
+
+### Changed
+- "Show the last one used on its button" is now named "Show the last used ability on its button". Its "Default for all flyouts" row has left the "Advanced settings" tab.
+
+### Fixed
+- Hovering enemies no longer drops frames when a flyout's bar button is hidden or gone and a mouseover macro is on the bars.
+
 ## [1.1.12] - 2026-12-04
 
 ### Changed
