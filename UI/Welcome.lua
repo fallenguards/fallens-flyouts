@@ -540,6 +540,11 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.2.1", date = "2026-12-06", parts = {
+        { name = "Fixed", items = {
+            "Transmog outfits can now go in flyouts, like mounts and gear sets.",
+        } },
+    } },
     { version = "1.2.0", date = "2026-12-06", parts = {
         { name = "Added", items = {
             "A flyout's \"Advanced settings\" tab now sets the direction it opens and its icon keys, and, while " ..
