@@ -983,6 +983,11 @@ function GetMacroInfo(x)
     end
     return "Macro" .. tostring(x), 1234
 end
+-- a macro's place in the list by its name, 0 for none (the client's own answer)
+function GetMacroIndexByName(name)
+    local m, at = macroAt(name)
+    return m and at or 0
+end
 function GetNumMacros()
     if W.macros or W.shared then return #macroList(), 0 end
     return 0, 0
