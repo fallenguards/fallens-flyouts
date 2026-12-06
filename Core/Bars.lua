@@ -1,7 +1,7 @@
 local _, ns = ...
 -- luacheck: read globals UIParent GetTime GetBindingAction EnumerateFrames HasAction GetActionInfo GetActionText
 -- luacheck: read globals issecretvalue GetNumMacros GetMacroInfo GetMacroSpell C_Spell C_MountJournal PlayerHasToy
--- luacheck: read globals C_PetJournal C_ToyBox C_EquipmentSet
+-- luacheck: read globals C_PetJournal C_ToyBox C_EquipmentSet C_TransmogOutfitInfo C_ActionBar Constants
 
 -- Action buttons, whoever made them, found by what they are.
 local B = {}
@@ -441,6 +441,9 @@ local function Read(slot)
         kind = "mount"
     elseif kind == "summonpet" then
         kind = "battlepet"
+    elseif B.BareGear(slot) then
+        -- the game's Show Equipped Gear, which it carries as the outfit numbered 0
+        kind, id = "outfit", 0
     end
     if KINDS[kind] and not KINDS[kind].Known(id) then return nil end
     return kind, id
@@ -556,6 +559,75 @@ KINDS.equipmentset = {
         if id and C_EquipmentSet.PickupEquipmentSet then C_EquipmentSet.PickupEquipmentSet(id) end
     end,
 }
+
+-- A transmog outfit, by its number. A player's report (2026-12-06): "This doesn't seem to support icons used for
+-- Transmog?" As the game's own code has it: the Transmogrify window and the spellbook put an outfit on the
+-- cursor as "outfit" and its number (C_TransmogOutfitInfo.PickupOutfit), a bar slot keeps it the same way, the
+-- tooltip has the game's own SetOutfit, and a button puts one on by the game's "outfit" action, which goes by
+-- the outfit's place in the player's list and takes the outfit off again when it is the one worn. The game's
+-- Show Equipped Gear is carried as the outfit numbered 0: it has a spell's name, picture and tooltip, and the
+-- same action told to clear. All of them share the sweep of one spell, the game's own for putting an outfit on.
+local function OutfitSpell(which)
+    local consts = Constants and Constants.TransmogOutfitDataConsts
+    local spell = consts and consts[which]
+    if type(spell) ~= "number" or Secret(spell) then return nil end
+    return spell
+end
+-- its name, its picture, its place in the list, whether the game has it switched off just now (all but its own
+-- during a transmog event of the game's), and for Show Equipped Gear its spell
+local function OutfitInfo(id)
+    local TO = C_TransmogOutfitInfo
+    if type(id) ~= "number" or Secret(id) or not TO then return nil end
+    if id == 0 then
+        local spell = OutfitSpell("CLEAR_TRANSMOG_OUTFIT_MANUAL_SPELL_ID")
+        local name = spell and C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(spell)
+        if type(name) ~= "string" or Secret(name) or name == "" then return nil end
+        local ok, busy = pcall(TO.InTransmogEvent)
+        return name, C_Spell.GetSpellTexture(spell), nil, ok and not Secret(busy) and busy == true, spell
+    end
+    if not TO.GetOutfitInfo then return nil end
+    local ok, info = pcall(TO.GetOutfitInfo, id)
+    if not ok or type(info) ~= "table" then return nil end
+    local name, index, off = info.name, info.playerFacingOutfitIndex, info.isDisabled
+    if type(name) ~= "string" or Secret(name) or name == "" then return nil end
+    if type(index) ~= "number" or Secret(index) then index = nil end
+    return name, info.icon, index, not Secret(off) and off == true
+end
+KINDS.outfit = {
+    Known = function(id) return OutfitInfo(id) ~= nil end,
+    Name = function(id) return (OutfitInfo(id)) end,
+    Icon = function(id) return (select(2, OutfitInfo(id))) end,
+    Usable = function(id)
+        local name, _, _, off = OutfitInfo(id)
+        return name ~= nil and not off
+    end,
+    Tip = function(tip, id)
+        local name, _, _, _, spell = OutfitInfo(id)
+        if spell then return tip:SetSpellByID(spell) end
+        if name and tip.SetOutfit then return tip:SetOutfit(id) end
+        if name then tip:SetText(name) end
+    end,
+    -- how an icon puts it on: the game's own action for it (F.Casting)
+    Casting = function(id)
+        local name, _, index = OutfitInfo(id)
+        if id == 0 and name then return "outfit", "action", "clear" end
+        return "outfit", "outfit-index", index
+    end,
+    -- the spell whose sweep its icon shows
+    Sweep = function() return OutfitSpell("EQUIP_TRANSMOG_OUTFIT_MANUAL_SPELL_ID") end,
+    Pickup = function(id)
+        local TO = C_TransmogOutfitInfo
+        if OutfitInfo(id) and TO.PickupOutfit then TO.PickupOutfit(id) end
+    end,
+}
+
+-- whether a bar slot holds the game's Show Equipped Gear
+function B.BareGear(slot)
+    local ask = C_ActionBar and C_ActionBar.IsEquippedGearOutfitAction
+    if not (ask and C_TransmogOutfitInfo) then return false end
+    local ok, is = pcall(ask, slot)
+    return ok and not Secret(is) and is == true
+end
 
 -- whether an item is a toy of the player's own: kept in the Toy Box, never in the bags
 function B.OwnToy(id)

@@ -637,6 +637,7 @@ GameTooltip = {
     SetMountBySpellID = function(_, id) W.tip = { mount = id } end,
     SetCompanionPet = function(_, guid) W.tip = { pet = guid } end,
     SetEquipmentSet = function(_, name) W.tip = { gear = name } end,
+    SetOutfit = function(_, id) W.tip = { outfit = id } end,
     -- the spell asked for, and whether its rank was asked for with it
     SetSpellByID = function(_, id, _, subtext) W.tip = { id = id, rank = subtext == true } end,
 }
@@ -890,6 +891,37 @@ do
             if g then W.cursor = { "equipmentset", g.name } end
         end,
     }
+    -- W.outfits: the character's transmog outfits, each { id, name, icon, index, off }: `index` its place in the
+    -- player's list, which the game's "outfit" action goes by, and `off` switched off by the game. As the
+    -- client's own code has them: the Transmogrify window puts one on the cursor as "outfit" and its number, a
+    -- bar slot keeps it the same way, and number 0 is the game's Show Equipped Gear, a spell by name and picture
+    -- (W.bareGear: what a bar slot says it holds in its place, { "outfit", 0 } unless a test says otherwise).
+    local function outfitBy(id)
+        for _, o in ipairs(W.outfits or {}) do
+            if o.id == id then return o end
+        end
+    end
+    -- the two spells are numbers of the test's own
+    Constants = { TransmogOutfitDataConsts = { CLEAR_TRANSMOG_OUTFIT_MANUAL_SPELL_ID = 9801,
+        EQUIP_TRANSMOG_OUTFIT_MANUAL_SPELL_ID = 9802 } }
+    C_TransmogOutfitInfo = {
+        GetOutfitInfo = function(id)
+            local o = outfitBy(id)
+            if not o then return nil end
+            return { outfitID = o.id, name = o.name, icon = o.icon, situationCategories = {}, isEventOutfit = false,
+                isDisabled = o.off == true, playerFacingOutfitIndex = o.index }
+        end,
+        GetOutfitsInfo = function()
+            local out = {}
+            for _, o in ipairs(W.outfits or {}) do out[#out + 1] = C_TransmogOutfitInfo.GetOutfitInfo(o.id) end
+            return out
+        end,
+        GetActiveOutfitID = function() return W.outfitWorn or 0 end,
+        InTransmogEvent = function() return W.transmogEvent == true end,
+        PickupOutfit = function(id)
+            if id == 0 or outfitBy(id) then W.cursor = { "outfit", id } end
+        end,
+    }
     -- what a slot held, on the cursor as picking it up puts it there
     local function lifted(kind, had, name, was)
         if kind == "macro" then return { "macro", name, own = type(was) == "table" and was.own or nil } end
@@ -897,6 +929,8 @@ do
         if kind == "summonmount" then return { "mount", had, select(2, mountBy("id", had)) } end
         if kind == "summonpet" then return { "battlepet", had } end
         if kind == "equipmentset" then return { "equipmentset", had } end
+        if kind == "outfit" then return { "outfit", had } end
+        if type(was) == "table" and was.bare then return { "outfit", 0 } end
         return had and { "spell", 7, "spell", had, had } or nil
     end
     -- what is carried goes onto the slot; what the slot held comes onto the cursor
@@ -904,7 +938,7 @@ do
         local carried = W.cursor
         local what = carried and carried[1]
         if not (what == "spell" or what == "macro" or what == "item" or what == "mount" or what == "battlepet"
-            or what == "equipmentset") then
+            or what == "equipmentset" or what == "outfit") then
             return
         end
         local kind, had = GetActionInfo(slot)
@@ -921,6 +955,12 @@ do
             W.placed[slot] = { "summonpet", carried[2] }
         elseif what == "equipmentset" then
             W.placed[slot] = { "equipmentset", carried[2] }
+        elseif what == "outfit" and carried[2] == 0 then
+            -- Show Equipped Gear: what the slot says of it, and the game's own word that it is that
+            local says = W.bareGear or { "outfit", 0 }
+            W.placed[slot] = { says[1], says[2], bare = true }
+        elseif what == "outfit" then
+            W.placed[slot] = { "outfit", carried[2] }
         else
             W.placed[slot] = carried[4]
         end
@@ -1209,6 +1249,9 @@ C_ActionBar = { IsUsableAction = function(slot)
     local kind, id = GetActionInfo(slot)
     if kind ~= "spell" then return true, false end
     return not (W.short[id] or W.unusable[id]), W.short[id] or false
+end, IsEquippedGearOutfitAction = function(slot)
+    local placed = W.placed and W.placed[slot]
+    return type(placed) == "table" and placed.bare == true
 end }
 -- the keys the game's modified clicks want: Mouseover Cast wants none unless a test sets one
 function IsModifiedClick(what)

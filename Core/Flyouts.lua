@@ -58,7 +58,7 @@ local TEXT = {
     noPick = "That one cannot be picked up just now.",
     noLead = "That button's action cannot lead a flyout.",
     auto = "That flyout fills itself.",
-    mount = "Mounts, pets and gear sets go in a flyout out of combat.",
+    mount = "Mounts, pets, gear sets, and outfits go in a flyout out of combat.",
     how = "Drag",
     howHeld = "%s-drag",
     remove = "%s to move it, or off the flyout to take it off.",
@@ -652,8 +652,8 @@ local CARRIED = [[
         -- a toy of the player's own, used as the Toy Box uses it (told beforehand: those in the flyouts
         -- and on the bars)
         if owner:GetAttribute("toy" .. tostring(value)) then how, casts = "toy", value end
-    elseif kind == "mount" or kind == "battlepet" or kind == "equipmentset" then
-        -- its name and its line to cast it are the addon's own code to look up, out of a fight
+    elseif kind == "mount" or kind == "battlepet" or kind == "equipmentset" or kind == "outfit" then
+        -- its name and what casts it are the addon's own code to look up, out of a fight
         owner:CallMethod("Refused", "mount")
         return
     elseif kind ~= "macro" then
@@ -703,6 +703,8 @@ local ADD = CARRIED .. [[
     icon:SetAttribute("macro", nil)
     icon:SetAttribute("toy", nil)
     icon:SetAttribute("macrotext", nil)
+    icon:SetAttribute("outfit-index", nil)
+    icon:SetAttribute("action", nil)
     icon:SetAttribute(how, casts)
     icon:SetAttribute("ffmark", mark)
     icon:SetAttribute("fhelp", help or nil)
@@ -749,6 +751,8 @@ local SWAP = CARRIED .. [[
     self:SetAttribute("macro", nil)
     self:SetAttribute("toy", nil)
     self:SetAttribute("macrotext", nil)
+    self:SetAttribute("outfit-index", nil)
+    self:SetAttribute("action", nil)
     self:SetAttribute(how, casts)
     self:SetAttribute("ffmark", mark)
     self:SetAttribute("fhelp", help or nil)
@@ -1155,12 +1159,14 @@ end
 -- How an icon casts what it holds, as the game's own buttons do: its type, the attribute that names what it
 -- casts, and that. A toy of the player's own is used as the Toy Box uses it (the item calls take it for one
 -- in the bags: the game's item tooltip, "Use: Adds this toy to your Toy Box."); a mount and a battle pet by
--- the slash command the game has for each.
+-- the slash command the game has for each; an outfit by the game's own action for one.
 function F.Casting(entry)
     if entry.kind == "item" and Bars.OwnToy(entry.id) then return "toy", "toy", entry.id end
     if entry.kind == "item" then return "item", "item", "item:" .. entry.id end
     if entry.kind == "macro" then return "macro", "macro", Macros.Run(entry) end
-    if Bars.Kinds[entry.kind] then return "macro", "macrotext", Bars.Kinds[entry.kind].Macro(entry.id) end
+    local own = Bars.Kinds[entry.kind]
+    if own and own.Casting then return own.Casting(entry.id) end
+    if own then return "macro", "macrotext", own.Macro(entry.id) end
     return entry.kind, entry.kind, entry.id
 end
 
@@ -1283,6 +1289,12 @@ end
 
 -- the sweep, as the bar draws it; it carries the global cooldown too
 local function Sweep(cool, kind, id)
+    -- a kind of its own whose sweep is a spell's (an outfit: the game's own spell for putting one on)
+    local own = Bars.Kinds[kind]
+    if own and own.Sweep then
+        kind, id = "spell", own.Sweep(id)
+        if not id then return cool:Clear() end
+    end
     if kind == "spell" then
         -- in a fight the numbers are hidden: the client's duration object carries them
         if C_Spell.GetSpellCooldownDuration and cool.SetCooldownFromDurationObject then
@@ -2533,6 +2545,8 @@ local function Lay(unit)
         frame:SetAttribute("macro", nil)
         frame:SetAttribute("toy", nil)
         frame:SetAttribute("macrotext", nil)
+        frame:SetAttribute("outfit-index", nil)
+        frame:SetAttribute("action", nil)
         if entry then
             frame:SetAttribute(attribute, casts)
             frame.icon:SetTexture(F.Icon(entry))
@@ -4553,9 +4567,22 @@ local function MacrosChanged()
     end
 end
 
+-- An outfit was renamed, given another picture or another place in the player's list: flyouts that hold one are
+-- laid out again, since an icon puts an outfit on by its place in the list.
+function F.OutfitsChanged()
+    if not ready then return end
+    for _, flyout in ipairs(list or {}) do
+        local holds = flyout.main ~= nil and flyout.main.kind == "outfit"
+        for _, entry in ipairs(Full(flyout)) do holds = holds or entry.kind == "outfit" end
+        if holds then return F.Apply() end
+    end
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
 events:RegisterEvent("UPDATE_MACROS")
+-- not every client has outfits
+pcall(events.RegisterEvent, events, "TRANSMOG_OUTFITS_CHANGED")
 -- the game lifts the bars to another layer for a spell on the cursor, and lets them down after
 pcall(events.RegisterEvent, events, "ACTIONBAR_SHOWGRID")
 pcall(events.RegisterEvent, events, "ACTIONBAR_HIDEGRID")
@@ -4603,6 +4630,8 @@ events:SetScript("OnEvent", function(_, event, on)
         F.Follow()
     elseif event == "UPDATE_MACROS" then
         MacrosChanged()
+    elseif event == "TRANSMOG_OUTFITS_CHANGED" then
+        F.OutfitsChanged()
     elseif event == "ACTIONBAR_SHOWGRID" or event == "ACTIONBAR_HIDEGRID" then
         -- whether the bars are moved before or after this is told is not ours to know: looked at twice
         C_Timer.After(0, Layers)

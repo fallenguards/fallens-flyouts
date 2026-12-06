@@ -6894,8 +6894,8 @@ do
     C_MountJournal.Pickup(1)
     _, unit9 = F16.At("ActionButton9")
     DropOn(unit9.opener)
-    check(W.errors[#W.errors] == "Mounts, pets and gear sets go in a flyout out of combat." and W.cursor ~= nil,
-        "in combat a mount dropped on the arrow is refused in red and stays on the cursor")
+    check(W.errors[#W.errors] == "Mounts, pets, gear sets, and outfits go in a flyout out of combat."
+        and W.cursor ~= nil, "in combat a mount dropped on the arrow is refused in red and stays on the cursor")
     W.cursor = nil
     W.combat = false
     fire("PLAYER_REGEN_ENABLED")
@@ -7002,6 +7002,120 @@ do
     drop("ActionButton10")
     check(shows("ActionButton10"):find("equipmentset:Heal Set", 1, true) ~= nil and W.cursor == nil,
         "and goes in as from the equipment manager: " .. shows("ActionButton10"))
+    -- 7. transmog outfits. A player's report (2026-12-06): "This doesn't seem to support icons used for
+    -- Transmog?" His words (2026-12-06): "tmog outfits not working for flyouts. they don't trigger them at all."
+    -- As the game's own code gives them: the Transmogrify window puts an outfit on the cursor as "outfit" and its
+    -- number, a bar slot keeps it so, and a button puts one on by the game's "outfit" action and the outfit's
+    -- place in the player's list.
+    W.outfits = { { id = 3, name = "Town", icon = 6001, index = 1 }, { id = 7, name = "Raid", icon = 6002, index = 2 } }
+    errors = #W.errors
+    C_TransmogOutfitInfo.PickupOutfit(7)
+    check(W.cursor and W.cursor[1] == "outfit" and W.cursor[2] == 7, "an outfit picked up is carried by its number")
+    check(drop("ActionButton11") and W.cursor == nil, "an outfit: the plus stands for it and takes it")
+    check(shows("ActionButton11") == "item:280740 item:289439 battlepet:" .. PET .. " equipmentset:Tank Set outfit:7"
+        and #W.errors == errors, "it shows in the flyout: " .. shows("ActionButton11"))
+    local worn = icon("ActionButton11", "outfit", 7)
+    W.tip = nil
+    worn.scripts.OnEnter(worn)
+    check(W.tip and W.tip.outfit == 7 and worn.icon.texture == 6002, "its tooltip is the outfit's, and its picture")
+    check(worn:GetAttribute("type") == "outfit" and worn:GetAttribute("outfit-index") == 2
+        and worn:GetAttribute("action") == nil and worn:GetAttribute("macrotext") == nil,
+        "a click puts it on by the game's own action for an outfit, by its place in the list: "
+        .. tostring(worn:GetAttribute("type")) .. " " .. tostring(worn:GetAttribute("outfit-index")))
+    check(worn.icon.color == nil or worn.icon.color[1] == 1, "in color while the game has it switched on")
+    -- the sweep of the game's own spell for putting an outfit on, as its rows in the Transmogrify window show it
+    local _, unit11 = F16.At("ActionButton11")
+    F16.Show(unit11.index)
+    W.cooling[9802] = { startTime = 100, duration = 30, isActive = true, modRate = 1 }
+    fire("SPELL_UPDATE_COOLDOWN")
+    gear = icon("ActionButton11", "equipmentset", "Tank Set")
+    check(worn.cooldown.sweep and worn.cooldown.sweep[2] == 30 and gear.cooldown.sweep == nil,
+        "putting an outfit on sweeps the outfit's icon, and no other kind's")
+    W.cooling[9802] = nil
+    fire("SPELL_UPDATE_COOLDOWN")
+    check(worn.cooldown.sweep == nil, "and the sweep ends with the spell's")
+    F16.Shut()
+    -- switched off by the game (all but its own during a transmog event of the game's): gray
+    W.outfits[2].off = true
+    F16.Apply()
+    flushAll()
+    worn = icon("ActionButton11", "outfit", 7)
+    check(worn.icon.color ~= nil and worn.icon.color[1] < 1, "gray where the game has it switched off")
+    W.outfits[2].off = nil
+    -- given another place in the list and another picture: the icon follows at once
+    W.outfits[2].index, W.outfits[2].icon = 5, 6009
+    fire("TRANSMOG_OUTFITS_CHANGED")
+    flushAll()
+    worn = icon("ActionButton11", "outfit", 7)
+    check(worn:GetAttribute("outfit-index") == 5 and worn.icon.texture == 6009
+        and (worn.icon.color == nil or worn.icon.color[1] == 1),
+        "an outfit moved in the list or given another picture: its icon follows, and puts on the same outfit")
+    -- on a bar: kept as the game keeps it, leads a flyout, and is carried off the bar as from the window
+    C_TransmogOutfitInfo.PickupOutfit(3)
+    PlaceAction(6)
+    check(GetActionInfo(6) == "outfit", "an outfit set on a bar is kept there as the game keeps it")
+    C_ToyBox.PickupToyBoxItem(289439)
+    drop("ActionButton6")
+    check(shows("ActionButton6") == "outfit:3 item:289439" and #W.errors == errors,
+        "an outfit on a bar button leads a flyout: " .. shows("ActionButton6"))
+    local _, unit6 = F16.At("ActionButton6")
+    F16.CarryOff(unit6, 2)
+    PickupAction(6)
+    check(W.cursor and W.cursor[1] == "outfit" and W.cursor[2] == 3, "an outfit picked off a bar is carried as one")
+    drop("ActionButton10")
+    check(shows("ActionButton10"):find("outfit:3", 1, true) ~= nil and W.cursor == nil,
+        "and goes in as from the Transmogrify window: " .. shows("ActionButton10"))
+    -- the game's Show Equipped Gear, which it carries as the outfit numbered 0: a spell by name, picture and
+    -- tooltip, and the game's action told to clear
+    C_TransmogOutfitInfo.PickupOutfit(0)
+    check(drop("ActionButton11") and W.cursor == nil, "Show Equipped Gear: the plus stands for it and takes it")
+    local bare = icon("ActionButton11", "outfit", 0)
+    W.tip = nil
+    if bare then bare.scripts.OnEnter(bare) end
+    check(bare and W.tip and W.tip.id == 9801 and bare.icon.texture == 9801,
+        "its tooltip and its picture are its spell's")
+    check(bare and bare:GetAttribute("type") == "outfit" and bare:GetAttribute("action") == "clear"
+        and bare:GetAttribute("outfit-index") == nil, "a click shows the gear worn, by the game's own action")
+    -- on a bar, whatever the slot says it holds: the game's own word that it is Show Equipped Gear is asked
+    for _, says in ipairs({ { "outfit", 0 }, { "spell", 9801 } }) do
+        W.bareGear = says
+        C_TransmogOutfitInfo.PickupOutfit(0)
+        PlaceAction(4)
+        C_ToyBox.PickupToyBoxItem(289439)
+        drop("ActionButton4")
+        check(shows("ActionButton4") == "outfit:0 item:289439" and #W.errors == errors,
+            "Show Equipped Gear on a bar button (the slot saying " .. says[1] .. ") leads a flyout: "
+            .. shows("ActionButton4"))
+        local _, unit4 = F16.At("ActionButton4")
+        F16.CarryOff(unit4, 2)
+        W.cursor = nil
+        PickupAction(4)
+        check(W.cursor and W.cursor[1] == "outfit" and W.cursor[2] == 0, "and is carried off the bar as itself")
+        W.cursor = nil
+    end
+    W.bareGear = nil
+    -- taken off, an icon that held an outfit keeps nothing of it for what it holds next
+    _, unit11 = F16.At("ActionButton11")
+    for i = #unit11.flyout.entries, 1, -1 do
+        if unit11.flyout.entries[i].kind == "outfit" then F16.CarryOff(unit11, i) end
+    end
+    W.cursor = nil
+    flushAll()
+    _, unit11 = F16.At("ActionButton11")
+    local clean = true
+    for _, frame in ipairs(unit11.entries) do
+        if frame:GetAttribute("outfit-index") ~= nil or frame:GetAttribute("action") ~= nil then clean = false end
+    end
+    check(clean and shows("ActionButton11") == "item:280740 item:289439 battlepet:" .. PET .. " equipmentset:Tank Set",
+        "the outfits taken off again, no icon of the flyout keeps an outfit's action: " .. shows("ActionButton11"))
+    -- an outfit of another character's is nothing this one has: no plus takes it
+    W.cursor = { "outfit", 99 }
+    drop("ActionButton9")
+    check(W.errors[#W.errors] == "Only spells, items, toys, mounts and macros go in a flyout.",
+        "an outfit the game knows nothing of is refused, in red: " .. tostring(W.errors[#W.errors]))
+    W.cursor = nil
+    C_TransmogOutfitInfo.PickupOutfit(7)
+    drop("ActionButton9")
 
     -- in combat: a toy lifted out comes onto the cursor as the item the game picks up from the Toy Box, and
     -- dropped on the arrow goes back in as a toy; a mount stays where it is
@@ -7024,8 +7138,18 @@ do
     check(W.cursor == nil and horse:IsShown(), "a mount stays in its flyout in combat")
     W.cursor = { "equipmentset", "Tank Set" }
     DropOn(unit9.opener)
-    check(W.errors[#W.errors] == "Mounts, pets and gear sets go in a flyout out of combat." and W.cursor ~= nil,
-        "a gear set dropped on the arrow in a fight is refused in red, and stays on the cursor")
+    check(W.errors[#W.errors] == "Mounts, pets, gear sets, and outfits go in a flyout out of combat."
+        and W.cursor ~= nil, "a gear set dropped on the arrow in a fight is refused in red, and stays on the cursor")
+    W.cursor = nil
+    worn = icon("ActionButton9", "outfit", 7)
+    DragOff(worn)
+    check(W.cursor == nil and worn:IsShown(), "an outfit stays in its flyout in combat")
+    errors = #W.errors
+    W.cursor = { "outfit", 3 }
+    DropOn(unit9.opener)
+    check(#W.errors == errors + 1 and W.cursor ~= nil
+        and W.errors[#W.errors] == "Mounts, pets, gear sets, and outfits go in a flyout out of combat.",
+        "an outfit dropped on the arrow in a fight is refused in red, and stays on the cursor")
     W.cursor = nil
     W.combat = false
     fire("PLAYER_REGEN_ENABLED")
