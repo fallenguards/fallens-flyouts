@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.1] - 2026-12-06
+
+### Fixed
+- Transmog outfits can now go in flyouts, like mounts and gear sets.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added
