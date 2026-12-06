@@ -308,7 +308,7 @@ do
         "the ability's picked again, the button has its own tooltip as before: " .. own)
 end
 
-print("the last one used: the row's first choice for this flyout, and its default for all on the Advanced side")
+print("the last one used: the row's first choice for this flyout; its default for all is the settings page's")
 do
     -- His words and snip of the row (2026-12-03): "i feel like first choice here should be \"Last used spell\" and
     -- it should be separated from the rest of the first row items a bit to indicate it's special", "like we already
@@ -444,28 +444,21 @@ do
     check(record.showLast == nil and saved() == nil and record.main.id == 101 and look() == 101 and not face():IsShown(),
         "Reset to default icon: the button's own ability and icon, and the flyout goes by the default again")
 
-    -- the default for all flyouts, on the Advanced side: the setting itself, in step with the settings page
+    -- The default for all flyouts is the settings page's alone: this window holds what is this flyout's own. It was
+    -- on the Advanced side too, the one thing there that was every flyout's. His words (2026-12-06): "it seems
+    -- arbitrary currently whats in settings and whats in the advanced options of right click menu".
     open()
     cog()
-    local all, head, words = Icon.advanced.lastAll, Icon.advanced.lastHead, Icon.advanced.lastAllLabel
-    -- Of rows with no heading (2026-11-30): "these aren't clearly related to the same thing. \"Default for all
-    -- flyouts\" default for what? there's nothing indicating these are related."
-    check(head.text == "Make flyout icon the last used ability" and head.font == Icon.advanced.head.font
-        and words.point[2] == head and words.text == "Default for all flyouts:" and words.font ~= head.font
-        and all.point[1] == "LEFT" and all.point[2] == words and all.point[4] > words:GetStringWidth(),
-        "under its heading the Advanced side has the default for all flyouts, its drop down clear of its words")
-    check(Icon.advanced.last == nil and Icon.advanced.lastLabel == nil and #all.rows == 2 and all.rows[1].label == "On"
-        and all.rows[2].label == "Off" and all.Text.text == "Off",
-        "and no drop down for this flyout beside it: the row is the one place for that. The default reads Off as shipped")
-    all.rows[1].pick()
-    check(all.Text.text == "On" and marked() == "last" and not F.ShowLast(),
-        "the default picked On in the window: a flyout going by it has the last one used marked; unset until Okay")
-    okay()
+    check(Icon.advanced.lastAll == nil and Icon.advanced.lastHead == nil and Icon.LastAll == nil,
+        "the Advanced side has no default for all flyouts: nothing of this window is every flyout's")
+    window:CancelButton_OnClick()
+    F.SetShowLast(true)
+    flushAll()
     check(F.ShowLast() and settings() and record.showLast == nil and face():IsShown() and face().texture == cast(),
-        "Okay: the setting itself is on, the settings page shows it ticked, and this flyout goes by it")
+        "the default turned on, on the settings page: this flyout goes by it")
     -- its own picked while the default is on: off for this flyout alone
     open()
-    check(marked() == "last", "opened again with the default on: the last one used is the one marked")
+    check(marked() == "last", "opened with the default on: the last one used is the one marked")
     hit(row.buttons[1])
     okay()
     check(F.ShowLast() and settings() and record.showLast == false and look() == 101 and not face():IsShown(),
@@ -474,8 +467,7 @@ do
     F.SetShowLast(false)
     flushAll()
     open()
-    cog()
-    check(all.Text.text == "Off" and marked() == "1", "the setting turned off on the settings page: the window's default reads Off")
+    check(marked() == "1", "the setting turned off on the settings page: this flyout's own choice is the one marked")
     window:CancelButton_OnClick()
     F.SetShowLast(true)
     flushAll()
@@ -484,21 +476,21 @@ do
     open()
     W.tipLines = nil
     Icon.reset.scripts.OnEnter(Icon.reset)
-    check(W.tipLines ~= nil and #W.tipLines == 2 and W.tipLines[2][1]:find("last used ability again", 1, true) ~= nil,
-        "with the default on, Reset's tooltip adds that the flyout shows the last one used again")
+    check(W.tipLines ~= nil and #W.tipLines == 2 and W.tipLines[2][1]:find("last used ability again", 1, true) ~= nil
+        and W.tipLines[2][1]:find("\"Show the last used ability on its button\" is on", 1, true) ~= nil,
+        "with the default on, Reset's tooltip adds that the flyout shows the last one used again, by the setting's name")
     hit(Icon.reset)
     flushAll()
     check(record.showLast == nil and face():IsShown() and face().texture == cast(),
         "Reset to default icon with the default on: the flyout goes by it again, and shows the last one used")
-    -- both at once: the row's choice is this flyout's, whatever the default is made
+    -- the row's choice is this flyout's, whatever the default is made after
     open()
     hit(row.last)
-    cog()
-    all.rows[2].pick()
-    check(marked() == "last", "the last one used picked in the row stays marked when the default is turned Off after")
     okay()
+    F.SetShowLast(false)
+    flushAll()
     check(not F.ShowLast() and not settings() and record.showLast == true and face():IsShown(),
-        "the last one used for this flyout and the default Off in one Okay: both are set")
+        "the last one used picked for this flyout holds when the default is turned off after")
     open()
     hit(Icon.reset)
     flushAll()
@@ -2874,6 +2866,301 @@ do
     NS.Flyouts.Moved()
     NS.Flyouts.Follow()
     check(unit.side == "UP" and unit.way == "UP" and order() == "101 501 502" and opener("1") == one, "the bars are as before")
+end
+
+print("the window's Advanced side holds all that is this flyout's own: the way it opens, its icons' keys, a controller's cross")
+do
+    -- His words (2026-12-06): "it seems arbitrary currently whats in settings and whats in the advanced options of
+    -- right click menu", and "it feels natural to me that one would be able to edit all settings specific to the
+    -- right-clicked flyout in the advanced settings". Its direction was the turn grip's and the settings page's
+    -- alone, its icons' keys the settings page's and Quick Keybind Mode's, a controller's cross Edit Flyout's.
+    local F, Icon, Turn, K = NS.Flyouts, NS.Icon, NS.Turn, NS.Keys
+    local flyout, unit = F.At("ActionButton1")
+    local function open() rightClick(host) end
+    local function cog() Icon.tabs[2].scripts.OnClick(Icon.tabs[2]) end
+    local function okay()
+        window:OkayButton_OnClick()
+        flushAll()
+    end
+    local function cancel()
+        window:CancelButton_OnClick()
+        flushAll()
+    end
+    -- the bar in the open, so that every shape has room; near the screen's foot, so that none below has
+    local was = {}
+    local function bar(y)
+        for i = 1, 12 do
+            local button = W.frames["ActionButton" .. i]
+            was[i] = was[i] or { button.cx, button.cy }
+            button.cx, button.cy = 900 + (i - 1) * 50, y
+        end
+        F.Moved()
+        F.Follow()
+    end
+    bar(500)
+    open()
+    cog()
+    local adv = Icon.advanced
+    local opens, pad, keys = adv.opens, adv.pad, adv.keys
+    check(adv.opensHead.text == "Opens" and adv.opensLabel.text == "Direction:" and adv.keysHead.text == "Icon keys"
+        and adv.padHead.text == "Controller" and adv.padLabel.text == "Picks icons with:"
+        and adv.opensHead.font == adv.head.font and adv.keysHead.font == adv.head.font and adv.padHead.font == adv.head.font
+        and adv.opensLabel.font ~= adv.head.font,
+        "under the tooltip's part: Opens, Icon keys and Controller, each a heading in the look of the tooltip's")
+    check(opens.point[1] == "LEFT" and opens.point[2] == adv.opensLabel and pad.point[2] == adv.padLabel
+        and opens.point[4] == pad.point[4] and opens.point[4] > adv.padLabel:GetStringWidth() and opens.w == pad.w,
+        "the two rows' drop downs stand in one column, clear of the longer row's words, and are as wide as each other")
+    check(adv.opensHead.point[5] > adv.keysHead.point[5] and adv.keysHead.point[5] > adv.padHead.point[5]
+        and -adv.opensHead.point[5] >= 200 and -adv.padHead.point[5] + 46 <= 379,
+        "the parts stand one under the other: the first clear of the tooltip's box, the last with room over Okay")
+    -- With no controller there is no Controller part; and under Direction a line says what the mouse does on the
+    -- flyout itself. His words (2026-12-06): "shouldn't we only show the controller part for ppl with detected
+    -- controller? and shouldnt we indicate, for those not using controller, that they can just drag by the edge
+    -- icon that appears beyond end of flyout to change orientation, somehow, succintly?"
+    check(W.pad == nil and not F.PadInUse() and not adv.padHead:IsShown() and not adv.padLabel:IsShown()
+        and not pad:IsShown(), "with no controller the Controller part is not there")
+    check(adv.opensNote:IsShown() and adv.opensNote.text == "Or drag the icon that shows past the end of the open flyout."
+        and adv.opensNote.font == adv.note.font and -adv.opensNote.point[5] >= 200 + 46
+        and -adv.opensNote.point[5] + 10 <= -adv.keysHead.point[5],
+        "under Direction, in the look of the tooltip part's note and clear of the row and of Icon keys: "
+        .. tostring(adv.opensNote.text))
+
+    -- the way it opens
+    check(#opens.rows == 16 and opens.dividers == 3 and opens.rows[1].label == "Default (Up)"
+        and opens.rows[2].label == "Along the top, to the left" and opens.rows[4].label == "Along the top, centered"
+        and opens.rows[5].label == "Right" and opens.rows[9].label == "Down" and opens.rows[13].label == "Left"
+        and opens.rows[16].label == "Along the left side, centered" and opens.Text.text == "Default (Up)" and opens:IsEnabled(),
+        "Direction lists the sixteen shapes a flyout can take, a side's four together; the bar's own way is its default "
+        .. "and reads so: " .. tostring(opens.Text.text))
+    local none = true
+    for _, row in ipairs(opens.rows) do
+        if row.off then none = false end
+    end
+    check(none, "with room for every shape, each can be picked")
+    opens.rows[8].pick()
+    check(opens.Text.text == "Along the right side, centered" and flyout.side == nil and unit.side == "UP",
+        "one picked reads in the drop down, and nothing is turned until Okay")
+    okay()
+    flyout, unit = F.At("ActionButton1")
+    check(flyout.side == "RIGHT" and flyout.run == "DOWN" and flyout.mid == true and unit.side == "RIGHT"
+        and unit.way == "DOWN" and unit.mid == true and Turn.Key(flyout) == "RIGHTDOWNmid",
+        "Okay: the flyout lies along the right side of its button, centered, as the grip would have laid it")
+    open()
+    cog()
+    check(opens.Text.text == "Along the right side, centered", "opened again, Direction reads the shape it has")
+    opens.rows[9].pick()
+    cancel()
+    flyout, unit = F.At("ActionButton1")
+    check(flyout.side == "RIGHT" and unit.side == "RIGHT", "another picked and then Cancel: it opens as it did")
+    open()
+    cog()
+    opens.rows[1].pick()
+    okay()
+    flyout, unit = F.At("ActionButton1")
+    check(flyout.side == nil and unit.side == "UP" and unit.way == "UP",
+        "the default picked: no shape of its own again, straight out the bar's way")
+    -- a shape that would run off the screen is not to be picked, as the grip passes it over
+    bar(10)
+    flyout, unit = F.At("ActionButton1")
+    open()
+    cog()
+    local off = {}
+    for i, row in ipairs(opens.rows) do
+        if row.off then off[#off + 1] = i end
+    end
+    check(opens.rows[9].off == true and opens.rows[1].off ~= true and #off > 0 and #off < 16,
+        "at the screen's foot the shapes that would run off it are out of use: rows " .. table.concat(off, " "))
+    cancel()
+    bar(500)
+    flyout, unit = F.At("ActionButton1")
+
+    -- its icons' keys
+    open()
+    cog()
+    local shown = 0
+    for _, button in ipairs(keys) do
+        if button:IsShown() then shown = shown + 1 end
+    end
+    check(#keys == F.MAX and shown == #flyout.entries and keys[1].template == "SelectorButtonTemplate" and keys[1].w == 32
+        and keys[2].point[2] == adv.keysHead and keys[2].point[4] == 38 and keys[1].key.text == "1"
+        and keys[2].key.text == "2" and keys[3].key.text == "3" and keys[1].key.point[1] == "TOPRIGHT",
+        "Icon keys shows each of the flyout's icons in the game's own icon button, its key in the corner as on a bar "
+        .. "button: " .. shown .. " icons")
+    W.tipLines = nil
+    keys[2].scripts.OnEnter(keys[2])
+    check(W.tipLines ~= nil and #W.tipLines == 3 and W.tipLines[1][1] == F.Name(flyout.entries[2])
+        and W.tipLines[2][1] == NS.Arrange.TEXT.keyTip and W.tipLines[3][1] == NS.Arrange.TEXT.keySpot,
+        "an icon's tip names it and says how its key is set, in the settings page's own words")
+    keys[2].scripts.OnLeave(keys[2])
+    W.focus = nil
+    keys[2].scripts.OnClick(keys[2], "LeftButton")
+    local box = W.focus
+    check(box ~= nil and box == K.Box() and box.parent == adv and K.Waiting() ~= nil and K.Waiting().flyout == flyout
+        and K.Waiting().i == 2 and keys[2].SelectedTexture:IsShown() and not keys[1].SelectedTexture:IsShown()
+        and adv.keysWait.text == "Press a key for " .. F.Name(flyout.entries[2]) .. ". Escape leaves it as it is.",
+        "a click on an icon waits for its key: the icon is lit, a typing box of the window's holds the keyboard, and "
+        .. "the line by the heading says what is waited for")
+    W.shiftKey = true
+    box.scripts.OnKeyDown(box, "G")
+    W.shiftKey = nil
+    check(K.Waiting() == nil and flyout.entries[2].key == "SHIFT-G" and keys[2].key.text == "s-G"
+        and not keys[2].SelectedTexture:IsShown() and adv.keysWait.text == "",
+        "the key pressed is that icon's own in this flyout, written on it at once: " .. tostring(keys[2].key.text))
+    -- Cancel puts back the keys the window came up with, as the game's Cancel does in its Quick Keybind Mode
+    cancel()
+    check(flyout.entries[2].key == nil and W.base["SHIFT-G"] == nil,
+        "Cancel: the icon's key is as it was when the window came up")
+    open()
+    cog()
+    keys[2].scripts.OnClick(keys[2], "LeftButton")
+    box = K.Box()
+    box.scripts.OnKeyDown(box, "G")
+    okay()
+    tap("1")
+    local bound = GetBindingAction("G", true)
+    tap("1")
+    check(flyout.entries[2].key == "G" and bound:find("FallensFlyoutsEntry", 1, true) ~= nil and bound:find("_2:", 1, true) ~= nil,
+        "set again and then Okay: the key stays, and picks that icon while the flyout is open: " .. tostring(bound))
+    -- a mouse button other than the left and the right, pressed on the waiting icon, is the key
+    open()
+    cog()
+    keys[3].scripts.OnClick(keys[3], "LeftButton")
+    keys[3].scripts.OnMouseDown(keys[3], "Button4")
+    check(K.Waiting() == nil and flyout.entries[3].key == "BUTTON4", "a side button of the mouse pressed on the waiting icon is its key")
+    -- the right button gives an icon its spot's key back
+    keys[3].scripts.OnClick(keys[3], "RightButton")
+    keys[2].scripts.OnClick(keys[2], "RightButton")
+    check(flyout.entries[2].key == nil and flyout.entries[3].key == nil and keys[2].key.text == "2" and keys[3].key.text == "3",
+        "the right button on an icon gives it its spot's key back")
+    -- the other side up, or the window away, a key is waited for no more
+    keys[1].scripts.OnClick(keys[1], "LeftButton")
+    Icon.tabs[1].scripts.OnClick(Icon.tabs[1])
+    local onIcons = K.Waiting()
+    cog()
+    keys[1].scripts.OnClick(keys[1], "LeftButton")
+    okay()
+    check(onIcons == nil and K.Waiting() == nil and flyout.entries[1].key == nil,
+        "with the icons' side up, or the window put away, no key is waited for")
+
+    -- A controller's cross: there only while a controller is the input in use. It went first by whether the game
+    -- had a controller to name, and on his client the game names one with none turned on. His words (2026-12-06):
+    -- "i mean you're showing controller settings even when i dont have a controller turned on".
+    W.pad = 1
+    fire("GAME_PAD_CONNECTED")
+    open()
+    cog()
+    check(not F.PadInUse() and not adv.padHead:IsShown() and not adv.padLabel:IsShown() and not pad:IsShown()
+        and adv.opensNote:IsShown(),
+        "a controller the game names, and the mouse in use: no Controller part, and the mouse's line under Direction")
+    -- the controller picked up with the window open, and put down again: the two follow
+    W.padInUse = true
+    fire("GAME_PAD_ACTIVE_CHANGED", true)
+    flushAll()
+    local up = pad:IsShown() and adv.padHead:IsShown() and adv.padLabel:IsShown() and not adv.opensNote:IsShown()
+    W.padInUse = false
+    fire("GAME_PAD_ACTIVE_CHANGED", false)
+    flushAll()
+    check(up and not pad:IsShown() and not adv.padHead:IsShown() and adv.opensNote:IsShown(),
+        "the controller picked up with the window open: the Controller part is there and the mouse's line is not; the "
+        .. "mouse again: as before")
+    cancel()
+    W.padInUse = true
+    fire("GAME_PAD_ACTIVE_CHANGED", true)
+    open()
+    cog()
+    check(pad:IsShown() and adv.padHead:IsShown() and not adv.opensNote:IsShown(),
+        "opened with the controller in use: the Controller part, and no line of the mouse's")
+    cancel()
+    W.padOff = true
+    open()
+    cog()
+    check(not F.PadInUse() and not pad:IsShown() and not adv.padHead:IsShown(),
+        "the game's own controller support turned off: no Controller part")
+    cancel()
+    W.padOff = nil
+    open()
+    cog()
+    check(#pad.rows == 3 and pad.rows[1].label == "Default (D-pad)" and pad.rows[2].label == "D-pad"
+        and pad.rows[3].label == "Face buttons" and pad.Text.text == "Default (D-pad)" and flyout.face == nil,
+        "Controller lists the flyout's default by what it gives it now, and the two crosses: " .. tostring(pad.Text.text))
+    pad.rows[3].pick()
+    check(pad.Text.text == "Face buttons" and flyout.face == nil, "one picked reads in the drop down, and is not set until Okay")
+    okay()
+    flyout, unit = F.At("ActionButton1")
+    check(flyout.face == true and F.Faces(flyout) == true, "Okay: this flyout picks with the face buttons, its own word on it")
+    open()
+    cog()
+    check(pad.Text.text == "Face buttons" and pad.rows[1].label == "Default (D-pad)",
+        "opened again it reads so, and the default still names what the settings' rule would give it")
+    pad.rows[2].pick()
+    cancel()
+    check(flyout.face == true, "another picked and then Cancel: as it was")
+    open()
+    cog()
+    pad.rows[1].pick()
+    okay()
+    flyout, unit = F.At("ActionButton1")
+    check(flyout.face == nil and F.Faces(flyout) == false, "the default picked: no word of its own again")
+
+    -- In a fight none of the three is changed, and the addon says so in the words it has for it; the same picks
+    -- from the same start out of a fight set them. In a fight nothing is kept to be set after it.
+    local function picks(inFight)
+        F.SetShape(flyout, nil)
+        F.SetFace(flyout, nil)
+        flushAll()
+        flyout, unit = F.At("ActionButton1")
+        local errors = #W.errors
+        if inFight then W.combat = true end
+        open()
+        cog()
+        opens.rows[5].pick()
+        pad.rows[3].pick()
+        keys[1].scripts.OnClick(keys[1], "LeftButton")
+        local waits = K.Waiting() ~= nil
+        if waits then K.Stop() end
+        okay()
+        local said = {}
+        for i = errors + 1, #W.errors do said[#said + 1] = W.errors[i] end
+        if inFight then
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 4 do flushAll() end
+        end
+        flyout, unit = F.At("ActionButton1")
+        return ("side %s, face %s, a key waited for %s, said %d"):format(tostring(flyout.side), tostring(flyout.face),
+            tostring(waits), #said), said
+    end
+    local calm = picks(false)
+    local fought, said = picks(true)
+    check(calm == "side RIGHT, face true, a key waited for true, said 0", "out of a fight the three are set: " .. calm)
+    local words = true
+    for _, line in ipairs(said) do
+        if line ~= F.TEXT.fight then words = false end
+    end
+    check(fought == "side nil, face nil, a key waited for false, said 3" and words,
+        "in a fight none is set, now or after it, and each is refused in the addon's own words for a fight: " .. fought)
+    F.SetShape(flyout, nil)
+    F.SetFace(flyout, nil)
+    flushAll()
+    W.padInUse = false
+    fire("GAME_PAD_ACTIVE_CHANGED", false)
+    W.pad = nil
+    fire("GAME_PAD_DISCONNECTED")
+    open()
+    cog()
+    check(not pad:IsShown() and adv.opensNote:IsShown(), "the controller put away: the Controller part is gone again")
+    cancel()
+
+    -- one name for the setting that is every flyout's, wherever it is shown
+    check(NS.Arrange.TEXT.last == "Show the last used ability on its button" and NS.Welcome.TEXT.last == NS.Arrange.TEXT.last
+        and Icon.TEXT.resetLast:find("\"" .. NS.Arrange.TEXT.last .. "\"", 1, true) ~= nil,
+        "the default for all flyouts has one name, on the settings page, in the new-player window and in Reset's tip")
+    for i = 1, 12 do W.frames["ActionButton" .. i].cx, W.frames["ActionButton" .. i].cy = was[i][1], was[i][2] end
+    F.Moved()
+    F.Follow()
+    flyout, unit = F.At("ActionButton1")
+    check(unit.side == "UP" and unit.way == "UP" and order() == "101 501 502" and flyout.entries[1].key == nil
+        and flyout.entries[2].key == nil and flyout.entries[3].key == nil, "the bars and the flyout are as before")
 end
 
 print("gamepad mode, binding or moving onto a taken button: swap the old one out, or add to its flyout")

@@ -1635,7 +1635,7 @@ local function Unit(f)
     -- a chosen icon, drawn over the bar button's own
     unit.face = opener:CreateTexture(nil, "BACKGROUND")
     unit.face:Hide()
-    -- with "Show the last one used on its button": that one's sweep and number over the button's own (F.LastLook)
+    -- with "Show the last used ability on its button": that one's sweep and number over the button's own (F.LastLook)
     unit.lastCool = CreateFrame("Cooldown", nil, opener, "CooldownFrameTemplate")
     unit.lastCool:Hide()
     unit.lastCount = opener:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
@@ -2042,7 +2042,7 @@ end
 
 -- the flyout's chosen icon on its bar button: over the button's own icon,
 -- under its key text and its cooldown; none chosen shows the button's own.
--- With "Show the last one used on its button" (F.ShowLast), the icon picked from it last, once there is one.
+-- With "Show the last used ability on its button" (F.ShowLast), the icon picked from it last, once there is one.
 local function Face(unit)
     local host, face = unit.host, unit.face
     local last = host and F.LastEntry(unit)
@@ -3701,6 +3701,14 @@ function F.Faces(flyout)
     end
     local data = P.Data()
     return data ~= nil and data.padFace == true
+end
+-- what a flyout would pick with had it no word of its own on it: what "Default" stands for in its icon window
+function F.FaceRule(flyout)
+    local own = flyout.face
+    flyout.face = nil
+    local faces = F.Faces(flyout)
+    flyout.face = own
+    return faces
 end
 -- one flyout's own word on it; nil gives it the profile's again
 function F.SetFace(flyout, on)

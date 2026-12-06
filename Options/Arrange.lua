@@ -91,7 +91,7 @@ local TEXT = {
         .. "button does.",
     twiceAsk = "%s\n\n%s\n\n|cffff2020%s|r",
     twiceOn = "Turn On",
-    last = "Show the last one used on its button",
+    last = "Show the last used ability on its button",
     lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
         .. "you pick another.",
     hints = "Show hints in tooltips",
@@ -138,6 +138,7 @@ local function KeyName(key, pad)
     if text == "" and key then text = GetBindingText and GetBindingText(key) or key end
     return text or ""
 end
+A.KeyName = KeyName
 
 -- which flyouts' banners are open: by the flyout, for as long as it is one; EVERY for the spots of every
 -- flyout

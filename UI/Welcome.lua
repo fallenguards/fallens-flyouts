@@ -55,7 +55,7 @@ local TEXT = {
     -- also say that people can make custom auto-populated flyouts in the settings."
     own = "You can also make your own from any mix of kinds on the \"Automatic Flyouts\" page of the settings.",
     buttons = "Flyout buttons",
-    last = "Show the last one used on its button",
+    last = "Show the last used ability on its button",
     lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
         .. "you pick another.",
     more = "You can change these and more at any time. Press Escape, then choose %s, %s, and Fallen's Flyouts, "

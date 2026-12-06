@@ -178,7 +178,14 @@ local function Take(key, pad)
 end
 
 local function Catcher(owner)
-    if catcher then return catcher end
+    -- It is a part of whatever asked for the wait: the settings page, or the icon window (its Advanced side). A
+    -- box left on the page it was first made for could take no key while that page was away.
+    if catcher then
+        catcher:SetParent(owner)
+        catcher:ClearAllPoints()
+        catcher:SetPoint("TOPLEFT", owner, "TOPLEFT")
+        return catcher
+    end
     catcher = CreateFrame("EditBox", nil, owner)
     catcher:Hide()
     catcher:SetAutoFocus(false)
