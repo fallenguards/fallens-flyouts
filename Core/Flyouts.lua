@@ -2914,7 +2914,9 @@ function F.Follow()
     for _, still in ipairs(stills) do
         if still() then return end
     end
-    local search, change, buttons = moved, false, nil
+    -- `moved` says why the buttons are looked at again: "slot" for a bar slot that changed, true for anything else
+    local search, change, buttons = moved ~= nil, false, nil
+    local anew, walked = moved == true, false
     moved = nil
     for _, flyout in ipairs(list) do
         local state, main = Run(flyout), flyout.main
@@ -2936,8 +2938,12 @@ function F.Follow()
                     state.lost, change = true, true
                 end
             elseif search or state.sought ~= why then
+                -- Finding bar buttons walks every frame: only on the first look or when the bars change.
+                -- Otherwise the buttons known already are searched.
+                local first = state.sought ~= why
                 state.sought = why
-                buttons = buttons or Bars.All(true)
+                if (first or anew) and not walked then buttons, walked = Bars.All(true), true end
+                buttons = buttons or Bars.Known() or Bars.All(true)
                 -- its saved button gone for good (a bar addon taken off): a hidden bar of the game's will do
                 local found = Bars.Find(main, buttons, held == nil, apart)
                 if found then
@@ -4346,7 +4352,8 @@ events:SetScript("OnEvent", function(_, event, on)
     if event == "ACTIONBAR_SLOT_CHANGED" then
         if ready and list and #list > 0 then Lifted() end
         if ready and list and #list > 0 and not moved then
-            moved = true
+            -- what a slot holds changed, not the bars: F.Follow looks through the buttons it knows
+            moved = "slot"
             C_Timer.After(0.1, Sync)
         end
     elseif event == "CVAR_UPDATE" then

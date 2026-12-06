@@ -8099,6 +8099,75 @@ do
     for _ = 1, 4 do flushAll() end
 end
 
+print("a flyout off its button: a bar slot that changes walks no frames for it")
+do
+    -- A macro slot changing with the mouseover must not walk every frame.
+    local F = NS.Flyouts
+    W.placed = W.placed or {}
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9], W.placed[10], W.placed[11] = 9801, 9850, false
+    for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    stack("ActionButton9", 9802)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton9")
+    -- every walk of the frames begins by asking for the first of them
+    local walks = 0
+    local enumerate = EnumerateFrames
+    EnumerateFrames = function(prev)
+        if prev == nil then walks = walks + 1 end
+        return enumerate(prev)
+    end
+    -- its ability is on its button no more, and on no other: the flyout is off its button, and kept
+    W.placed[9] = 9850
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    for _ = 1, 4 do flushAll() end
+    local gone, first = F.At("ActionButton9") == nil and #F.List() == 1, walks
+    check(flyout ~= nil and gone and first >= 1,
+        ("a flyout whose ability leaves its button is looked for once, every frame walked for it: %d walk(s)"):format(first))
+    -- another bar slot changes, again and again, as one does whose macro goes by the unit under the mouse
+    walks = 0
+    for _ = 1, 10 do
+        fire("ACTIONBAR_SLOT_CHANGED", 10)
+        flushAll()
+    end
+    check(walks == 0 and #F.List() == 1 and F.At("ActionButton9") == nil,
+        ("ten changes of another bar slot while it is off its button: no frame is walked (%d walks)"):format(walks))
+    -- the addon's own pass, once a second, walks none either
+    for _ = 1, 5 do
+        F.Follow()
+        flushAll()
+    end
+    check(walks == 0, ("nor in the addon's own passes after: %d walks"):format(walks))
+    -- the bars themselves said to have changed: found anew, once
+    F.Moved()
+    F.Follow()
+    flushAll()
+    check(walks == 1, ("the bars said to have changed: the buttons are found anew, once (%d walks)"):format(walks))
+    -- Its ability set on another button: the flyout goes there, found among the buttons known. Laying it out on
+    -- its new button is a change of the bars' own, and asks for the buttons once, as any laying out does.
+    walks = 0
+    W.placed[11] = 9801
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    for _ = 1, 4 do flushAll() end
+    local now = F.At("ActionButton11")
+    check(now == flyout and flyout.host == "ActionButton11" and walks <= 1,
+        ("its ability set on another button, the flyout is on that button, found among the buttons known: host %s, "
+        .. "%d walk for laying it out"):format(tostring(flyout.host), walks))
+    EnumerateFrames = enumerate
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9], W.placed[10], W.placed[11] = false, false, false
+    for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+end
+
 -- what ships names nobody else's addon and nothing of the dev folder
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")
