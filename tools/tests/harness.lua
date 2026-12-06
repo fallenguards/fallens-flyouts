@@ -1489,8 +1489,17 @@ local function boot(alone)
         IsSpellHarmful = function(id) return C_Spell.IsSpellHarmful(id) end,
         IsHelpfulItem = function(id) return C_Item.IsHelpfulItem(id) end,
         IsHarmfulItem = function(id) return C_Item.IsHarmfulItem(id) end,
-        -- what a slot holds, and whether the player is in a fight
-        GetActionInfo = function(slot) return GetActionInfo(slot) end,
+        -- What a slot holds, as the game tells a snippet: all of it for a spell, an item, a macro, a companion,
+        -- a flyout of the game's or an outfit; for any other kind (a mount, a battle pet, an equipment set) the
+        -- kind alone, with no number (the client's RestrictedEnvironment.lua, scrubActionInfo).
+        GetActionInfo = function(slot)
+            local kind, id, sub = GetActionInfo(slot)
+            if kind == "spell" or kind == "item" or kind == "macro" or kind == "companion" or kind == "flyout"
+                or kind == "outfit" then
+                return kind, id, sub
+            end
+            return kind
+        end,
         -- Action Bar 1's page as the game works it out: a form's bar (W.bonus) over the bar's own page
         -- (W.barPage, TurnPage); no vehicle, override bar or passing shapeshift here
         HasVehicleActionBar = function() return false end,

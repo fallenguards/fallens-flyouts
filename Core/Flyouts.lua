@@ -441,7 +441,11 @@ F.PAGE = [[
                 owner:SetAttribute("hostof" .. had, nil)
                 owner:SetAttribute("okeys" .. had, 0)
                 owner:GetFrameRef("grip" .. had):Hide()
-                if owner:GetAttribute("main-" .. lead) == had then owner:SetAttribute("main-" .. lead, nil) end
+                -- (none is noted for one hung at a turn at which the game gave no number for its slot: of a
+                -- mount, a battle pet or an equipment set there it tells secure code the kind alone)
+                if lead and owner:GetAttribute("main-" .. lead) == had then
+                    owner:SetAttribute("main-" .. lead, nil)
+                end
                 -- kept for the page it was on, to come back with it
                 if left and not owner:GetAttribute("page-" .. left) then owner:SetAttribute("page-" .. left, had) end
                 if owner:GetAttribute("open") == had then shut = true end

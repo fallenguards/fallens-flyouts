@@ -6572,6 +6572,87 @@ do
         and r.attrs["page-97"] == nil, "none left behind for what follows")
 end
 
+print("a flyout on a mount's button of Action Bar 1 follows the bar's turns, one after another")
+do
+    -- Seen on Retail (2026-12-06), getting into and out of vehicles: "attempt to concatenate local 'lead' (a nil
+    -- value)", raised at a turn of the bar by the code that follows its page. Of a mount on a bar slot the game
+    -- tells secure code the kind and no number (the harness's GetActionInfo for a snippet). A flyout on such a
+    -- button, laid asleep while its page was out of view, is hung back at the turn to its page with no ability
+    -- noted for it; the turn after, taking it off, read that note and stopped half way.
+    login("Player-1-0000000P")
+    local F12 = NS.Flyouts
+    local r = root()
+    local errors = #W.caught
+    W.placed = W.placed or {}
+    W.mounts = { { id = 3111, spell = 23229, name = "Cerulean Prideclaw", icon = 4000 } }
+    -- button 2 holds a mount on the bar's own page, and Growl on the form's
+    W.placed[2], W.placed[98] = { "summonmount", 3111 }, 6795
+    fire("ACTIONBAR_SLOT_CHANGED", 2)
+    flushAll()
+    local two = W.frames.ActionButton2
+    stack("ActionButton2", 501)
+    rebound()
+    flushAll()
+    local ride, ru = F12.At("ActionButton2")
+    check(ride ~= nil and ride.main.kind == "mount" and opener("Q") == ru.index,
+        "a flyout on button 2, which holds a mount: " .. tostring(ride and ride.main.kind))
+
+    -- into the form, out of a fight, and the flyouts laid out anew there (as any change to them, a reload or a
+    -- switch of profile does): this one is laid asleep, with no ability noted for it
+    TurnPage(9)
+    F12.Apply()
+    flushAll()
+    check(F12.Sleeps(ride) and r.attrs["host-ActionButton2"] == nil and r.attrs["lead" .. ru.index] == nil,
+        "in the form it is asleep, off its button")
+
+    -- a fight: the secure code alone follows the bar from here
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    TurnPage(1)
+    local casts = #W.casts
+    mouse(two)
+    check(r.attrs["host-ActionButton2"] == ru.index and opener("Q") == ru.index and ru.menu:IsShown()
+        and #W.casts == casts, "out of the form: at once on its button again, a click opens it")
+    mouse(two)
+
+    -- the next turn takes it off whole
+    local ok, err = pcall(TurnPage, 9)
+    check(ok and #W.caught == errors, "the next turn of the bar raises no error: "
+        .. tostring(err or W.caught[#W.caught]))
+    casts = #W.casts
+    mouse(two)
+    check(r.attrs["host-ActionButton2"] == nil and r.attrs["hostof" .. ru.index] == nil and not opens("Q")
+        and not ru.opener:IsShown() and not ru.menu:IsShown() and #W.casts == casts + 1
+        and W.casts[#W.casts] == "bar:ActionButton2", "and takes the flyout off its button whole: no arrow, its "
+        .. "key the bar's again, a click casts what the form holds there")
+    check(r.attrs["page-2"] == ru.index, "kept for its own page")
+
+    -- and back
+    TurnPage(1)
+    casts = #W.casts
+    mouse(two)
+    check(r.attrs["host-ActionButton2"] == ru.index and opener("Q") == ru.index and ru.menu:IsShown()
+        and #W.casts == casts, "out of the form again: on its button, a click opens it and casts nothing")
+    mouse(two)
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    check(F12.At("ActionButton2") == ride and #F12.List() == 1 and #W.caught == errors,
+        "the fight over: the flyout is on button 2, and no error on the way: " .. tostring(W.caught[#W.caught]))
+
+    -- the bars as they were
+    local all = F12.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[2], W.placed[98], W.mounts = nil, nil, nil
+    F12.Apply()
+    rebound()
+    flushAll()
+    check(not opens("Q") and r.attrs["page-2"] == nil, "none left behind for what follows")
+end
+
 print("with the setting on, a flyout's key pressed again casts the icon picked last from it")
 do
     -- A player's ask (2026-11-23): "double tapping a flyout keybind hits the last used spell from it".
