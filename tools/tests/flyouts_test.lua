@@ -8782,6 +8782,96 @@ do
     for _ = 1, 4 do flushAll() end
 end
 
+print("a flyout's button moved by hand walks no frames for it, and the bars' layer is read once for all flyouts")
+do
+    -- Moving flyout buttons walks no frames and reads layers once per pass.
+    local F = NS.Flyouts
+    W.placed = W.placed or {}
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9], W.placed[10], W.placed[11], W.placed[12] = 9801, 9850, false, false
+    for _, slot in ipairs({ 9, 10, 11, 12 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    stack("ActionButton9", 9802)
+    stack("ActionButton10", 9851)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    for _ = 1, 4 do flushAll() end
+    local first, second = F.At("ActionButton9"), F.At("ActionButton10")
+    check(first ~= nil and second ~= nil and first ~= second, "two flyouts on the bars")
+    -- a walk of the frames begins by asking for the first of them; the bars' layer is read by asking each bar
+    -- button for what it holds
+    local walks, asked = 0, 0
+    local enumerate, children = EnumerateFrames, UIParent.GetChildren
+    EnumerateFrames = function(prev)
+        if prev == nil then walks = walks + 1 end
+        return enumerate(prev)
+    end
+    UIParent.GetChildren = function(...)
+        asked = asked + 1
+        return children(...)
+    end
+    local inLayer, layer = 0, W.frames.ActionButton9:GetFrameStrata()
+    for _, button in ipairs(NS.Bars.All(true)) do
+        if button:GetFrameStrata() == layer then inLayer = inLayer + 1 end
+    end
+    -- the game shows the bars' grid for something carried: the flyouts' layer is read, at once and a moment on
+    asked = 0
+    fire("ACTIONBAR_SHOWGRID")
+    flushAll()
+    local atGrid = asked
+    fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    check(inLayer > 0 and atGrid > 0 and atGrid <= inLayer * 2,
+        ("with two flyouts, each of the layer's %d bar buttons is asked once for a reading of the layer, not once for "
+        .. "each flyout: %d askings in the two readings as the grid shows"):format(inLayer, atGrid))
+    asked = 0
+    F.Apply()
+    local atLay = asked
+    for _ = 1, 4 do flushAll() end
+    check(atLay > 0 and atLay <= inLayer, ("and once in a laying out of the two: %d askings"):format(atLay))
+    -- lifted off its button by hand and set down on a free one
+    walks = 0
+    PickupAction(9)
+    for _ = 1, 4 do flushAll() end
+    local lifted, atLift = F.At("ActionButton9") == nil, walks
+    walks = 0
+    PlaceAction(11)
+    for _ = 1, 4 do flushAll() end
+    local atDrop = walks
+    check(lifted and F.At("ActionButton11") == first and F.At("ActionButton10") == second,
+        "lifted by hand and set down on a free button, the flyout is on that button, the other where it was")
+    check(atLift == 0 and atDrop == 0,
+        ("no frame is walked for it, at the lift or at the setting down: %d and %d walks"):format(atLift, atDrop))
+    -- and set down on a button that holds another ability, which comes onto the cursor
+    walks = 0
+    PickupAction(11)
+    for _ = 1, 4 do flushAll() end
+    W.placed[12] = 9860
+    fire("ACTIONBAR_SLOT_CHANGED", 12)
+    for _ = 1, 4 do flushAll() end
+    walks = 0
+    PlaceAction(12)
+    for _ = 1, 4 do flushAll() end
+    check(F.At("ActionButton12") == first and walks == 0,
+        ("set down on a button that holds another ability, it is on that button, with no frame walked: %d walks")
+        :format(walks))
+    ClearCursor()
+    for _ = 1, 4 do flushAll() end
+    EnumerateFrames, UIParent.GetChildren = enumerate, nil
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9], W.placed[10], W.placed[11], W.placed[12] = false, false, false, false
+    for _, slot in ipairs({ 9, 10, 11, 12 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+end
+
 print("a flyout off its button: a bar slot that changes walks no frames for it")
 do
     -- A macro slot changing with the mouseover must not walk every frame.
