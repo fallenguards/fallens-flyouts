@@ -2265,6 +2265,11 @@ local function count(f) return root().attrs["count" .. tostring(f)] end
 local function stack(host, id)
     W.cursor = { "spell", 7, "spell", id, id }
     fire("ACTIONBAR_SHOWGRID")
+    -- the mouse comes onto the button on its way to the plus, and that frame is drawn
+    local foci = W.foci
+    W.foci = { W.frames[host] or _G[host] }
+    drawn()
+    W.foci = foci
     local tab = tabOf(host)
     tab.scripts.OnReceiveDrag(tab)
     flushAll()

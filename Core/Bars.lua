@@ -181,6 +181,23 @@ end
 -- what B.All last read, with no new reading; and a reading of the caller's own, which B.All does not keep
 function B.Known() return inventory end
 B.Scan = Scan
+-- Whether a frame, or one it stands in, is a bar button that the last reading of them does not hold: one made
+-- since, as a bar addon makes them while one plays. Asked of the frame under the mouse while something is
+-- carried (UI/Drop.lua), so that the bar buttons need no reading anew at every pickup.
+function B.Unread(frame)
+    for _ = 1, 3 do
+        if type(frame) ~= "table" then return false end
+        if IsButton(frame) then
+            for _, known in ipairs(inventory or {}) do
+                if known == frame then return false end
+            end
+            return true
+        end
+        local ok, up = pcall(UIParent.GetParent, frame)
+        frame = ok and up or nil
+    end
+    return false
+end
 
 -- a saved name back to its button, if it still is one
 function B.Named(name)

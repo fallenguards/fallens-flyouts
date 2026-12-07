@@ -2838,7 +2838,9 @@ local function Reach()
     if not ready then return end
     local read = Bars.Known()
     if reachList == nil then
-        reachList = Bars.Scan()
+        -- This first reading, made once the bars have settled, is kept as the reading of the bar buttons for
+        -- all else (Bars.Known): the marks at a pickup go by it, and read nothing anew (UI/Drop.lua).
+        reachList = Bars.All(true)
     elseif read and read ~= reachSeen then
         reachList = read
     end

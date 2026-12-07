@@ -2380,6 +2380,91 @@ do
     check(NS.Flyouts.At("EdgeBarButton3") == nil and order() == "101 501 502", "the bars are as before")
 end
 
+print("a pickup reads no frames anew; a bar button made since is found as the mouse comes onto it")
+do
+    -- Read on his client (2026-12-07): the bar buttons were read anew, by a walk of every frame there is, at each
+    -- pickup once the reading was five seconds old: 24 ms each time anything was picked up, a bag item too. His
+    -- words: "we need to be highly efficient. i want ppl to feel like they have 0 performance hit from us".
+    local B, D = NS.Bars, NS.Drop
+    local hadPlaced, hadFoci = W.placed, W.foci
+    W.placed = W.placed or {}
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    flushAll()
+    B.All(true)
+    -- a walk of the frames begins by asking for the first of them
+    local walks, enumerate = 0, EnumerateFrames
+    EnumerateFrames = function(prev)
+        if prev == nil then walks = walks + 1 end
+        return enumerate(prev)
+    end
+    -- well over five seconds on, an item out of the bags onto the cursor
+    for _ = 1, 3 do flush() end
+    walks = 0
+    W.cursor = { "item", 4540 }
+    fire("CURSOR_CHANGED")
+    local marks = 0
+    for _, button in ipairs(B.Known()) do
+        local tab = D.Tab(button:GetName())
+        if tab and tab:IsShown() then marks = marks + 1 end
+    end
+    check(walks == 0 and marks > 0,
+        ("an item picked up long after the last reading: the marks are up (%d) and no frame is walked for it: %d walks")
+        :format(marks, walks))
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    flushAll()
+    -- a bar addon makes a button while one plays, and an ability is on it
+    local holder = CreateFrame("Frame", nil, UIParent)
+    local late = actionButton("LateBarButton1", 44, holder)
+    W.placed[44] = 821
+    fire("ACTIONBAR_SLOT_CHANGED", 44)
+    flushAll()
+    for _ = 1, 3 do flush() end
+    walks = 0
+    W.cursor = { "spell", 7, "spell", 822, 822 }
+    fire("ACTIONBAR_SHOWGRID")
+    local tab = D.Tab("LateBarButton1")
+    check(walks == 0 and not (tab and tab:IsShown()),
+        "a spell picked up after that: no frame is walked, and the button made since, not read yet, has no plus")
+    -- the mouse onto a button long known: nothing is read
+    W.foci = { W.frames.ActionButton1 }
+    drawn()
+    check(walks == 0, "the mouse onto a button long known reads nothing anew: " .. walks)
+    -- onto the one made since
+    W.foci = { late }
+    drawn()
+    tab = D.Tab("LateBarButton1")
+    check(walks == 1 and tab ~= nil and tab:IsShown(),
+        "the mouse onto the button made since: the bar buttons are read anew, once, and it has its plus: " .. walks)
+    drawn()
+    drawn()
+    check(walks == 1, "and nothing more is read while the mouse rests on it: " .. walks)
+    -- set down there: the plus takes it, as on any button
+    tab.scripts.OnReceiveDrag(tab)
+    flushAll()
+    local made = NS.Flyouts.At("LateBarButton1")
+    check(made ~= nil and #made.entries == 2, "and a drop on that plus makes its flyout")
+    -- the cursor empty again: the frame under the mouse is looked at no more
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    walks = 0
+    W.foci = { W.frames.ActionButton2 }
+    drawn()
+    check(walks == 0, "with nothing carried no frame is walked")
+    EnumerateFrames = enumerate
+    if made then NS.Flyouts.Remove(made, 2) end
+    W.placed[44] = nil
+    if not hadPlaced then W.placed = nil end
+    holder:Hide()
+    W.foci = hadFoci
+    fire("ACTIONBAR_SLOT_CHANGED", 44)
+    flushAll()
+    check(NS.Flyouts.At("LateBarButton1") == nil, "the bars are as before")
+end
+
 print("ranks of one spell in a flyout stand in rank order, whichever the button holds")
 do
     local hadPlaced = W.placed

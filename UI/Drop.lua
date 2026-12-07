@@ -1,6 +1,6 @@
 local _, ns = ...
 -- luacheck: read globals UIParent CreateFrame InCombatLockdown GetCursorInfo ClearCursor GetMacroInfo GameTooltip
--- luacheck: read globals C_Timer
+-- luacheck: read globals C_Timer GetMouseFoci
 
 -- The plus on bar buttons while carrying: a drop there stacks.
 local D = {}
@@ -255,6 +255,7 @@ local function Place(tab, button)
 end
 
 function D.Hide()
+    if D.Scout then D.Scout(false) end
     if ns.Move and ns.Move.Preview() then ns.Move.PreviewEnd() end
     for _, tab in pairs(tabs) do
         TabLeave(tab)
@@ -292,12 +293,38 @@ local function ShowInFight()
     return shown
 end
 
+-- The bar buttons the marks go on are those last read. They were read anew at each pickup, by a walk of every
+-- frame there is, once the reading was five seconds old: 24 ms each time anything was picked up, a bag item
+-- too (read on his client, 2026-12-07; his words: "i want ppl to feel like they have 0 performance hit from
+-- us"). A button made since the reading, as a bar addon makes them while one plays, is found another way: with
+-- something carried, the frame under the mouse is looked at as it changes, and when it is a bar button the
+-- reading does not hold, the buttons are read anew that once and the marks set again.
+local scout = CreateFrame("Frame")
+scout:Hide()
+scout:SetScript("OnUpdate", function(self)
+    local under = GetMouseFoci and GetMouseFoci()
+    under = type(under) == "table" and under[1] or nil
+    if under == self.under then return end
+    self.under = under
+    if under and Bars.Unread(under) then
+        Bars.All(true)
+        D.Show()
+        self.under = under
+    end
+end)
+-- on with marks up out of a fight, off with them
+function D.Scout(on)
+    if on then return scout:Show() end
+    scout:Hide()
+    scout.under = nil
+end
+
 -- every button that has a flyout or whose action can lead one
 function D.Show()
     D.Hide()
     if InCombatLockdown() then return ShowInFight() end
     local shown = 0
-    for _, button in ipairs(Bars.All()) do
+    for _, button in ipairs(Bars.Known() or Bars.All()) do
         local name = button:GetName()
         if Bars.Used(button) and (F.At(name) or Bars.Action(button)) then
             local tab = Tab(button, name)
@@ -306,6 +333,7 @@ function D.Show()
             shown = shown + 1
         end
     end
+    D.Scout(true)
     return shown
 end
 
