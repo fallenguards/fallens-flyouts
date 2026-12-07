@@ -562,6 +562,7 @@ do
         Note(not F.Ranked(), "spell ranks in order: off")
         Note(F.Twice(), "press a flyout's key again for the last one used: on")
         Note(F.ShowLast(), "show the last used ability on its button: on")
+        Note(F.Away(), "click elsewhere to shut a flyout: on")
         Note(not F.Around(), "open around the button in gamepad mode: off")
         Note(F.Cross() ~= "opposite", "new flyouts pick with: " .. F.Cross())
         Note(F.Faces(), "flyouts made before 1.1.7 pick with the face buttons")

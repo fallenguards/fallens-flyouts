@@ -81,11 +81,77 @@ local SHUT = [[
             owner:GetFrameRef("menu" .. open):Hide()
             owner:SetAttribute("open", nil)
         end
+        -- the two mouse buttons, taken for a press on the world in a fight (F.AwayWrap), are the game's again
+        local away = owner:GetFrameRef("away")
+        if away then away:ClearBindings() end
+        -- and the frames set round the mouse to tell when it is free are put away
+        for i = 1, owner:GetAttribute("sensors") or 0 do owner:GetFrameRef("sense" .. i):Hide() end
+        local spot = owner:GetFrameRef("spot")
+        if spot then spot:Hide() end
     end
 ]]
+-- Four frames set round the mouse where it is now, with a gap of a few pixels at the mouse itself: left of it,
+-- right of it, over it and under it, out past every edge of the screen. The mouse moved onto any of them says it
+-- is free (F.AwayWrap tells of them, and F.SENSED is what is run then). On F: this file has no room for a local.
+F.AROUND = [[
+    if owner:GetAttribute("sensors") == 4 then
+        local gap, far = 2, 10000
+        local side = owner:GetFrameRef("sense1")
+        side:ClearAllPoints()
+        side:SetPoint("TOPRIGHT", "$cursor", -gap, far)
+        side:SetPoint("BOTTOMLEFT", "$cursor", -far, -far)
+        side:Show()
+        side = owner:GetFrameRef("sense2")
+        side:ClearAllPoints()
+        side:SetPoint("TOPLEFT", "$cursor", gap, far)
+        side:SetPoint("BOTTOMRIGHT", "$cursor", far, -far)
+        side:Show()
+        side = owner:GetFrameRef("sense3")
+        side:ClearAllPoints()
+        side:SetPoint("BOTTOMLEFT", "$cursor", -gap, gap)
+        side:SetPoint("TOPRIGHT", "$cursor", gap, far)
+        side:Show()
+        side = owner:GetFrameRef("sense4")
+        side:ClearAllPoints()
+        side:SetPoint("TOPLEFT", "$cursor", -gap, -gap)
+        side:SetPoint("BOTTOMRIGHT", "$cursor", gap, -far)
+        side:Show()
+    end
+]]
+-- A button of the addon's set where the mouse rests, in the gap those four leave: a press made with the mouse not
+-- moved at all lands on it (F.AwayWrap makes it). It lies under every other frame, so a press on a window or on a
+-- bar is theirs. On F: this file has no room for a local.
+F.SPOT = [[
+    local spot = owner:GetFrameRef("spot")
+    if spot then
+        spot:ClearAllPoints()
+        spot:SetPoint("CENTER", "$cursor", 0, 0)
+        spot:Show()
+    end
+]]
+-- In a fight the left and the right mouse button are the addon's while a flyout is open, for a press on the
+-- world (F.AWAY, F.AwayWrap): as keys they click a button of the addon's that shuts the flyout. Out of a fight
+-- they are never taken: the game's own word of a press shuts the flyout there. Not in the game's Quick Keybind
+-- Mode: a flyout is opened there to have keys set for its icons.
 local SHOW = [[
     owner:SetAttribute("open", mine)
     owner:GetFrameRef("menu" .. mine):Show()
+    if owner:GetAttribute("away") and not owner:GetAttribute("binding") and PlayerInCombat() then
+        -- At once only where the mouse is known to be free, with no button of it held down on the world
+        -- (F.AwayWrap tells why): with the mouse on the flyout's arrow or its bar button, or with a unit under
+        -- the mouse, which the game counts none while a mouse button is held. With the mouse anywhere else the
+        -- two are taken when it is seen to be free: the frames set round it are told of its first movement, and
+        -- for a press made before it moves at all the button is set where it rests.
+        local grip = owner:GetFrameRef("grip" .. mine)
+        local host = owner:GetAttribute("hostof" .. mine) and grip:GetParent()
+        if grip:IsUnderMouse(true) or (host and host:IsUnderMouse(true)) or UnitExists("mouseover") then
+            local away = owner:GetFrameRef("away")
+            away:SetBindingClick(true, "BUTTON1", away:GetName(), "LeftButton")
+            away:SetBindingClick(true, "BUTTON2", away:GetName(), "RightButton")
+        else
+]] .. F.AROUND .. F.SPOT .. [[
+        end
+    end
 ]]
 -- openers, each key with the click name that says whether it may be held;
 -- then the open one's shut keys, then its picks (listed by Rebind)
@@ -202,6 +268,14 @@ local OPENER_WRAP = [[
 -- at once). A click's body is told nothing of the cursor (Wrapped_Click); only a drag's is (Wrapped_Drag).
 local HOST_WRAP = [[
     local mine = owner:GetAttribute("host-" .. self:GetName())
+    -- With "Click elsewhere to shut a flyout" on, a press of the mouse on a bar button with no flyout shuts the
+    -- open one, and the button does what it does (F.AWAY tells why this is done here). The mouse is on the
+    -- button: a key that clicks it, as some bars' keys do, shuts nothing.
+    if not mine and owner:GetAttribute("away") and owner:GetAttribute("open") and not owner:GetAttribute("binding")
+        and (button == "LeftButton" or button == "RightButton") and self:IsUnderMouse(true) then
+        armed, held, picked, own = nil, nil, nil, nil
+]] .. SHUT .. BIND .. [[
+    end
     if not mine or owner:GetAttribute("carrying") then
         if not mine and owner:GetAttribute("adrift") and PlayerInCombat() then
             local slot = owner:GetAttribute("slot-" .. self:GetName())
@@ -382,6 +456,54 @@ F.HOST_LIFT = [[
     armed, held, picked, own = nil, nil, nil, nil
 ]] .. SHUT .. BIND .. [[
     owner:CallMethod("Rehomed", 0, name, had)
+]]
+-- A press of the mouse anywhere off an open flyout shuts it, with the setting on. A player's ask (issue 2):
+-- "option to close an open flyout by clicking anywhere else on screen, including other action bar buttons", and
+-- asked for by many. As the game's own menus shut (Blizzard_Menu, MenuManagerMixin:HandleGlobalMouseEvent): the
+-- left or the right button, pressed with the mouse not over the menu. This is the root's own snippet for it:
+-- run by addon code out of a fight, at the game's word of a press, and in a fight by the button that the two
+-- mouse buttons click for a press on the world (F.AwayWrap tells of both). The flyout's own icons, its arrow
+-- and its bar button are left alone: a press there is theirs. A press on a bar button shuts the flyout from
+-- that button's own click (HOST_WRAP): a flyout's own button and another flyout's button did so already, and a
+-- button with no flyout does with the setting on.
+-- What was tried first, a frame over everything that was to hear a press and hand it on, and his words on it
+-- (2026-12-05): holding the right button "the shut eats the camera motion. have to right click and move again";
+-- a click on another flyout's button "first shuts, but second doesnt open. requires an extra click"; on its own
+-- button it "does NOT shut when clicked again"; a click on an enemy "closes the flyout but doesn't target the
+-- mob until i click again". With nothing shutting on a press on the world in a fight: "we literally had this
+-- in-combat flyout close working not even 2 hours ago". And with a button of the addon's under every frame in
+-- a fight, taking the press: "in combat, while flyout open, can't hover mobs. it doesn't recognize them".
+F.AWAY = [[
+    local owner = self
+    local shown = owner:GetAttribute("open")
+    if not shown or owner:GetAttribute("binding") then
+        -- no flyout to shut: the two mouse buttons are not kept for one
+        local away = owner:GetFrameRef("away")
+        if away then away:ClearBindings() end
+        return
+    end
+    if owner:GetFrameRef("menu" .. shown):IsUnderMouse(true) then return end
+    local grip = owner:GetFrameRef("grip" .. shown)
+    if grip:IsUnderMouse(true) then return end
+    local host = owner:GetAttribute("hostof" .. shown) and grip:GetParent()
+    if host and host:IsUnderMouse(true) then return end
+    armed, held, picked, own = nil, nil, nil, nil
+]] .. SHUT .. BIND
+-- The mouse moved onto one of the frames set round it (F.AROUND): it is free, with no button of it held on the world.
+-- The frames are put away, and with a flyout still open in a fight the two mouse buttons are the addon's from
+-- here on. The root's own snippet, run from each frame's code for the mouse coming onto it.
+F.SENSED = [[
+    local owner = self
+    for i = 1, owner:GetAttribute("sensors") or 0 do owner:GetFrameRef("sense" .. i):Hide() end
+    local spot = owner:GetFrameRef("spot")
+    if spot then spot:Hide() end
+    if owner:GetAttribute("open") and owner:GetAttribute("away") and not owner:GetAttribute("binding")
+        and PlayerInCombat() then
+        local away = owner:GetFrameRef("away")
+        away:SetBindingClick(true, "BUTTON1", away:GetName(), "LeftButton")
+        away:SetBindingClick(true, "BUTTON2", away:GetName(), "RightButton")
+        owner:CallMethod("Sensed")
+    end
 ]]
 -- Action Bar 1 turned to another page: a druid's form, a stance, stealth, the bar's page arrows. His
 -- words (2026-11-23): "ours is not working on druid forms... i make the flyout then click it and it takes
@@ -1730,6 +1852,8 @@ local function Unit(f)
             Arrow(unit, Look())
             unit.glow:SetShown(opener:IsMouseOver())
             Tell("shut", unit)
+            -- out of a fight the two mouse buttons are never taken for a press on the world
+            F.AwayRest()
         end, geterrorhandler())
         -- a laying out that waited for this (F.ApplyLater): once the shutting is done with
         if F.late then C_Timer.After(0, function() F.ApplyLater() end) end
@@ -3037,6 +3161,7 @@ function F.Apply()
     root:SetAttribute("paging", Bars.MainBar() ~= nil or nil)
     root:SetAttribute("twice", F.Twice() or nil)
     F.PageWrap()
+    F.AwayWrap()
     for lead in pairs(mains) do
         if not leads[lead] then root:SetAttribute("main-" .. lead, nil) end
     end
@@ -3279,6 +3404,240 @@ do
         local ok = pcall(RegisterStateDriver, pager, "ffpage", Bars.PAGE_STATES)
         ns.Log(("pages: Action Bar 1's turns are followed by a state driver: %s, over %d buttons"):format(
             tostring(ok), count))
+    end
+end
+
+-- A click on the world shuts an open flyout, with the setting on: how, out of a fight and in one.
+-- OUT OF A FIGHT nothing of the addon's is in the way of the mouse. The game tells addon code of every press
+-- of the mouse, wherever it lands (GLOBAL_MOUSE_DOWN: its own menus shut by it, Blizzard_Menu), and out of a
+-- fight that code may shut a flyout: the root's own snippet is run (F.AWAY). The press goes where it was made,
+-- on the world, a bar button or another window, and nothing of it is lost (his word on it, 2026-12-05: "ok").
+-- IN A FIGHT addon code may shut nothing; only secure code may, and it has to be given the press. A frame laid
+-- over the world to take it was built twice and is gone. One the game counts as secure keeps every press it
+-- hears (his client, 2026-12-05, /ffdev squares: under it the camera turned in none of 73 presses), and under
+-- it in a fight the game reads nothing of the world under the mouse. His words: "in combat, while flyout open,
+-- can't hover mobs. it doesn't recognize them". The log of the first build says the same: seven presses on the
+-- world in a fight, and no unit under the mouse in any, with the game naming the world as under the mouse.
+-- So nothing lies over the world. A press of the left or the right mouse button on the world is a key to the
+-- game (BUTTON1, BUTTON2: its camera and its click on a unit are bound to them as to any key). While a flyout
+-- is open in a fight the two are bound to a button of the addon's own instead (SHOW; SHUT gives them back),
+-- as the flyout's icon keys are. A press on a frame never comes this way: the frame takes it, a bar button its
+-- own (HOST_WRAP). The button shuts the flyout and does the press's own work as far as the game lets it:
+--   the left button: the unit under the mouse is targeted (the button's own action, as the game's unit frames
+--     target by a click)
+--   the right button held: the camera turns, by the game's own call for it, until the button is let go
+-- What that one press does not do: a camera turned by the left button held, and a right click's attack or
+-- talk. The next press is the game's own again: the two are given back the moment the flyout shuts.
+-- A BUTTON HELD DOWN ALREADY when its key is bound: the game looks the key up again as it is let go, and the
+-- release comes to the addon's button with no press of its own before it. The game is never told the button is
+-- up, and goes on as if it were held: the camera follows the mouse, with no cursor. His words (2026-12-06):
+-- "after hitting a flyout button my cursor went away and any movement of mouse moved the camera"; and of holding
+-- a mouse button on the world in a fight, opening a flyout by its key and letting go: "that recreated it
+-- EXACTLY. for both left and right clic". Steering with the right button held while keys are pressed is how a
+-- fight is played. The right button was then left bound whenever a flyout opened, its release to be put right by
+-- the addon's own code (the game's call that ends the turning, made as the release reached the addon's button),
+-- and only the left one kept back. His words on that: "you fixed nothing. literally the exact same behavior".
+-- So nothing is put right after the fact: neither button is bound while it may be held on the world. Secure code
+-- cannot ask whether a mouse button is down. It can be told that the mouse has moved onto a frame, and with a
+-- button held on the world it never is: the game runs such code only for a real movement of a free mouse onto a
+-- frame from off it. Seen on his client (2026-12-06, /ffdev sense, a frame of the game's kind for it, taking no
+-- click): shown with the right button held it was told nothing while the button was held and was told the moment
+-- it was let go; pressed on, held and let go, either button, it was told nothing, the press went to the game and
+-- the camera was let go of after; and shown under the mouse it was told nothing, however the mouse then moved on
+-- it (the game's code runs for a movement onto a frame, not on one). So:
+--   a flyout opened by a click on its bar button or its arrow, or by its key with the mouse resting there: the
+--     mouse is free, and the two are bound at once
+--   one opened by its key with the mouse anywhere else: four frames are set round the mouse, a gap of a few
+--     pixels left at the mouse itself (F.AROUND). They take no click. The mouse's first movement onto one says it is
+--     free: they are put away and the two are bound (F.SENSED). With a button held they are told nothing until
+--     it is let go and the mouse moves. His words on a build that bound neither there: "THE COST IS THAT THE
+--     FEATURE IS FUCKING BROKEN".
+--   a fight begun with a flyout open: bound at once if both are up then (addon code may ask, in that moment),
+--     else the frames are set round the mouse
+-- A click made with the mouse not moved at all since the flyout opened: nothing has said the mouse is free, so
+-- no mouse button is bound for it. A small button of the addon's is set where the mouse rests instead, in the gap
+-- the four frames leave (F.SPOT), and takes that press itself: the shut, the left one's target, the right one's
+-- turning, as the bound buttons do. His words (2026-12-07) on such a click shutting nothing: "sometimes it works,
+-- sometimes it doesn't", and on leaving it so: "you are way too quick to give up. figure it out." Read on his
+-- client (2026-12-07, /ffdev spot): set under the mouse with the right button held on the world, then the left,
+-- the release stayed the game's each time (the camera let go of, the button told of nothing); set under a free
+-- mouse at rest, a left click and a right click were the button's; and with the mouse at rest on a unit, the
+-- button under it, that unit was the one under the mouse in none of 61 readings, with the button's unit set to
+-- it or not, and was again once the button was put away. So the button is set only with no unit under the
+-- mouse: a frame there hides that unit from the game, and an icon cast on the unit under the mouse would lose it.
+-- With a unit under the mouse as the flyout opens, the two mouse buttons are bound at once instead: the game
+-- counts no unit as under the mouse while a mouse button is held on the world, so one there says the mouse is
+-- free. Read on his client (2026-12-07): with the left button held still on a unit, then the right, that unit was
+-- the one under the mouse in none of 135 readings, and again half a second after each release (/ffdev rest);
+-- and in the press itself, right after the client's own call that begins the hold, no unit was under the mouse
+-- in ten presses of ten, five with each button, each made with a unit under the mouse the moment before.
+-- A release that reaches the addon's button with no press of its own before it gives that button's key back at
+-- once, and a right one has the turning ended as far as addon code may.
+-- The button is made once, out of a fight, the first time the setting is on. It stands off the screen: nothing
+-- of it is seen, and the mouse is never on it.
+-- luacheck: read globals MouselookStart MouselookStop SetOverrideBindingClick ClearOverrideBindings GetBindingAction
+-- luacheck: read globals IsMouselooking
+do
+    local AWAY, away, sensors = "FallensFlyoutsAway", nil, nil
+    local turning = false
+    -- The right button's own work in a fight: the camera turns while it is held. Asked of the game by its own
+    -- call for it, which addon code may make in a fight, and ended when the button is let go.
+    local watch = CreateFrame("Frame")
+    watch:Hide()
+    local function Still()
+        if not turning then return end
+        turning = false
+        watch:Hide()
+        if MouselookStop then MouselookStop() end
+    end
+    watch:SetScript("OnUpdate", function()
+        if not IsMouseButtonDown("RightButton") then Still() end
+    end)
+    local function Turn()
+        if turning or not MouselookStart then return end
+        turning = true
+        MouselookStart()
+        watch:Show()
+    end
+    local function Make()
+        local frame = CreateFrame("Button", AWAY, UIParent, "SecureActionButtonTemplate")
+        frame:SetSize(1, 1)
+        frame:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -8, 8)
+        frame:RegisterForClicks("AnyDown", "AnyUp")
+        -- the left button's own work: the unit under the mouse is targeted, on the press
+        frame:SetAttribute("useOnKeyDown", true)
+        frame:SetAttribute("type1", "target")
+        frame:SetAttribute("unit", "mouseover")
+        -- the shut, on the press: the root's own snippet. The right button has no action of the button's own.
+        -- A release shuts nothing. It has come with no press of its own: that button's key is given back at
+        -- once, so that the next press and release are the game's own and end the hold.
+        root:WrapScript(frame, "OnClick", [[
+            if not down then
+                if button == "LeftButton" then self:ClearBinding("BUTTON1") end
+                if button == "RightButton" then self:ClearBinding("BUTTON2") end
+                return false
+            end
+            owner:RunAttribute("ffaway")
+            if button ~= "LeftButton" then return false end
+        ]])
+        local function After(_, button, down)
+            if button ~= "RightButton" then return end
+            if down then return Turn() end
+            -- Let go: the turning this button began is over; and one the game began, whose release came here
+            -- in the game's place, is ended for it.
+            Still()
+            if IsMouselooking and MouselookStop and IsMouselooking() then MouselookStop() end
+        end
+        frame:SetScript("PostClick", After)
+        root:SetAttribute("ffaway", F.AWAY)
+        root:SetFrameRef("away", frame)
+        away = frame
+        -- The four frames set round the mouse: of the game's kind for code run as the mouse moves onto a frame,
+        -- under every other frame, taking the mouse's movement and no click. On a client that cannot have a frame
+        -- take the one without the other there are none, and a flyout opened by its key with the mouse elsewhere
+        -- is not shut by a click on the world in a fight.
+        local made = {}
+        for i = 1, 4 do
+            local side = CreateFrame("Frame", AWAY .. "Sense" .. i, UIParent, "SecureHandlerEnterLeaveTemplate")
+            side:Hide()
+            side:SetFrameStrata("BACKGROUND")
+            side:SetFrameLevel(0)
+            side:EnableMouse(true)
+            if type(side.SetMouseClickEnabled) ~= "function" then
+                made = nil
+                break
+            end
+            side:SetMouseClickEnabled(false)
+            side:SetFrameRef("root", root)
+            side:SetAttribute("_onenter", [[self:GetFrameRef("root"):RunAttribute("ffsense")]])
+            made[i] = side
+        end
+        if made then
+            for i, side in ipairs(made) do root:SetFrameRef("sense" .. i, side) end
+            root:SetAttribute("ffsense", F.SENSED)
+            root.Sensed = function() Tell("sensed") end
+            root:SetAttribute("sensors", 4)
+            sensors = made
+            -- The button set where the mouse rests (F.SPOT), the size of the gap the four leave: a press on it is
+            -- the shut, as a press on the world is once the two mouse buttons are the addon's, and the left one
+            -- targets as there. It takes clicks, so it is never laid over a frame: under every one of them.
+            local spot = CreateFrame("Button", AWAY .. "Spot", UIParent, "SecureActionButtonTemplate")
+            spot:Hide()
+            spot:SetFrameStrata("BACKGROUND")
+            spot:SetFrameLevel(0)
+            spot:SetSize(4, 4)
+            spot:RegisterForClicks("AnyDown", "AnyUp")
+            spot:SetAttribute("useOnKeyDown", true)
+            spot:SetAttribute("type1", "target")
+            spot:SetAttribute("unit", "mouseover")
+            root:WrapScript(spot, "OnClick", [[
+                if not down then return false end
+                owner:RunAttribute("ffaway")
+                if button ~= "LeftButton" then return false end
+            ]])
+            -- the right button's own work, as for the button the two are bound to
+            spot:SetScript("PostClick", function(self, button, down)
+                Tell("spot", button, down)
+                After(self, button, down)
+            end)
+            root:SetFrameRef("spot", spot)
+            made.spot = spot
+        end
+    end
+    local presses = CreateFrame("Frame")
+    presses:SetScript("OnEvent", function(_, event, button)
+        if event == "GLOBAL_MOUSE_UP" then
+            if button == "RightButton" then Still() end
+            return
+        end
+        if (button ~= "LeftButton" and button ~= "RightButton") or not root or not F.Open() then return end
+        if not InCombatLockdown() then root:Execute(F.AWAY) end
+    end)
+    -- out of a fight the two mouse buttons are never the addon's
+    local function HandBack()
+        if InCombatLockdown() then return end
+        if away then ClearOverrideBindings(away) end
+        for _, side in ipairs(sensors or {}) do side:Hide() end
+        if sensors and sensors.spot then sensors.spot:Hide() end
+    end
+    -- at each layout, out of a fight: the secure code is told of the setting, presses are listened for only
+    -- with it on, and the two mouse buttons are the game's
+    function F.AwayWrap()
+        if InCombatLockdown() or not root then return end
+        local on = F.Away()
+        root:SetAttribute("away", on or nil)
+        for _, event in ipairs({ "GLOBAL_MOUSE_DOWN", "GLOBAL_MOUSE_UP" }) do
+            if on then presses:RegisterEvent(event) else presses:UnregisterEvent(event) end
+        end
+        if on and not away then Make() end
+        HandBack()
+    end
+    -- A fight begun with a flyout open: the two mouse buttons are taken for it, in the moment before the game
+    -- calls it a fight. A fight over: they are the game's, a flyout open or not.
+    function F.AwayFight(begun)
+        if not away or InCombatLockdown() then return end
+        HandBack()
+        if begun and F.Away() and F.Open() and not root:GetAttribute("binding") then
+            if not IsMouseButtonDown("LeftButton") and not IsMouseButtonDown("RightButton") then
+                -- both are up: here addon code may ask
+                SetOverrideBindingClick(away, true, "BUTTON1", AWAY, "LeftButton")
+                SetOverrideBindingClick(away, true, "BUTTON2", AWAY, "RightButton")
+            elseif sensors then
+                root:Execute("local owner = self\n" .. F.AROUND)
+                -- and the button where the mouse rests (as for a flyout opened in a fight): a button is held, so
+                -- the game counts no unit as under the mouse
+                root:Execute("local owner = self\n" .. F.SPOT)
+            end
+        end
+    end
+    -- a flyout shut by addon code out of a fight, and the game's Quick Keybind Mode entered
+    F.AwayRest = HandBack
+    -- Whether a mouse button is the addon's now, by its key ("BUTTON1" the left, "BUTTON2" the right); with no
+    -- key, whether either is.
+    function F.AwayHeld(key)
+        local function Ours(k) return tostring(GetBindingAction(k, true)):find(AWAY, 1, true) ~= nil end
+        if key then return Ours(key) end
+        return Ours("BUTTON1") or Ours("BUTTON2")
     end
 end
 
@@ -3536,6 +3895,8 @@ function F.Binding(on)
     local want = on and true or nil
     if root and not InCombatLockdown() and root:GetAttribute("binding") ~= want then
         root:SetAttribute("binding", want)
+        -- a flyout is opened in the mode to have keys set: the two mouse buttons are not taken for one
+        if want then F.AwayRest() end
     end
 end
 
@@ -3784,6 +4145,21 @@ function F.SetTwice(on)
     local data = P.Data()
     if not data then return false end
     data.twice = on and true or nil
+    F.Apply()
+    return true
+end
+
+-- Whether a press of the mouse anywhere off an open flyout shuts it (F.AWAY): the profile's, off unless turned
+-- on, as the game's own flyouts stay open until their button or Escape.
+function F.Away()
+    local data = P.Data()
+    return data ~= nil and data.away == true
+end
+function F.SetAway(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.away = on and true or nil
     F.Apply()
     return true
 end
@@ -4633,6 +5009,7 @@ events:SetScript("OnEvent", function(_, event, on)
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pending then F.Settle() end
         CastSettings()
+        F.AwayFight(false)
         -- what was let go of in the fight is settled now
         if next(inHand) then C_Timer.After(LET_GO, LetGo) end
     elseif event == "PLAYER_REGEN_DISABLED" then
@@ -4641,6 +5018,8 @@ events:SetScript("OnEvent", function(_, event, on)
         CastSettings()
         -- and the last moment a flyout can be laid for where its bar is now
         F.Follow()
+        -- a flyout open as the fight begins has the two mouse buttons taken for a press on the world
+        F.AwayFight(true)
     elseif event == "PLAYER_ENTERING_WORLD" then
         macrosBefore = macrosBefore or MacroTexts()
         F.Follow()

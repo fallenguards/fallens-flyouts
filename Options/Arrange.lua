@@ -94,6 +94,14 @@ local TEXT = {
     last = "Show the last used ability on its button",
     lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
         .. "you pick another.",
+    -- A player's ask (issue 2): "option to close an open flyout by clicking anywhere else on screen, including
+    -- other action bar buttons". The game's own menus shut so, and the click still does what it was for.
+    -- In a fight the click on the world is taken by the addon, which does its work as far as the game lets it
+    -- (F.AwayWrap in Core/Flyouts.lua tells of it).
+    away = "Click elsewhere to shut a flyout",
+    awayTip = "With a flyout open, a left or right click anywhere off it shuts it, and the click still does what "
+        .. "it would. In combat, that one click on the game world targets what is under the mouse (left) or turns "
+        .. "the camera while held (right), and does no more.",
     hints = "Show hints in tooltips",
     hintsTip = "A gray line at the foot of a flyout's tooltips says what a click or a button does there: a "
         .. "right-click on its bar button to change what the button shows and its name, a drag to move an "
@@ -285,6 +293,7 @@ function A.Refresh()
         w.hide:SetChecked(F.Hiding())
         w.twice:SetChecked(F.Twice())
         w.last:SetChecked(F.ShowLast())
+        w.away:SetChecked(F.Away())
         w.hints:SetChecked(ns.Profiles.Hints())
     end
     local p = padPage and padPage.arrange
@@ -541,6 +550,13 @@ function A.Twice(on)
     A.Refresh()
 end
 
+-- a click anywhere off an open flyout shuts it, or only its button, its key and Escape do
+function A.Away(on)
+    local ok, why = F.SetAway(on)
+    if not ok and why then ns.Warn(why) end
+    A.Refresh()
+end
+
 -- Ticked on, it asks first, saying in red what it costs: the key that opened a flyout no longer shuts it.
 -- His words (2026-11-24): "with the double click to cast last setting, i just realized that goes against
 -- the flow of the key toggling the flyout in the first place. so i think we need a popup warning in red
@@ -653,7 +669,7 @@ function A.Build(page, above, scrolled)
     local rows = {
         { { "ranks", TEXT.ranks, TEXT.ranksTip, A.Ranks }, { "hide", TEXT.hide, TEXT.hideTip, A.Hide } },
         { { "twice", TEXT.twice, TEXT.twiceTip, A.AskTwice }, { "last", TEXT.last, TEXT.lastTip, A.Last } },
-        { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints } },
+        { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints }, { "away", TEXT.away, TEXT.awayTip, A.Away } },
     }
     local cells, widest = {}, 0
     for r, row in ipairs(rows) do

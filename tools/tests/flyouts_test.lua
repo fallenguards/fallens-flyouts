@@ -2484,11 +2484,11 @@ do
     -- The game loads an item only once it is asked about, and sends word of it then. One it has yet to load is
     -- left out and asked about, and joins when the word comes.
     W.items[4544] = { sub = 5, level = 30, unknown = true, held = true }
-    W.asked = nil
+    W.itemsAsked = nil
     bags({ 4540, 159, 4544 })
     check(ids(NS.Flyouts.At("ActionButton9")) == "4540", "an item the game has no word on yet is left out for now")
-    check(W.asked ~= nil and (W.asked[4544] or 0) > 0 and W.asked[4544] < 100,
-        "the game is asked about it, and not without end while no word comes: " .. tostring(W.asked and W.asked[4544]))
+    check(W.itemsAsked ~= nil and (W.itemsAsked[4544] or 0) > 0 and W.itemsAsked[4544] < 100,
+        "the game is asked about it, and not without end while no word comes: " .. tostring(W.itemsAsked and W.itemsAsked[4544]))
     W.items[4544].unknown, W.items[4544].held = nil, nil
     fire("GET_ITEM_INFO_RECEIVED", 4544)
     flushAll()
@@ -2516,9 +2516,9 @@ do
     -- each time, and a laying out shuts an open flyout.
     -- What the game has said of an item holds while it says nothing: the flyout is as it was.
     W.items[4545].unknown, W.items[4545].held = true, true
-    W.asked = nil
+    W.itemsAsked = nil
     bags({ 4540, 159, 4544, 4545, 1205, 4546 })
-    check(ids(NS.Flyouts.At("ActionButton9")) == "4546 4545 4544 4540" and (W.asked and W.asked[4545] or 0) > 0,
+    check(ids(NS.Flyouts.At("ActionButton9")) == "4546 4545 4544 4540" and (W.itemsAsked and W.itemsAsked[4545] or 0) > 0,
         "an item the game answered for before and says nothing of now stays in its flyout, and is asked about: "
             .. ids(NS.Flyouts.At("ActionButton9")))
     W.items[4545].unknown, W.items[4545].held = nil, nil
@@ -4200,9 +4200,9 @@ do
         -- one of that kind the game has yet to load: left out for now, owed, and asked about; in once it is loaded
         W.items[9004] = { sub = 8, level = 8, unknown = true, held = true }
         W.bags = { 4540, 159, 118, 5997, 9001, 9002, 9004 }
-        W.asked = nil
+        W.itemsAsked = nil
         local held, short = Auto.Entries("mix2")
-        check(ids(held) == "9001" and short == true and W.asked ~= nil and (W.asked[9004] or 0) > 0,
+        check(ids(held) == "9001" and short == true and W.itemsAsked ~= nil and (W.itemsAsked[9004] or 0) > 0,
             "one of that kind the game has yet to load is left out for now, owed, and asked about")
         W.items[9004].unknown, W.items[9004].held = nil, nil
         check(ids((Auto.Entries("mix2"))) == "9004 9001", "loaded, it is in: " .. ids((Auto.Entries("mix2"))))
@@ -8672,7 +8672,7 @@ do
     -- its macro condition [cursor], tried for this, answers "empty" in a fight whatever is carried (his client,
     -- 2026-12-04). So in a fight a click with an ability carried opens the flyout still; let go there by a drag,
     -- the ability takes the button as out of a fight.
-    -- The last of the tests that play.
+    -- Among the last of the tests that play.
     local F = NS.Flyouts
     W.placed = W.placed or {}
     W.base["9"], W.base["0"] = "ACTIONBUTTON9", "ACTIONBUTTON10"
@@ -8894,6 +8894,566 @@ do
         ("its ability set on another button, the flyout is on that button, found among the buttons known: host %s, "
         .. "%d walk for laying it out"):format(tostring(flyout.host), walks))
     EnumerateFrames = enumerate
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9], W.placed[10], W.placed[11] = false, false, false
+    for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+end
+
+print("a click off an open flyout shuts it, with the setting on: out of a fight and in one, on a bar button or the world")
+do
+    -- A player's ask (issue 2): "option to close an open flyout by clicking anywhere else on screen, including other
+    -- action bar buttons", asked for by many. As the game's own menus: the left or the right button, off the flyout,
+    -- and the press still goes where it was made. Each case is run twice from the same start, out of a fight and in
+    -- one, and the two ends are held to each other. Nothing of the addon's lies over the world, in a fight or out of
+    -- one: his words with a button under every frame in a fight (2026-12-05), "in combat, while flyout open, can't
+    -- hover mobs. it doesn't recognize them".
+    local F = NS.Flyouts
+    W.placed = W.placed or {}
+    W.base["9"], W.base["0"], W.base["-"] = "ACTIONBUTTON9", "ACTIONBUTTON10", "ACTIONBUTTON11"
+    local nine, ten, eleven = W.frames.ActionButton9, W.frames.ActionButton10, W.frames.ActionButton11
+    -- the same start each time: a flyout of three on button 9, an ability alone on button 10, a flyout of two on
+    -- button 11, none open, nothing carried
+    local function start()
+        W.combat = false
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+        W.placed[9], W.placed[10], W.placed[11] = 9801, 9850, 9860
+        for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+        F.Apply()
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+        stack("ActionButton11", 9861)
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        rebound()
+        for _ = 1, 4 do flushAll() end
+    end
+    local function fight(on)
+        if on then
+            W.guard = true
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+            flushAll()
+        else
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 6 do flushAll() end
+            W.guard = nil
+        end
+    end
+    local function openOn()
+        for _, unit in ipairs(F.Units()) do
+            if unit.menu:IsShown() then return unit.host and unit.host:GetName() or "no button" end
+        end
+        return "none"
+    end
+    -- whether the left and the right mouse button are the addon's now: bound, as keys, to its own button
+    local function taken() return F.AwayHeld("BUTTON1") and F.AwayHeld("BUTTON2") end
+    -- the frames in view that take the mouse and are laid over the whole screen: under one the game reads nothing
+    -- of the world under the mouse in a fight
+    local function overWorld()
+        local names = {}
+        for _, f in ipairs(W.all) do
+            if f.mouse and f.allOf == UIParent and f:IsVisible() then names[#names + 1] = tostring(f.name) end
+        end
+        return table.concat(names, " ")
+    end
+    -- the frames a press can be on, found after the start: the flyouts' own frames are laid out by then
+    local on = {
+        world = function() return nil end,
+        ability = function() return ten end,
+        own = function() return nine end,
+        icon = function() return entry(select(2, F.At("ActionButton9")).index, 2) end,
+        arrow = function() return select(2, F.At("ActionButton9")).opener end,
+        other = function() return eleven end,
+        otherArrow = function() return select(2, F.At("ActionButton11")).opener end,
+    }
+    -- The flyout on button 9 opened by a click on its button, then one press of the mouse: what is open after, what
+    -- was cast, whether the world got the press whole or cut short, whether the press was the addon's own button's
+    -- (a mouse button bound to it), and whether the flyout's icon keys are still bound.
+    local function run(inFight, where, button, byKey)
+        start()
+        if inFight then fight(true) end
+        local casts, world, cut, bound = #W.casts, #(W.world or {}), W.cut or 0, W.bound or 0
+        mousePress(nine, "LeftButton")
+        local opened = openOn()
+        if byKey then
+            -- a key that clicks the button, as some bars' keys do: the mouse is somewhere else
+            click(on[where](), true, button); click(on[where](), false, button)
+        else
+            mousePress(on[where](), button)
+        end
+        local cast = {}
+        for i = casts + 1, #W.casts do cast[#cast + 1] = W.casts[i] end
+        local out = ("opened %s; after the press open %s, cast [%s], the world took %d, cut short %d, its own button took %d, icon keys %s")
+            :format(opened, openOn(), table.concat(cast, " "), #(W.world or {}) - world, (W.cut or 0) - cut,
+            (W.bound or 0) - bound, tostring(GetBindingAction("2", true):find("FallensFlyoutsEntry", 1, true) ~= nil))
+        for _ = 1, 2 do flushAll() end
+        if inFight then fight(false) end
+        return out
+    end
+    local function both(where, button, byKey)
+        local calm, fought = run(false, where, button, byKey), run(true, where, button, byKey)
+        return calm, fought
+    end
+    local shut = "opened ActionButton9; after the press open none, cast [%s], the world took %d, cut short 0, its own button took %d, "
+        .. "icon keys false"
+    local kept = "opened ActionButton9; after the press open ActionButton9, cast [%s], the world took %d, cut short 0, "
+        .. "its own button took %d, icon keys true"
+
+    -- off, as shipped: nothing hears a press, and a flyout stays open through one
+    check(not F.Away() and W.frames.FallensFlyoutsAway == nil, "off as shipped, and no frame over the screen is made")
+    local calm, fought = both("world", "LeftButton")
+    check(calm == kept:format("", 1, 0) and fought == calm,
+        "with the setting off a click on the world leaves the flyout open, and the world gets it: " .. calm .. " | " .. fought)
+    calm, fought = both("ability", "LeftButton")
+    check(calm == kept:format("bar:ActionButton10", 0, 0) and fought == calm,
+        "and a click on another bar button leaves it open too: " .. calm .. " | " .. fought)
+    -- what a click on one of its icons does with the setting off: the same is asked with it on
+    local pickCalm, pickFought = both("icon", "LeftButton")
+
+    start()
+    check(F.SetAway(true) and F.Away(), "the setting turned on")
+    local frame = W.frames.FallensFlyoutsAway
+    check(frame ~= nil and frame.otype == "Button" and frame.template == "SecureActionButtonTemplate"
+        and frame.allOf == nil and frame.w == 1 and frame.h == 1 and not taken(),
+        "on, the addon has one small button of the game's secure kind, laid over nothing, and the two mouse buttons are "
+        .. "the game's while no flyout is open")
+    check(frame.attrs.type1 == "target" and frame.attrs.unit == "mouseover" and frame.attrs.type2 == nil
+        and frame.attrs.useOnKeyDown == true,
+        "its own action for the left button targets the unit under the mouse, on the press; the right has none")
+
+    -- Out of a fight the game's own word of a press shuts the flyout: the world gets the press whole. His words
+    -- with nothing shutting on the world (2026-12-05): "now the flyouts NEVER CLOSE!". In a fight the two mouse
+    -- buttons click the addon's button while the flyout is open: the flyout shuts, and the button does the press's
+    -- own work. His words with nothing shutting on the world in a fight: "we literally had this in-combat flyout
+    -- close working not even 2 hours ago".
+    for _, button in ipairs({ "LeftButton", "RightButton" }) do
+        calm, fought = both("world", button)
+        check(calm == shut:format("", 1, 0),
+            ("out of a fight a press of the %s on the world shuts the flyout, and the world gets it whole: %s"):format(
+            button, calm))
+        check(fought == shut:format("", 0, 1),
+            ("in a fight that press is the addon's button's, and shuts the flyout: %s"):format(fought))
+    end
+    calm, fought = both("world", "MiddleButton")
+    check(calm == kept:format("", 1, 0) and fought == calm,
+        "another mouse button leaves it open, as the game's menus stay, and the world gets it: " .. calm .. " | " .. fought)
+
+    -- With a flyout open nothing of the addon's that takes the mouse is laid over the world, in a fight as out of
+    -- one: what is under the mouse there is the game's to read. His words (2026-12-05), with a button of the
+    -- addon's under every frame in a fight: "in combat, while flyout open, can't hover mobs. it doesn't recognize
+    -- them".
+    start()
+    mousePress(nine, "LeftButton")
+    local calmOver, calmTaken = overWorld(), taken()
+    mousePress(nine, "LeftButton")
+    fight(true)
+    mousePress(nine, "LeftButton")
+    local fightOver, fightOpen, fightTaken = overWorld(), openOn(), taken()
+    check(calmOver == "" and fightOver == "" and fightOpen == "ActionButton9",
+        ("with a flyout open no frame of the addon's that takes the mouse covers the world: out of a fight [%s], in "
+        .. "one [%s], open %s"):format(calmOver, fightOver, fightOpen))
+    check(not calmTaken and fightTaken,
+        ("the two mouse buttons are the addon's only in a fight with a flyout open: out of one %s, in one %s"):format(
+        tostring(calmTaken), tostring(fightTaken)))
+
+    -- In a fight the press that shuts the flyout does its own work: a left press on a unit takes it as the target.
+    -- His words (2026-12-05), of a click that did not: "it closes the flyout but doesn't target the mob until i
+    -- click again". The unit under the mouse is the game's own reading, with nothing over the world.
+    W.mouseover, W.target = "foe", nil
+    local targeted = W.targeted or 0
+    mousePress(nil, "LeftButton")
+    check(openOn() == "none" and W.target == "foe" and (W.targeted or 0) - targeted == 1 and not taken(),
+        ("in a fight a left click on an enemy shuts the open flyout and targets the enemy on that click, and the "
+        .. "mouse buttons are the game's after: open %s, target %s, still the addon's %s"):format(openOn(),
+        tostring(W.target), tostring(taken())))
+    -- the next click is the world's own
+    local world = #(W.world or {})
+    mousePress(nil, "LeftButton")
+    check(#W.world - world == 1, "and the next click on the world is the world's own, whole")
+    W.mouseover, W.target = nil, nil
+    -- The two mouse buttons the addon's with no flyout open, however that came about: one press gives them back and
+    -- no more is taken. His words (2026-12-05), of a frame that took every press: "you stole my entire clicks".
+    SetOverrideBindingClick(frame, true, "BUTTON1", "FallensFlyoutsAway", "LeftButton")
+    SetOverrideBindingClick(frame, true, "BUTTON2", "FallensFlyoutsAway", "RightButton")
+    local stuck = taken()
+    mousePress(nil, "RightButton")
+    local freed = not taken()
+    world = #W.world
+    mousePress(nil, "RightButton"); mousePress(nil, "LeftButton")
+    check(stuck and freed and #W.world - world == 2,
+        ("were the two mouse buttons ever the addon's with no flyout open, one press gives them back: the addon's %s, "
+        .. "the game's after one press %s, the world took the next %d of 2"):format(tostring(stuck), tostring(freed),
+        #W.world - world))
+    fight(false)
+
+    -- A right press held turns the camera, by the game's own call, until the button is let go. His words
+    -- (2026-12-05): "the shut eats the camera motion. have to right click and move again".
+    start()
+    fight(true)
+    mousePress(nine, "LeftButton")
+    W.steer, W.mouseDown = nil, true
+    mousePress(nil, "RightButton")
+    local turns = W.steer
+    flush()
+    local held = W.steer
+    W.mouseDown = nil
+    fire("GLOBAL_MOUSE_UP", "RightButton")
+    check(openOn() == "none" and turns == true and held == true and W.steer == false,
+        ("in a fight a right press held on the world shuts the flyout and turns the camera on that press, until the "
+        .. "button is let go: open %s, turning %s, still turning while held %s, after the release %s"):format(openOn(),
+        tostring(turns), tostring(held), tostring(W.steer)))
+    -- let go with no word of it from the game, the turning ends all the same
+    mousePress(nine, "LeftButton")
+    W.steer, W.mouseDown = nil, true
+    mousePress(nil, "RightButton")
+    W.mouseDown = nil
+    flush()
+    check(W.steer == false, "and it ends when the button is found up, with no word of the release")
+    -- with the mouse on the open flyout's own button the camera is not turned: that press is the button's
+    mousePress(nine, "LeftButton")
+    W.steer = nil
+    mousePress(nine, "RightButton")
+    check(W.steer == nil, "a right press on a bar button turns no camera")
+    if openOn() ~= "none" then mousePress(nine, "LeftButton") end
+    fight(false)
+
+    calm, fought = both("ability", "LeftButton")
+    check(calm == shut:format("bar:ActionButton10", 0, 0) and fought == calm,
+        "a click on another bar button shuts it, and that button's ability is cast once: " .. calm .. " | " .. fought)
+    calm, fought = both("ability", "LeftButton", true)
+    check(calm == kept:format("bar:ActionButton10", 0, 0) and fought == calm,
+        "a key that clicks another bar button, the mouse elsewhere, casts and leaves it open: " .. calm .. " | " .. fought)
+    calm, fought = both("icon", "LeftButton")
+    check(calm == pickCalm and fought == pickFought and calm:find("cast [spell:9802]", 1, true) ~= nil and fought == calm,
+        "a click on one of its icons picks it, as with the setting off: " .. calm .. " | " .. fought)
+    calm, fought = both("own", "LeftButton")
+    check(calm == shut:format("", 0, 0) and fought == calm,
+        "a click on its own bar button shuts it, and it does not open again: " .. calm .. " | " .. fought)
+    calm, fought = both("arrow", "LeftButton")
+    check(calm == shut:format("", 0, 0) and fought == calm,
+        "a click on its own arrow shuts it, and it does not open again: " .. calm .. " | " .. fought)
+    local swapped = "opened ActionButton9; after the press open ActionButton11, cast [], the world took 0, cut short 0, "
+        .. "its own button took 0, icon keys true"
+    calm, fought = both("other", "LeftButton")
+    check(calm == swapped and fought == calm,
+        "a click on another flyout's button shuts it and opens that one: " .. calm .. " | " .. fought)
+    calm, fought = both("otherArrow", "LeftButton")
+    check(calm == swapped and fought == calm,
+        "and so does a click on another flyout's arrow: " .. calm .. " | " .. fought)
+
+    -- The two mouse buttons are the addon's only in a fight and only while a flyout is open. His words (2026-12-05),
+    -- of a frame that took every press out of a fight: "you stole my entire clicks. i cant turn camera at all".
+    start()
+    mousePress(nine, "LeftButton")
+    local calmUp = taken()
+    fight(true)
+    local begun = taken()
+    mousePress(nine, "LeftButton")
+    local shutUp = taken()
+    mousePress(nine, "LeftButton")
+    local again = taken()
+    -- another flyout opened in its place: still the addon's, for that one
+    mousePress(eleven, "LeftButton")
+    local swappedTo, swappedUp = openOn(), taken()
+    fight(false)
+    local over = taken()
+    world = #(W.world or {})
+    mousePress(nil, "LeftButton")
+    check(not calmUp and begun and not shutUp and again and swappedTo == "ActionButton11" and swappedUp and not over
+        and openOn() == "none" and #W.world - world == 1,
+        ("the two mouse buttons are the game's out of a fight, the addon's for a flyout open as a fight begins, the "
+        .. "game's when it shuts, the addon's when one opens or another takes its place, and the game's when the fight "
+        .. "is over, a flyout open or not: calm %s, fight begun %s, shut %s, open again %s, another (%s) %s, fight over %s")
+        :format(tostring(calmUp), tostring(begun), tostring(shutUp), tostring(again), swappedTo, tostring(swappedUp),
+        tostring(over)))
+
+    -- A mouse button held down on the world as a flyout opens in a fight. His words (2026-12-06): "after hitting a
+    -- flyout button my cursor went away and any movement of mouse moved the camera", and of holding a mouse button
+    -- on the world in a fight, opening a flyout by its key and letting go: "that recreated it EXACTLY. for both left
+    -- and right clic". The button's key was bound to the addon's button while it was down, and the game was never
+    -- told the button was up. With the right one bound all the same and its release to be put right after: "you
+    -- fixed nothing. literally the exact same behavior". With neither bound for a flyout opened by its key: "THE
+    -- COST IS THAT THE FEATURE IS FUCKING BROKEN". So the two are bound when the mouse is seen to be free: four
+    -- frames set round it are told of its first movement, and of none while a button is held.
+    local function ring()
+        local up, clicks = 0, 0
+        for i = 1, 4 do
+            local side = W.frames["FallensFlyoutsAwaySense" .. i]
+            if side and side:IsVisible() then up = up + 1 end
+            if side and side.clicksOff ~= true then clicks = clicks + 1 end
+        end
+        return up, clicks
+    end
+    local function ours() return tostring(F.AwayHeld("BUTTON1")) .. " " .. tostring(F.AwayHeld("BUTTON2")) end
+    -- A flyout opened by its key, the mouse elsewhere and free: the frames are set round it, and its first movement
+    -- gives the two mouse buttons to the addon; a click on the world then shuts the flyout, and does its own work
+    start()
+    local side1 = W.frames.FallensFlyoutsAwaySense1
+    check(side1 ~= nil and side1.template == "SecureHandlerEnterLeaveTemplate" and side1:GetFrameStrata() == "BACKGROUND"
+        and side1:GetFrameLevel() == 0 and side1.mouse == true and select(2, ring()) == 0 and ring() == 0,
+        "the addon has four frames of the game's kind that is told when the mouse moves onto it; they take no click, "
+        .. "lie under every other frame, and are out of view")
+    tap("9")
+    local calmRing = ring()
+    tap("9")
+    fight(true)
+    tap("9")
+    local up, before = ring(), ours()
+    local placed = side1.points and side1.points[1] and side1.points[1][2] == "$cursor" and side1.allOf == nil
+    check(calmRing == 0 and up == 4 and placed and before == "false false" and openOn() == "ActionButton9",
+        ("a flyout opened by its key in a fight, the mouse elsewhere: out of a fight no frame is set; in one the four "
+        .. "are set round the mouse, and neither mouse button is the addon's yet (%d up, the addon's: %s)"):format(up, before))
+    local told = moveMouse()
+    check(told and ring() == 0 and ours() == "true true",
+        ("the mouse moved: the frames are put away and the two mouse buttons are the addon's (%d up, the addon's: %s)")
+        :format(ring(), ours()))
+    W.mouseover, W.target = "foe", nil
+    mousePress(nil, "LeftButton")
+    check(openOn() == "none" and W.target == "foe" and ours() == "false false",
+        "a left click on an enemy then shuts the flyout and targets the enemy on that click: open " .. openOn())
+    W.mouseover, W.target = nil, nil
+    tap("9")
+    moveMouse()
+    W.steer, W.mouseDown = nil, true
+    mousePress(nil, "RightButton")
+    local turned = W.steer
+    W.mouseDown = nil
+    fire("GLOBAL_MOUSE_UP", "RightButton")
+    check(openOn() == "none" and turned == true and W.steer == false,
+        "and a right press held shuts it and turns the camera until it is let go")
+    -- The mouse not moved at all since the flyout opened: nothing has said it is free, and no mouse button is bound.
+    -- His words (2026-12-07), of such a click shutting nothing: "sometimes it works, sometimes it doesn't", and of
+    -- leaving it so: "you are way too quick to give up. figure it out." A small button of the addon's is set where
+    -- the mouse rests, in the gap the four frames leave, and takes that press itself. Read on his client
+    -- (2026-12-07, /ffdev spot): a click made with the mouse at rest was that button's, left and right, and a
+    -- button held on the world as it was set kept its release.
+    do
+        local spot = W.frames.FallensFlyoutsAwaySpot
+        check(spot ~= nil and spot.template == "SecureActionButtonTemplate" and spot:GetFrameStrata() == "BACKGROUND"
+            and spot:GetFrameLevel() == 0 and spot.mouse ~= false and not spot:IsVisible() and (spot.w or 0) <= 4,
+            "the addon has a small button of the game's kind for a click, under every other frame and out of view")
+        local function rests()
+            return spot ~= nil and spot:IsVisible() and spot.points and spot.points[1] and spot.points[1][2] == "$cursor"
+        end
+        tap("9")
+        local set, opened, bound, worldBefore = rests(), openOn(), ours(), #W.world
+        mousePress(spot, "LeftButton")
+        check(set and opened == "ActionButton9" and openOn() == "none" and spot ~= nil and not spot:IsVisible()
+            and bound == "false false" and ours() == "false false" and #W.world == worldBefore and ring() == 0,
+            "a flyout opened by its key in a fight, the mouse not moved since: the button is set where the mouse rests, "
+            .. "and a left click there shuts the flyout, with no mouse button bound for it: open " .. openOn())
+        tap("9")
+        W.steer, W.mouseDown = nil, true
+        local again = rests() and openOn()
+        mousePress(spot, "RightButton")
+        local turned = W.steer
+        W.mouseDown = nil
+        fire("GLOBAL_MOUSE_UP", "RightButton")
+        check(again == "ActionButton9" and openOn() == "none" and turned == true and W.steer == false
+            and spot ~= nil and not spot:IsVisible(),
+            "a right press held there shuts it and turns the camera until it is let go, as a bound press does")
+        -- the mouse moved off it: the frames round it are told, it is put away with them, and the two are bound
+        tap("9")
+        local before = rests()
+        local told = moveMouse()
+        check(before and told and spot ~= nil and not spot:IsVisible() and ring() == 0 and ours() == "true true",
+            "the mouse moved first: the button is put away with the frames, and the two mouse buttons are the addon's")
+        tap("9")
+        -- A unit under the mouse as the flyout opens: no button is set there (read on his client: with the button
+        -- under the mouse that unit was the one under the mouse in none of 61 readings, so an icon cast on the
+        -- unit under the mouse would lose it). The two mouse buttons are bound at once instead: the game counts no
+        -- unit as under the mouse while a mouse button is held on the world, in none of 135 readings of his, nor
+        -- in the press itself in ten presses of ten. A click on that unit shuts the flyout and targets it.
+        W.mouseover, W.target = "foe", nil
+        tap("9")
+        local bare, atOnce = spot ~= nil and not spot:IsVisible() and ring() == 0, ours()
+        worldBefore = #W.world
+        mousePress(nil, "LeftButton")
+        check(bare and atOnce == "true true" and openOn() == "none" and W.target == "foe" and #W.world == worldBefore
+            and ours() == "false false",
+            ("with a unit under the mouse as it opens the two mouse buttons are the addon's at once (%s), no frame set: "
+            .. "a click on that unit, the mouse not moved, shuts the flyout and targets the unit: open %s"):format(atOnce,
+            openOn()))
+        W.mouseover, W.target = nil, nil
+        -- a mouse button held on that unit as the flyout opens: the game counts no unit as under the mouse then,
+        -- nothing is bound, and the release is the game's own
+        local stolenBefore = W.stolen or 0
+        W.mouseover = "foe"
+        holdMouse("LeftButton")
+        tap("9")
+        local heldOurs, heldRing = ours(), ring()
+        letGoMouse("LeftButton")
+        check(heldOurs == "false false" and heldRing == 4 and (W.stolen or 0) == stolenBefore and W.drag ~= true
+            and openOn() == "ActionButton9",
+            "the left button held on a unit as the flyout opens: neither mouse button is the addon's (" .. heldOurs
+            .. "), and its release is the game's own")
+        W.mouseover, W.drag = nil, nil
+        -- shut by its key: the frames are put away
+        tap("9")
+        check(openOn() == "none" and ring() == 0, "the flyout shut by its key: the frames round the mouse are put away")
+    end
+
+    -- The right button held, steering, as a flyout opens by its key: the frames are told nothing while it is held,
+    -- however the mouse moves, and its release is the game's own. Let go and moved, the two are the addon's.
+    W.steer, W.drag = nil, nil
+    local stolen = W.stolen or 0
+    holdMouse("RightButton")
+    tap("9")
+    local whileHeld = moveMouse()
+    local heldOurs, heldRing, steering = ours(), ring(), W.steer
+    letGoMouse("RightButton")
+    local loose, afterOurs = W.steer, ours()
+    local moved = moveMouse()
+    check(steering == true and whileHeld == false and heldOurs == "false false" and heldRing == 4 and loose == false
+        and afterOurs == "false false" and (W.stolen or 0) == stolen and moved and ours() == "true true"
+        and openOn() == "ActionButton9",
+        ("in a fight, the right button held on the world as a flyout opens by its key: nothing is the addon's while it "
+        .. "is held (%s, told %s), the game ends the turning itself (turning after %s, releases that came to the "
+        .. "addon's button %d), and once the mouse moves the two are the addon's (%s)"):format(heldOurs,
+        tostring(whileHeld), tostring(loose), (W.stolen or 0) - stolen, ours()))
+    mousePress(nil, "RightButton")
+    check(openOn() == "none", "a click on the world then shuts it")
+    -- the left button the same
+    holdMouse("LeftButton")
+    tap("9")
+    whileHeld = moveMouse()
+    heldOurs = ours()
+    letGoMouse("LeftButton")
+    local dragged = W.drag
+    moved = moveMouse()
+    check(whileHeld == false and heldOurs == "false false" and dragged == false and (W.stolen or 0) == stolen and moved
+        and ours() == "true true",
+        ("the left button held as a flyout opens by its key: the game ends its hold itself (held after %s), and once "
+        .. "the mouse moves the two are the addon's (%s)"):format(tostring(dragged), ours()))
+    mousePress(nil, "LeftButton")
+    check(openOn() == "none", "and a click on the world shuts it")
+    -- opened by its key with the mouse resting on its button: the mouse is free, and the two are taken at once
+    W.under = nine
+    tap("9")
+    W.under = nil
+    local resting, restRing = ours(), ring()
+    mousePress(nil, "LeftButton")
+    check(resting == "true true" and restRing == 0 and openOn() == "none",
+        "opened by its key with the mouse resting on its button: the two are the addon's at once, no frame is set, and "
+        .. "a left click on the world shuts it")
+    -- a fight over with the frames set: they are put away
+    tap("9")
+    local fightRing = ring()
+    fight(false)
+    check(fightRing == 4 and ring() == 0 and ours() == "false false",
+        "the fight over with the frames set round the mouse: they are put away, a flyout open or not")
+    -- A fight beginning with a flyout open: with both mouse buttons up the two are the addon's at once; with one
+    -- held the frames are set round the mouse, and nothing is the addon's until it is let go and the mouse moves
+    start()
+    tap("9")
+    fight(true)
+    check(ours() == "true true" and ring() == 0 and openOn() == "ActionButton9",
+        "a fight begun with a flyout open and both mouse buttons up: the two are the addon's at once: " .. ours())
+    mousePress(nil, "RightButton")
+    fight(false)
+    for _, button in ipairs({ "LeftButton", "RightButton" }) do
+        start()
+        holdMouse(button)
+        tap("9")
+        fight(true)
+        local began, beganRing = ours(), ring()
+        -- the button where the mouse rests is set with the frames: its release is still the game's
+        local rest = W.frames.FallensFlyoutsAwaySpot
+        local rested = rest ~= nil and rest:IsVisible()
+        local quiet = moveMouse() == false
+        letGoMouse(button)
+        local let = W.steer ~= true and W.drag ~= true
+        moveMouse()
+        check(openOn() == "ActionButton9" and began == "false false" and beganRing == 4 and rested and quiet and let
+            and ours() == "true true" and ring() == 0 and not rest:IsVisible(),
+            ("a fight begun with a flyout open and the %s held: nothing is the addon's (%s), the frames are set and "
+            .. "the button where the mouse rests; let go, the game ends the hold itself, and once the mouse moves the "
+            .. "two are the addon's (%s)"):format(button, began, ours()))
+        mousePress(nil, "LeftButton")
+        fight(false)
+    end
+    -- Were a release ever to come to the addon's button all the same, that button's key is given back at once
+    start()
+    fight(true)
+    tap("9")
+    SetOverrideBindingClick(frame, true, "BUTTON1", "FallensFlyoutsAway", "LeftButton")
+    SetOverrideBindingClick(frame, true, "BUTTON2", "FallensFlyoutsAway", "RightButton")
+    click(frame, false, "LeftButton")
+    local leftBack = not F.AwayHeld("BUTTON1") and F.AwayHeld("BUTTON2")
+    click(frame, false, "RightButton")
+    check(leftBack and not F.AwayHeld("BUTTON2") and openOn() == "ActionButton9",
+        "a release that reached the addon's button shuts nothing and gives that mouse button's key back at once")
+    tap("9")
+    fight(false)
+    -- with the setting off, and in the game's Quick Keybind Mode, no frame is set round the mouse
+    start()
+    F.SetAway(false)
+    fight(true)
+    tap("9")
+    local offRing = ring()
+    tap("9")
+    fight(false)
+    F.SetAway(true)
+    check(offRing == 0, "with the setting off no frame is set round the mouse in a fight")
+
+    -- opened by its key, it is shut by a click elsewhere as well
+    start()
+    tap("9")
+    local byKey = openOn()
+    mousePress(nil, "LeftButton")
+    check(byKey == "ActionButton9" and openOn() == "none",
+        "a flyout opened by its key is shut by a click on the world: opened " .. byKey .. ", open after " .. openOn())
+    -- a press on another window is told of like any other: it shuts the flyout, and the window gets its click
+    start()
+    mousePress(nine, "LeftButton")
+    local window = CreateFrame("Button", "TestAwayWindow", UIParent)
+    local clicked = 0
+    window:RegisterForClicks("AnyUp")
+    window:SetScript("OnClick", function() clicked = clicked + 1 end)
+    mousePress(window, "LeftButton")
+    check(openOn() == "none" and clicked == 1,
+        ("out of a fight a click on another window shuts the flyout, and the window gets its click: open %s, %d click")
+        :format(openOn(), clicked))
+    window:Hide()
+
+    -- In the game's Quick Keybind Mode a flyout is opened by the mouse on its button, for its icons' keys: a press
+    -- elsewhere leaves it, and the two mouse buttons are the game's.
+    start()
+    for _ = 1, 2 do flushAll() end
+    F.Binding(true)
+    F.Show(select(2, F.At("ActionButton9")).index)
+    local quick = taken()
+    mousePress(nil, "LeftButton")
+    mousePress(ten, "LeftButton")
+    check(not quick and openOn() == "ActionButton9",
+        "in Quick Keybind Mode a click on the world or a bar button leaves the flyout open: "
+        .. "mouse buttons the addon's " .. tostring(quick) .. ", open " .. openOn())
+    F.Binding(false)
+
+    -- the box on the addon's page: in the second column of the third row, and ticking it is the setting
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    local w = NS.ProfileUI.panel.arrange
+    check(w.away ~= nil and w.away.point[4] == w.hide.point[4] and w.away.point[5] == w.hints.point[5] and w.away:GetChecked(),
+        "its box stands beside the hints box, under the second column, ticked while it is on")
+    w.away.checked = false
+    w.away.scripts.OnClick(w.away)
+    check(not F.Away() and not w.away:GetChecked() and not taken() and root().attrs.away == nil,
+        "unticked, the setting is off and the two mouse buttons are the game's")
+    calm, fought = both("world", "LeftButton")
+    check(calm == kept:format("", 1, 0) and fought == calm,
+        "off again, a click on the world leaves the flyout open: " .. calm .. " | " .. fought)
+
+    W.cursor = nil
+    local all = F.List()
     for i = #all, 1, -1 do table.remove(all, i) end
     W.placed[9], W.placed[10], W.placed[11] = false, false, false
     for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end

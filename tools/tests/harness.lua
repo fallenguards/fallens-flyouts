@@ -17,6 +17,23 @@ local NS
 -- one session
 local W
 
+-- Asked at every press of the mouse, every pass of the clock and every check, whatever the test is about: no
+-- frame in view that takes the mouse is laid over the whole screen. Under one the game reads nothing of the world
+-- under the mouse in a fight, and one that keeps presses takes every click. His words (2026-12-05), of each: "in
+-- combat, while flyout open, can't hover mobs. it doesn't recognize them"; "you stole my entire clicks. i cant
+-- turn camera at all". The frames named here are the dev folder's old tests of exactly that, run by hand; nothing
+-- new joins them. What is found is told at the next check, once for each frame.
+local COVER_OK = { FallensFlyoutsDevPassClick = true, FallensFlyoutsDevClicks = true, FallensFlyoutsDevMotion1 = true,
+    FallensFlyoutsDevMotion2 = true, FallensFlyoutsDevMotion3 = true, FallensFlyoutsDevMotion4 = true }
+local screenSized, coverSaid, coverFound = {}, {}, {}
+local function covering()
+    for f in pairs(screenSized) do
+        if f.mouse and f.allOf == UIParent and not COVER_OK[f.name or ""] and not coverSaid[f] and f:IsVisible() then
+            coverSaid[f] = true
+            coverFound[#coverFound + 1] = tostring(f.name)
+        end
+    end
+end
 local function check(ok, what)
     if ok then
         print("  ok   " .. what)
@@ -24,6 +41,12 @@ local function check(ok, what)
         fails = fails + 1
         print("  FAIL " .. what)
     end
+    covering()
+    for _, name in ipairs(coverFound) do
+        fails = fails + 1
+        print("  FAIL a frame that takes the mouse was laid over the whole screen: " .. name .. " (told at: " .. what .. ")")
+    end
+    coverFound = {}
 end
 
 -- an event reaches only the frames that asked for it
@@ -95,6 +118,7 @@ function Frame:ClearAllPoints() self.points, self.allOf = {}, nil end
 function Frame:SetAllPoints(other)
     self.points, self.point = {}, nil
     self.allOf = other or self.parent
+    if self.allOf == UIParent then screenSized[self] = true end
 end
 function Frame:GetPoint()
     if self.point then return table.unpack(self.point) end
@@ -140,6 +164,28 @@ function Frame:UpdateScrollChildRect() end
 function Frame:EnableMouseWheel() end
 -- whether the mouse reaches it: a frame it does not reach lets clicks and drops through to what is under it
 function Frame:EnableMouse(v) self.mouse = v end
+function Frame:IsMouseEnabled() return self.mouse == true end
+-- told to take the mouse's movement and no click of it (the client's SetMouseClickEnabled)
+function Frame:SetMouseClickEnabled(v) self.clicksOff = not v end
+-- A frame that takes a press and hands it on to what is under it, and the mouse's movement likewise (the
+-- client's SetPropagateMouseClicks and SetPropagateMouseMotion). In a fight the client refuses both to addon
+-- code on a protected frame (W.guard, further down).
+function Frame:SetPropagateMouseClicks(v) self.handsClicks = v == true end
+function Frame:SetPropagateMouseMotion(v) self.handsMotion = v == true end
+function Frame:SetPassThroughButtons(...) self.passes = { ... } end
+-- Whether the mouse is on a frame, as the client tells secure code (RestrictedFrames.lua, IsUnderMouse): on the
+-- frame itself, or with `recursive` on a child of it that is protected and in view. W.under is the frame the
+-- mouse is on (mousePress(), further down, sets it); none is the world.
+function Frame:IsUnderMouse(recursive)
+    local at = W.under
+    if at == self then return true end
+    while recursive and at do
+        if not ((at.protected or at.action ~= nil) and at:IsVisible()) then return false end
+        at = at.parent
+        if at == self then return true end
+    end
+    return false
+end
 function Frame:GetVerticalScrollRange()
     local child = self.scrollChild
     return math.max(0, (child and child.h or 0) - (self.h or 0))
@@ -366,6 +412,9 @@ local function setOverride(owner, priority, key, action)
     W.overrides[owner][key] = { action = action, priority = priority and true or false, seq = W.seq }
 end
 function Frame:ClearBindings() W.overrides[self] = {} end
+function Frame:ClearBinding(key)
+    if W.overrides[self] then W.overrides[self][key] = nil end
+end
 function Frame:SetBindingClick(priority, key, name, button)
     assert(type(key) == "string" and type(name) == "string", "SetBindingClick wants a key and a name")
     setOverride(self, priority, key, "CLICK " .. name .. ":" .. (button or "LeftButton"))
@@ -591,6 +640,7 @@ C_Timer = {
     NewTicker = function(_, fn) W.ticker = fn end,
 }
 local function flush()
+    covering()
     local q = W.queue
     W.queue = {}
     W.clock = W.clock + 10
@@ -1156,12 +1206,12 @@ end
 -- or RequestLoadItemDataByID, a moment later, and word of it is sent then. Read on his client (2026-12-07): two
 -- of three kinds of food in the bags that nothing asked about stayed unloaded from a login until the bags were
 -- changed by hand, 18 s and more. `held`: asked about, it does not load yet. W.wordless: it loads and no word
--- is sent. W.asked counts the askings, by item.
+-- is sent. W.itemsAsked counts the askings, by item.
 local function askItem(id)
     local item = W.items and W.items[id]
     if not (item and item.unknown) then return end
-    W.asked = W.asked or {}
-    W.asked[id] = (W.asked[id] or 0) + 1
+    W.itemsAsked = W.itemsAsked or {}
+    W.itemsAsked[id] = (W.itemsAsked[id] or 0) + 1
     if item.held or item.loading then return end
     item.loading = true
     W.queue[#W.queue + 1] = function()
@@ -1256,7 +1306,10 @@ Settings = {
     OpenToCategory = function(id) W.opened = id end,
 }
 -- the unit under the mouse, where a test puts one there
+-- With a mouse button held on the world no unit is under the mouse to the game (read on his client, 2026-12-07,
+-- /ffdev rest: in none of 135 readings, the left button held still on a unit, then the right).
 function UnitExists(unit)
+    if unit == "mouseover" and W.heldMouse then return false end
     return unit == "player" or (unit == "mouseover" and W.mouseover ~= nil) or (unit == "target" and W.target ~= nil)
 end
 -- A bar slot's range to the target and whether it can be used, as the game tells its own bar buttons.
@@ -1303,7 +1356,30 @@ C_CVar = { GetCVar = function(name)
 end }
 Enum = { SpellBookSpellBank = { Player = 0 }, SpellBookItemType = { Spell = 1 } }
 function IsKeyDown(key) return W.keyDown[key] or false end
-function IsMouseButtonDown() return W.mouseDown == true end
+-- W.heldMouse: the mouse buttons held down on the world, by name (holdMouse and letGoMouse, further down). With
+-- none held so, a test's own word that a button is down (W.mouseDown) stands for any of them.
+function IsMouseButtonDown(button)
+    if W.heldMouse then return button ~= nil and W.heldMouse[button] == true end
+    return W.mouseDown == true
+end
+-- the game's own calls for turning the camera with the mouse, which addon code may make (W.steer)
+function MouselookStart() W.steer = true end
+function MouselookStop() W.steer = false end
+-- The game's own calls that begin a hold on the world, run by its bindings for the two mouse buttons: the right
+-- one's turning of the camera, the left one's hold of it. W.pressClears: a client on which the unit under the
+-- mouse is gone in that same moment.
+function TurnOrActionStart()
+    W.steer = true
+    if W.pressClears then W.mouseover = nil end
+end
+function CameraOrSelectOrMoveStart()
+    W.drag = true
+    if W.pressClears then W.mouseover = nil end
+end
+function IsMouselooking() return W.steer == true end
+function GetMouseFoci() return W.foci or {} end
+-- a frame kept for a handler frame's snippets, set by the game's own function for it
+function SecureHandlerSetFrameRef(frame, label, ref) frame.attrs["frameref-" .. label] = ref end
 function GetCursorPosition() return W.mouseX or 0, W.mouseY or 0 end
 C_SpellBook = {
     GetNumSpellBookSkillLines = function() return 2 end,
@@ -1473,6 +1549,8 @@ local function boot(alone)
     wantReload = false
     SlashCmdList = {}
     UIParent = CreateFrame("Frame", "UIParent")
+    -- the game world: what the game names as under the mouse when no frame is (GetMouseFoci, as seen on his client)
+    WorldFrame = CreateFrame("Frame", "WorldFrame")
     -- the game's Quick Keybind window: it has its own handlers for every key
     local quickFrame = CreateFrame("Button", "QuickKeybindFrame", UIParent)
     quickFrame.scripts.OnKeyDown, quickFrame.scripts.OnGamePadButtonDown = noop, noop
@@ -1536,7 +1614,8 @@ local function boot(alone)
     -- what the game lets a secure snippet ask: the unit under the mouse (W.mouseover: "friend", "foe" or
     -- "other"), whether the player can help or attack it, and whether a modified click's key is held
     local asks = {
-        UnitExists = function(unit) return unit == "mouseover" and W.mouseover ~= nil end,
+        -- the game's own answer, the same one addon code gets (none under the mouse while a button is held)
+        UnitExists = function(unit) return unit == "mouseover" and UnitExists("mouseover") end,
         PlayerCanAssist = function(unit) return unit == "mouseover" and W.mouseover == "friend" end,
         PlayerCanAttack = function(unit) return unit == "mouseover" and W.mouseover == "foe" end,
         IsModifiedClick = function(what) return IsModifiedClick(what) end,
@@ -1599,7 +1678,7 @@ end
 -- W.guard (a test's to set): in a fight the client refuses addon code whatever changes a protected frame,
 -- a bar button or one made from a secure template. Secure code (W.secure: a wrap's body being run) may.
 for _, m in ipairs({ "SetAttribute", "SetPoint", "ClearAllPoints", "SetParent", "Show", "Hide", "SetScale", "SetWidth",
-    "SetHeight" }) do
+    "SetHeight", "SetPropagateMouseClicks", "SetPropagateMouseMotion" }) do
     local plain = Frame[m]
     Frame[m] = function(self, ...)
         if W and W.guard and W.combat and not W.secure then
@@ -1840,6 +1919,19 @@ local function click(frame, down, button)
     end
     -- as the client's secure button: it acts on the press, or on the release when told not to
     local onPress = frame.attrs.useOnKeyDown ~= false
+    -- An action given for one mouse button alone ("type1" the left, "type2" the right) is that button's. One that
+    -- targets a unit takes the unit under the mouse as the target when there is one (the client's
+    -- SECURE_ACTIONS.target), and casts nothing.
+    local byButton = (button == "LeftButton" and frame.attrs.type1) or (button == "RightButton" and frame.attrs.type2)
+    if byButton == "target" then
+        if verdict ~= false and down == onPress and frame.attrs.unit == "mouseover" and W.mouseover then
+            W.target = W.mouseover
+            W.targeted = (W.targeted or 0) + 1
+            fire("PLAYER_TARGET_CHANGED")
+        end
+        if frame.scripts.PostClick then frame.scripts.PostClick(frame, button, down) end
+        return
+    end
     local cast = verdict ~= false and frame.attrs.type and down == onPress
     if cast then
         -- as the game's secure button picks its unit: the one it was told, else the focus when that key is held
@@ -1852,6 +1944,184 @@ local function click(frame, down, button)
     end
     if frame.scripts.PostClick then frame.scripts.PostClick(frame, button, down) end
     if cast then fire("UNIT_SPELLCAST_SENT", "player", "", "", 1) end
+end
+-- One press and release of a mouse button with the mouse on a frame (none: on the world).
+-- A frame in view that listens for presses (the client's SecureHandlerMouseUpDownTemplate: its "_onmousedown" is
+-- run as secure code, in a world of its own; the root's is not its to read) hears a press made over the world,
+-- and one made over a frame it stands above: on a higher layer, or higher on the same. A frame it lies under
+-- takes its own press and release, and the listener hears nothing. One that does not hand presses on takes the
+-- press, and nothing under it is told.
+-- As seen on his client (2026-12-05) with such a frame laid over everything and told to hand presses on:
+-- a button under it got the press and no proper click at the release (a flyout's bar button did not shut its
+-- flyout, another flyout's button did not open its own); and put away during a press it had just heard, it cut
+-- the press short (the camera stopped turning). So here a frame under a listener gets the press alone, and a
+-- press on the world whose listener is out of view once its code has run does not reach the world.
+-- And with one made from that template, lying under everything and handing the mouse's movement on as well: it
+-- took every press on the world for itself, with nothing to do on a press as much as with a flyout to shut (11
+-- right presses and the camera never turned, 6 left presses on a unit and no target; /ffdev world). So a
+-- listener that is protected and hands movement on keeps a press on the world (W.kept counts those). The plain
+-- frame of the first test, told to leave movement alone, handed its presses on.
+-- W.heard counts the presses a listener heard, W.world lists those that reached the world whole, W.cut counts
+-- those cut short. A frame the press was on that is out of view by then gets none of it: it goes to the world.
+local LAYERS = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7,
+    TOOLTIP = 8 }
+local function mousePress(frame, button)
+    covering()
+    button = button or "LeftButton"
+    if frame and not frame:IsVisible() then frame = nil end
+    W.under = frame
+    local function above(listener)
+        if not frame then return true end
+        local a, b = LAYERS[listener:GetFrameStrata()] or 3, LAYERS[frame:GetFrameStrata()] or 3
+        if a ~= b then return a > b end
+        return listener:GetFrameLevel() > frame:GetFrameLevel()
+    end
+    local hearing = {}
+    for _, f in ipairs(W.all) do
+        if type(f.template) == "string" and f.template:find("SecureHandlerMouseUpDownTemplate", 1, true)
+            and f.attrs._onmousedown and f.mouse and f:IsVisible() and above(f) then
+            hearing[#hearing + 1] = f
+        end
+    end
+    -- what the game says is under the mouse: a listener over the world first (GetMouseFoci, as seen on his client)
+    W.foci = {}
+    for i, f in ipairs(hearing) do W.foci[i] = f end
+    W.foci[#W.foci + 1] = frame or WorldFrame
+    -- the game tells addon code of every press, wherever it lands, before any frame hears it (seen on his client)
+    fire("GLOBAL_MOUSE_DOWN", button)
+    if frame and not frame:IsVisible() then frame = nil end
+    local taken, cut, kept = false, false, false
+    for _, f in ipairs(hearing) do
+        W.heard = (W.heard or 0) + 1
+        local own = setmetatable({}, { __index = function(_, k)
+            error("snippet read of a missing global: " .. tostring(k))
+        end })
+        local fn = assert(load("local self, button = ...; " .. f.attrs._onmousedown, f.name, "t", own))
+        local outer = W.secure
+        W.secure = true
+        local ok, err = pcall(fn, f, button)
+        W.secure = outer
+        if not ok then error(err, 0) end
+        if not f.handsClicks then taken = true end
+        if not f:IsVisible() then cut = true end
+        -- one the game counts as secure keeps the press, whatever it was told (/ffdev squares: 0 of 73 handed on)
+        if f.protected then kept = true end
+        -- A secure button's own action for that mouse button, on the press: the unit under the mouse targeted
+        -- (as the game's secure buttons target, SECURE_ACTIONS.target). Taken here to run though the button has
+        -- put itself away in its own code for the press; that is not yet seen on his client.
+        local kind = (button == "LeftButton" and f.attrs.type1) or (button == "RightButton" and f.attrs.type2)
+        if not frame and kind == "target" and f.attrs.unit == "mouseover" and W.mouseover then
+            W.target = W.mouseover
+            W.targeted = (W.targeted or 0) + 1
+            fire("PLAYER_TARGET_CHANGED")
+        end
+    end
+    W.world = W.world or {}
+    if taken and not kept then
+        W.under = nil
+        fire("GLOBAL_MOUSE_UP", button)
+        return false
+    end
+    if not (frame and frame:IsVisible()) then
+        -- A press on the world is a key to the game: the left button BUTTON1, the right BUTTON2 (its camera and
+        -- its click on a unit are bound to them). One bound to a click of a button is that button's, press and
+        -- release, and the world gets nothing of it (W.bound counts those). The release goes to the button the
+        -- press went to, or to what the key is bound to by then: the two ways a client may send it (MODEL).
+        local key = (button == "LeftButton" and "BUTTON1") or (button == "RightButton" and "BUTTON2") or nil
+        local name, how = (key and GetBindingAction(key, true) or ""):match("^CLICK (.-):(.*)$")
+        local to = name and W.frames[name]
+        if kept then
+            W.kept = (W.kept or 0) + 1
+        elseif cut then
+            W.cut = (W.cut or 0) + 1
+        elseif to then
+            W.bound = (W.bound or 0) + 1
+            click(to, true, how)
+            if not W.mouseDown then
+                if MODEL ~= "captured" then
+                    name, how = GetBindingAction(key, true):match("^CLICK (.-):(.*)$")
+                    to = name and W.frames[name]
+                end
+                if to then click(to, false, how) end
+            end
+        else
+            W.world[#W.world + 1] = button
+        end
+    elseif #hearing > 0 then
+        click(frame, true, button)
+    else
+        -- the press, and its release unless a test holds the button down (W.mouseDown)
+        click(frame, true, button)
+        if not W.mouseDown then click(frame, false, button) end
+    end
+    W.under = nil
+    -- the release, unless a test holds the button down (W.mouseDown)
+    if not W.mouseDown then fire("GLOBAL_MOUSE_UP", button) end
+    return true
+end
+-- A mouse button pressed on the world and held, and let go later. The press is the game's own, by the binding its
+-- key has then: the right button begins the turning of the camera (W.steer), the left one a hold of the camera
+-- (W.drag), and each hides the cursor. The release goes to what the key is bound to when it is let go. Seen on
+-- his client (2026-12-06, a mouse button held on the world in a fight, a flyout opened by its key, the button let
+-- go): a key bound to a button since the press sends its release to that button, the game is never told the
+-- button is up, and the camera goes on following the mouse with no cursor ("that recreated it EXACTLY. for both
+-- left and right clic"). W.stolen counts such releases. Only the game's own call ends the left button's hold;
+-- addon code may end the right one's turning (MouselookStop). MODEL "captured": a client that sends a release
+-- to what took the press, where none is lost.
+-- (These few are globals, not locals: the harness and a test are one chunk, which holds 200 locals at most.)
+-- The mouse comes onto a frame in view made from the game's template for code run then: its "_onenter" is run as
+-- secure code, in a world of its own. Not while a mouse button is held on the world: the game names nothing as
+-- under the mouse then.
+function mouseOnto(frame)
+    if W.heldMouse or not (frame and frame:IsVisible() and frame.mouse and frame.attrs._onenter) then return false end
+    local own = setmetatable({}, { __index = function(_, k) error("snippet read of a missing global: " .. tostring(k)) end })
+    local fn = assert(load("local self = ...; " .. frame.attrs._onenter, frame.name, "t", own))
+    local outer = W.secure
+    W.secure = true
+    local ok, err = pcall(fn, frame)
+    W.secure = outer
+    if not ok then error(err, 0) end
+    return true
+end
+-- The mouse moved, a real movement of a free mouse: it comes onto the first frame in view that is told of that
+-- (frames set round the mouse, with a gap at the mouse itself, are come onto by any movement). True when one was
+-- told. With a button held on the world nothing is told.
+function moveMouse()
+    for _, f in ipairs(W.all) do
+        if type(f.template) == "string" and f.template:find("SecureHandlerEnterLeaveTemplate", 1, true)
+            and f.attrs._onenter and f.mouse and f:IsVisible() then
+            return mouseOnto(f)
+        end
+    end
+    return false
+end
+MOUSE_KEYS = { LeftButton = "BUTTON1", RightButton = "BUTTON2" }
+function holdMouse(button)
+    covering()
+    W.under = nil
+    W.foci = { WorldFrame }
+    fire("GLOBAL_MOUSE_DOWN", button)
+    -- the client's own call for the hold, run in the press; the button counts as held from there on
+    if button == "RightButton" then TurnOrActionStart() else CameraOrSelectOrMoveStart() end
+    W.heldMouse = W.heldMouse or {}
+    W.heldMouse[button] = true
+end
+function letGoMouse(button)
+    if W.heldMouse then
+        W.heldMouse[button] = nil
+        if next(W.heldMouse) == nil then W.heldMouse = nil end
+    end
+    fire("GLOBAL_MOUSE_UP", button)
+    local name, how = GetBindingAction(MOUSE_KEYS[button], true):match("^CLICK (.-):(.*)$")
+    local to = name and W.frames[name]
+    if to and MODEL ~= "captured" then
+        W.stolen = (W.stolen or 0) + 1
+        click(to, false, how)
+    elseif button == "RightButton" then
+        W.steer = false
+    else
+        W.drag = false
+    end
 end
 -- the client refuses a wrapped click made by addon code (proven on build 70959, 2026-11-20)
 function Frame:Click(_, down)
