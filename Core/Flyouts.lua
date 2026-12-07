@@ -3028,6 +3028,9 @@ function F.Apply()
         end
     end
     F.tops = nil
+    -- what this laying out read of the macros its flyouts hold: the game's next word that macros changed is
+    -- held against it (MacrosChanged)
+    F.macrosHeld = F.MacrosHeld()
     for name in pairs(hosted) do
         if not taken[name] then root:SetAttribute("host-" .. name, nil) end
     end
@@ -4077,6 +4080,8 @@ end
 -- given back as they were. Drawings only: in a fight too.
 do
     local OWN = { "cooldown", "chargeCooldown", "Count" }
+    -- whether sweeps go without numbers, read once for a pass over every button (F.LastLooks)
+    local passBare
     local function GiveBack(unit)
         local on, was = unit.hushedOn, unit.hushed
         for part, alpha in pairs(on and was or {}) do
@@ -4107,31 +4112,57 @@ do
                 end
             end
         end
-        -- the sweep where the button's own is, at its level; the number where the button writes its own
+        -- Sweep and count placed where the button's own are, once per button.
         local own, mark = host.cooldown, host.Count
-        cool:ClearAllPoints()
-        cool:SetAllPoints(unit.face)
-        if type(own) == "table" and own.GetFrameLevel then cool:SetFrameLevel(own:GetFrameLevel()) end
+        if type(mark) ~= "table" or not mark.GetPoint then mark = nil end
+        if unit.lookOn ~= host or unit.lookMark ~= mark then
+            unit.lookOn, unit.lookMark = host, mark
+            cool:ClearAllPoints()
+            cool:SetAllPoints(unit.face)
+            count:ClearAllPoints()
+            if mark then
+                count:SetAllPoints(mark)
+            else
+                count:SetPoint("BOTTOMRIGHT", unit.face, "BOTTOMRIGHT", -2, 2)
+            end
+        end
+        if type(own) == "table" and own.GetFrameLevel then
+            local level = own:GetFrameLevel()
+            if cool:GetFrameLevel() ~= level then cool:SetFrameLevel(level) end
+        end
         local kind, id = Casts(entry)
-        cool:SetHideCountdownNumbers(C_CVar.GetCVar("countdownForCooldowns") ~= "1")
+        local bare = passBare
+        if bare == nil then bare = C_CVar.GetCVar("countdownForCooldowns") ~= "1" end
+        if unit.lookBare ~= bare then
+            unit.lookBare = bare
+            cool:SetHideCountdownNumbers(bare)
+        end
         Sweep(cool, kind, id)
         cool:Show()
         Dim(unit.face, kind, id)
-        count:ClearAllPoints()
-        if type(mark) == "table" and mark.GetPoint then
-            count:SetAllPoints(mark)
-        else
-            count:SetPoint("BOTTOMRIGHT", unit.face, "BOTTOMRIGHT", -2, 2)
-        end
         Count(count, kind, id)
         count:Show()
     end
     -- every button showing the last one used, after a cooldown, a cast or the bags changed
     function F.LastLooks()
+        passBare = nil
         for f = 1, used do
-            if units[f].hushedOn then F.LastLook(units[f]) end
+            if units[f].hushedOn then
+                -- the game's setting for numbers on a sweep is read once for them all
+                if passBare == nil then passBare = C_CVar.GetCVar("countdownForCooldowns") ~= "1" end
+                F.LastLook(units[f])
+            end
         end
+        passBare = nil
     end
+    local soon = CreateFrame("Frame")
+    soon:Hide()
+    soon:SetScript("OnUpdate", function(self)
+        self:Hide()
+        if open then State(open) end
+        F.LastLooks()
+    end)
+    function F.Looks() soon:Show() end
 end
 
 -- whether the ranks of one spell are kept in rank order: the profile's, on unless turned off
@@ -4730,6 +4761,28 @@ local function Retext(name, gone, come)
         for _, entry in ipairs(flyout.all or {}) do Mend(entry) end
     end
 end
+-- What a layout reads of the macros its flyouts hold, as one text: for each macro on a flyout's button or among
+-- its icons, its name, its place in the list, how many macros have that name, its icon and its text. Empty with
+-- no macro held.
+function F.MacrosHeld()
+    local parts, rows = {}, nil
+    local function Add(entry)
+        if not (entry and entry.kind == "macro") then return end
+        local place, count = Macros.Find(entry)
+        if not rows then
+            rows = {}
+            for _, m in ipairs(Macros.List()) do rows[m.place] = m end
+        end
+        local row = place and rows[place]
+        parts[#parts + 1] = table.concat({ tostring(entry.id), tostring(place), tostring(count),
+            tostring(row and row.icon), tostring(row and row.text) }, "\1")
+    end
+    for _, flyout in ipairs(list or {}) do
+        Add(flyout.main)
+        for _, entry in ipairs(Full(flyout)) do Add(entry) end
+    end
+    return table.concat(parts, "\2")
+end
 local function MacrosChanged()
     Macros.Changed()
     local now = MacroTexts()
@@ -4748,13 +4801,13 @@ local function MacrosChanged()
         if lost == 1 and gained == 1 then Retext(name, gone, come) end
     end
     macrosBefore = now
-    if not ready then return end
-    -- places in the list shift with a change: flyouts that hold a macro are laid out again
-    for _, flyout in ipairs(list or {}) do
-        local holds = flyout.main ~= nil and flyout.main.kind == "macro"
-        for _, entry in ipairs(Full(flyout)) do holds = holds or entry.kind == "macro" end
-        if holds then return F.Apply() end
-    end
+    -- Macro list changes shift places: relay flyouts holding a macro only where what they read changed.
+    -- UPDATE_MACROS fires for any macro, and some addons rewrite their own at every fight's end.
+    local held = F.MacrosHeld()
+    local same = held == F.macrosHeld
+    F.macrosHeld = held
+    if not ready or same then return end
+    if held ~= "" then return F.Apply() end
 end
 
 -- An outfit was renamed, given another picture or another place in the player's list: flyouts that hold one are
@@ -4845,9 +4898,9 @@ events:SetScript("OnEvent", function(_, event, on)
         sought = nil
         if open then Labels(open) end
     elseif STATE_EVENTS[event] then
-        -- only the open one can be seen; and the bar buttons showing the last one used
-        if open then State(open) end
-        F.LastLooks()
+        -- only the open one can be seen; and the bar buttons showing the last one used: once for every such
+        -- word of this frame (F.Looks)
+        F.Looks()
     else
         -- the pad became the input in use, or stopped being it
         if event == "GAME_PAD_ACTIVE_CHANGED" then padMode = on == true end

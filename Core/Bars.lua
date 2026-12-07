@@ -197,8 +197,13 @@ local function Within(frame, host)
     return false
 end
 
--- the keys that press this button now
+-- The keys that press this button now, worked out once per key reading (B.KeyMap) and cached.
+-- The list given is the cached one: read it, never change it.
+local keysOf, keysFrom
 function B.Keys(host, fresh)
+    local map = B.KeyMap(fresh)
+    if keysFrom ~= map then keysOf, keysFrom = {}, map end
+    if keysOf[host] then return keysOf[host] end
     local commands, keys = {}, {}
     local function Add(command)
         if type(command) == "string" and command ~= "" then commands[command] = true end
@@ -206,13 +211,14 @@ function B.Keys(host, fresh)
     Add(host.commandName)
     Add(host:GetAttribute("commandName"))
     Add(ClientCommand(host:GetName()))
-    for action, list in pairs(B.KeyMap(fresh)) do
+    for action, list in pairs(map) do
         local target = action:match("^CLICK (.-):")
         if commands[action] or (target and Within(_G[target], host)) then
             for _, key in ipairs(list) do keys[#keys + 1] = key end
         end
     end
     table.sort(keys)
+    keysOf[host] = keys
     return keys
 end
 
