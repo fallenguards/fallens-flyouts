@@ -2481,14 +2481,36 @@ do
     check(ids(NS.Flyouts.At("ActionButton9")) == "4563 4562 4561 4560 4559 4558 4557 4556 4555 4554 4553 4552",
         "with more than twelve kinds of food, the twelve best are shown")
     bags({ 4540, 159, 118, 1179, 5997 })
-    -- the game has no word yet on an item: it joins when the word comes
-    W.items[4544] = { sub = 5, level = 30, unknown = true }
+    -- The game loads an item only once it is asked about, and sends word of it then. One it has yet to load is
+    -- left out and asked about, and joins when the word comes.
+    W.items[4544] = { sub = 5, level = 30, unknown = true, held = true }
+    W.asked = nil
     bags({ 4540, 159, 4544 })
     check(ids(NS.Flyouts.At("ActionButton9")) == "4540", "an item the game has no word on yet is left out for now")
-    W.items[4544].unknown = nil
+    check(W.asked ~= nil and (W.asked[4544] or 0) > 0 and W.asked[4544] < 100,
+        "the game is asked about it, and not without end while no word comes: " .. tostring(W.asked and W.asked[4544]))
+    W.items[4544].unknown, W.items[4544].held = nil, nil
     fire("GET_ITEM_INFO_RECEIVED", 4544)
     flushAll()
     check(ids(NS.Flyouts.At("ActionButton9")) == "4544 4540", "and joins when the word comes")
+    -- A player's report (2026-12-06): "for the default flyouts that auto populate (water, food, etc.), on a new
+    -- character they don't seem to work." His words (2026-12-07): "it was messed up until i moved bag items."
+    -- Read on his client: after a reload Food and Drink each held one of the three kinds in the bags, for 18 s
+    -- and more, until the bags were changed by hand. Nothing had asked the game about the other two.
+    W.items[4545] = { sub = 5, level = 35, unknown = true }
+    W.items[1205] = { sub = 5, drink = true, level = 25, unknown = true }
+    bags({ 4540, 159, 4544, 4545, 1205 })
+    check(ids(NS.Flyouts.At("ActionButton9")) == "4545 4544 4540" and ids(NS.Flyouts.At("ActionButton10")) == "1205 159",
+        "food and drink the game had yet to load are in their flyouts a moment on, with nothing done to the bags: "
+            .. ids(NS.Flyouts.At("ActionButton9")) .. " | " .. ids(NS.Flyouts.At("ActionButton10")))
+    -- the game loads one and sends no word of it
+    W.items[4546] = { sub = 5, level = 40, unknown = true }
+    W.wordless = true
+    bags({ 4540, 159, 4544, 4545, 1205, 4546 })
+    W.wordless = nil
+    check(ids(NS.Flyouts.At("ActionButton9")) == "4546 4545 4544 4540",
+        "one that is loaded with no word sent is in its flyout all the same: " .. ids(NS.Flyouts.At("ActionButton9")))
+    bags({ 4540, 159, 4544 })
     -- it is not changed by hand
     local errorsBefore = #W.errors
     stack("ActionButton9", 777)
@@ -4092,6 +4114,19 @@ do
         "a kind the game names: only what can be used of it goes in")
     check(other ~= nil and other.icon == 9001 and FallensFlyoutsDB.mixes.list[2].icon == 9001 and page.own[2].icon.texture == 9001,
         "with no icon of its own it takes the icon of the best the bags hold of it")
+    do
+        -- one of that kind the game has yet to load: left out for now, owed, and asked about; in once it is loaded
+        W.items[9004] = { sub = 8, level = 8, unknown = true, held = true }
+        W.bags = { 4540, 159, 118, 5997, 9001, 9002, 9004 }
+        W.asked = nil
+        local held, short = Auto.Entries("mix2")
+        check(ids(held) == "9001" and short == true and W.asked ~= nil and (W.asked[9004] or 0) > 0,
+            "one of that kind the game has yet to load is left out for now, owed, and asked about")
+        W.items[9004].unknown, W.items[9004].held = nil, nil
+        check(ids((Auto.Entries("mix2"))) == "9004 9001", "loaded, it is in: " .. ids((Auto.Entries("mix2"))))
+        W.items[9004] = nil
+        W.bags = { 4540, 159, 118, 5997, 9001, 9002 }
+    end
     local three = Auto.Mix({ "potions", "elixirs", "food", "potions" })
     check(three ~= nil and three.name == "Potions +2" and ids((Auto.Entries(three.id))) == "118 5997 4540",
         "three kinds: named for the first and how many more, each kind in the order ticked, none twice")

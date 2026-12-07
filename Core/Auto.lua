@@ -289,6 +289,34 @@ local function Count(v)
     return v
 end
 
+-- The game loads an item only once it is asked about, and sends word of it then (GET_ITEM_INFO_RECEIVED). What
+-- using an item casts is not known before that, and food is told from drink by it: an item nothing asked about
+-- was left out of its flyout and waited for, for as long as nothing else changed.
+-- A player's report (2026-12-06): "for the default flyouts that auto populate (water, food, etc.), on a new
+-- character they don't seem to work." His words (2026-12-07): "it was messed up until i moved bag items." Read
+-- on his client: after a reload Food and Drink each held one of the three kinds in the bags, for 18 s and more,
+-- until the bags were changed by hand.
+-- Asks the game about an item. Its name, nil while the game has yet to load it.
+local function Ask(item)
+    if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, item) end
+    return (C_Item.GetItemInfo(item))
+end
+
+-- While word is owed on an item the lists are worked out again by themselves, a few times at growing waits, in
+-- case an item is loaded and no word of it comes. `looks` counts them since the bags last changed, so that an
+-- item the game never loads is not looked for without end.
+local AGAIN = { 0.5, 1, 2, 4, 8, 16 }
+local looks, again = 0, false
+local function Owes()
+    pcall(events.RegisterEvent, events, "GET_ITEM_INFO_RECEIVED")
+    if again or looks >= #AGAIN then return end
+    looks, again = looks + 1, true
+    C_Timer.After(AGAIN[looks], function()
+        again = false
+        A.Refresh()
+    end)
+end
+
 -- The items of one part among `bags` that a character of level `mine` can use, the best first.
 -- Second: the game owes word on one of them.
 local function Found(part, bags, mine)
@@ -304,12 +332,17 @@ local function Found(part, bags, mine)
         local fits = not Hidden(class) and not Hidden(sub) and class == Consumable() and sub == want
         if fits and part.drink ~= nil then
             local drinks = Drinks(item)
-            if drinks == nil then owed[item], short = true, true end
+            if drinks == nil then
+                owed[item], short = true, true
+                Ask(item)
+            end
             fits = drinks ~= nil and drinks == part.drink
         end
         if fits and part.usable then
             local _, spell = C_Item.GetItemSpell(item)
             fits = not Hidden(spell) and spell ~= nil
+            -- nothing to use, or an item the game has yet to load: that one is owed
+            if not fits and Ask(item) == nil then owed[item], short = true, true end
         end
         if fits then
             local name, _, _, level, needs = C_Item.GetItemInfo(item)
@@ -362,6 +395,8 @@ function A.Entries(id)
     for i, found in ipairs(lists) do
         for n = 1, take[i] do entries[#entries + 1] = { kind = found[n].kind or "item", id = found[n].id } end
     end
+    -- whoever asked (a flyout laid out, the bags changed): the word is waited for
+    if short then Owes() end
     return entries, short
 end
 
@@ -635,6 +670,7 @@ function A.Refresh()
         pcall(events.RegisterEvent, events, "GET_ITEM_INFO_RECEIVED")
     else
         pcall(events.UnregisterEvent, events, "GET_ITEM_INFO_RECEIVED")
+        looks = 0
     end
     if changed then F.Apply() end
     return changed
@@ -677,7 +713,11 @@ events:SetScript("OnEvent", function(_, event, item)
     -- word on an item comes for every item anyone asks about: only one this waits for counts
     if event == "GET_ITEM_INFO_RECEIVED" and not owed[item] then return end
     if event == "PLAYER_LEVEL_UP" then grown = Count(item) end
-    if event ~= "GET_ITEM_INFO_RECEIVED" then return A.Refresh() end
+    if event ~= "GET_ITEM_INFO_RECEIVED" then
+        -- the bags or the character changed: what is owed is looked for anew
+        looks = 0
+        return A.Refresh()
+    end
     -- they come one at a time: once they have stopped coming
     if queued then return end
     queued = true

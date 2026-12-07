@@ -1152,6 +1152,25 @@ function C_Spell.GetSpellCooldownDuration(id)
     if not info then return { start = 0, duration = 0, active = false } end
     return { start = info.startTime, duration = info.duration, active = true }
 end
+-- An item the game has yet to load (`unknown` in W.items) is loaded only once it is asked about, by GetItemInfo
+-- or RequestLoadItemDataByID, a moment later, and word of it is sent then. Read on his client (2026-12-07): two
+-- of three kinds of food in the bags that nothing asked about stayed unloaded from a login until the bags were
+-- changed by hand, 18 s and more. `held`: asked about, it does not load yet. W.wordless: it loads and no word
+-- is sent. W.asked counts the askings, by item.
+local function askItem(id)
+    local item = W.items and W.items[id]
+    if not (item and item.unknown) then return end
+    W.asked = W.asked or {}
+    W.asked[id] = (W.asked[id] or 0) + 1
+    if item.held or item.loading then return end
+    item.loading = true
+    W.queue[#W.queue + 1] = function()
+        item.loading = nil
+        if not item.unknown or item.held then return end
+        item.unknown = nil
+        if not W.wordless then fire("GET_ITEM_INFO_RECEIVED", id, true) end
+    end
+end
 C_Item = {
     IsHelpfulItem = function(id) return W.helpful ~= nil and W.helpful[id] == true end,
     IsHarmfulItem = function(id) return W.harmful ~= nil and W.harmful[id] == true end,
@@ -1186,9 +1205,11 @@ C_Item = {
     -- name, link, quality, level, the level it needs; nothing while the game has no word on it
     GetItemInfo = function(id)
         local item = W.items and W.items[id]
+        if item and item.unknown then askItem(id) end
         if not item or item.unknown then return nil end
         return "Item " .. id, "link", 1, item.level or 1, item.needs or 1
     end,
+    RequestLoadItemDataByID = function(id) askItem(id) end,
     -- what using it casts: eating is spell 433, drinking 430
     GetItemSpell = function(id)
         local item = W.items and W.items[id]
