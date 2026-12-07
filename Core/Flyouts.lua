@@ -2570,27 +2570,42 @@ end
 -- texts on a frame of their own, 500 levels up, and a flyout only just over the buttons had the key
 -- of the button under it showing through its icon (his snip, 2026-11-22: "keybinds from abilities
 -- under a flyout show through the flyout").
+-- The highest of a layer's bar buttons and of what they hold is read once for all the flyouts gone through in one
+-- pass (F.tops, kept by Layers and by a laying out for as long as their pass lasts), among the buttons known
+-- already. It was read anew for each flyout, twice at every ability picked up and at every one set down, and at
+-- every laying out: with fourteen flyouts, every bar button and its children asked fourteen times over. His
+-- words (2026-12-07), with a report of nineteen stutters of 64 to 124 ms in ten seconds and megabytes of Lua data
+-- made in each: "massive stutters when moving things around on bars". Read on his client (/ffdev drag): frames
+-- of 30 to 90 ms of the addon's after each such move, outside every step that was clocked.
 local OVER_BARS = 20
 local function Layer(unit)
     local host, menu = unit.host, unit.menu
     if not (host and menu) or InCombatLockdown() then return end
-    local strata, level = host:GetFrameStrata(), host:GetFrameLevel()
-    for _, button in ipairs(Bars.All()) do
-        if button:GetFrameStrata() == strata then
-            level = math.max(level, button:GetFrameLevel())
-            -- frames that are not ours are asked through a plain frame's own calls
-            for _, held in ipairs({ UIParent.GetChildren(button) }) do
-                if UIParent.GetFrameStrata(held) == strata then
-                    level = math.max(level, UIParent.GetFrameLevel(held))
+    local strata = host:GetFrameStrata()
+    local tops = F.tops or {}
+    local top = tops[strata]
+    if not top then
+        top = 0
+        for _, button in ipairs(Bars.Known() or Bars.All()) do
+            if button:GetFrameStrata() == strata then
+                top = math.max(top, button:GetFrameLevel())
+                -- frames that are not ours are asked through a plain frame's own calls
+                for _, held in ipairs({ UIParent.GetChildren(button) }) do
+                    if UIParent.GetFrameStrata(held) == strata then
+                        top = math.max(top, UIParent.GetFrameLevel(held))
+                    end
                 end
             end
         end
+        tops[strata] = top
     end
     menu:SetFrameStrata(strata)
-    menu:SetFrameLevel(level + OVER_BARS)
+    menu:SetFrameLevel(math.max(top, host:GetFrameLevel()) + OVER_BARS)
 end
 local function Layers()
+    F.tops = {}
     for f = 1, used do Layer(units[f]) end
+    F.tops = nil
 end
 
 -- Where a flyout and its grip hang on their button: kept for the secure code that hangs them on
@@ -3126,6 +3141,8 @@ function F.Apply()
     local taken, leads, pages, sleeping = {}, {}, {}, {}
     used = 0
     local ranked, hiding = F.Ranked(), F.Hiding()
+    -- the bars' layers are read once for every flyout laid here (Layer)
+    F.tops = {}
     for _, flyout in ipairs(list or {}) do
         -- one that fills itself: what is in the bags now
         if flyout.auto and ns.Auto then
@@ -3195,6 +3212,7 @@ function F.Apply()
             end
         end
     end
+    F.tops = nil
     for name in pairs(hosted) do
         if not taken[name] then root:SetAttribute("host-" .. name, nil) end
     end
@@ -3316,7 +3334,9 @@ function F.Follow()
                 -- 23 ms each, up to three times in one frame.
                 local first = state.sought ~= why
                 state.sought = why
-                if (first or anew) and not walked then buttons, walked = Bars.All(true), true end
+                -- One lifted off its button by hand (`apart`) and set down again changed no bar: it is looked
+                -- for among the buttons known, with no walk.
+                if ((first and not apart) or anew) and not walked then buttons, walked = Bars.All(true), true end
                 buttons = buttons or Bars.Known() or Bars.All(true)
                 -- its saved button gone for good (a bar addon taken off): a hidden bar of the game's will do
                 local found = Bars.Find(main, buttons, held == nil, apart)
@@ -4762,13 +4782,16 @@ function F.Discard(flyout)
     local bar = host and host:GetParent()
     local away = not (bar and bar:IsVisible())
     local unseen
-    for _, button in ipairs(Bars.All()) do
+    -- Among the buttons known: an ability set down by hand changes no bar, so nothing is read anew for it, here
+    -- or in the look for its button that follows (a walk of every frame at each was 25 ms twice over at every
+    -- flyout set down: read on his client, /ffdev drag).
+    for _, button in ipairs(Bars.Known() or Bars.All()) do
         if Bars.Holds(button, flyout.main) then
             if away or button:IsVisible() then
                 ns.Log(("the button of %s was let go of, but %s holds that ability still: its flyout is kept for it")
                     :format(Name(flyout.main), tostring(button:GetName())))
                 -- and goes to it now: while on the cursor it went to no button (F.Follow)
-                moved = true
+                moved = "slot"
                 F.Follow()
                 return false
             end
@@ -4830,8 +4853,10 @@ local function Lifted()
                 if not inHand[flyout] then
                     -- the cursor carries what the button showed, the flyout's own from here on (F.Carry)
                     gone = select(2, F.Carry(flyout)) == true
-                    -- the buttons that hold the same ability already are not where it goes (F.Follow)
-                    Run(flyout).apart = Bars.Holders(flyout.main)
+                    -- The buttons that hold the same ability already are not where it goes (F.Follow). Looked for
+                    -- among the buttons known: an ability lifted by hand changes no bar, and a walk of every
+                    -- frame here was 25 ms at each lift (read on his client, /ffdev drag: twelve of them).
+                    Run(flyout).apart = Bars.Holders(flyout.main, Bars.Known())
                 end
                 -- left with nothing on the cursor by no hand of the player's: it waits, as one whose ability
                 -- left the bars by no hand
