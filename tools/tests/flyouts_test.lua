@@ -7633,6 +7633,138 @@ do
     flushAll()
 end
 
+print("a preset's macro on a bar with no flyout of its kind in the profile: its flyout is made for it")
+do
+    -- A player's report (2026-12-06): "One issue: for the default flyouts that auto populate (water, food,
+    -- etc.), on a new character they don't seem to work." A kind's macro is the whole account's and its flyout
+    -- one profile's: on another character the macro is in the game's macro list with no flyout behind it, and
+    -- dragged from there onto a bar it was a button that did nothing.
+    local F = NS.Flyouts
+    local hadPlaced, hadBags, hadItems, hadLevel, macros = W.placed, W.bags, W.items, W.level, W.macros
+    W.placed = W.placed or {}
+    W.level = 10
+    W.items = {
+        [4540] = { sub = 5, level = 5 }, [159] = { sub = 5, drink = true, level = 5 }, [1251] = { sub = 7, level = 5 },
+    }
+    W.bags = { 4540, 159, 1251 }
+    -- the account's macro list as another character's picks left it: this profile holds none of their flyouts
+    W.macros = {
+        Food = { 133952, "#fallensflyouts food" }, Drink = { 132793, "#fallensflyouts drink" },
+        Bandages = { 133685, "#fallensflyouts bandages" }, Portals = { 1, "#fallensflyouts portals" },
+        Scrolls = { 1, "/cast Something" },
+    }
+    fire("UPDATE_MACROS")
+    flushAll()
+    local function of(kind)
+        local found, count = nil, 0
+        for _, flyout in ipairs(F.List()) do
+            if flyout.auto == kind then found, count = flyout, count + 1 end
+        end
+        return found, count
+    end
+    local function ids(flyout)
+        local out = {}
+        for i, entry in ipairs(flyout and flyout.entries or {}) do out[i] = tostring(entry.id) end
+        return table.concat(out, " ")
+    end
+    local function drop(name, slot)
+        PickupMacro(name)
+        PlaceAction(slot)
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        flushAll()
+    end
+    local function forget(kind)
+        local flyout = of(kind)
+        if flyout then F.Forget(flyout) end
+        flushAll()
+    end
+    check(of("food") == nil and of("drink") == nil and of("bandages") == nil,
+        "in the macro list and on no bar, a kind has no flyout made for it")
+
+    -- dragged out of the game's macro window onto a bar
+    drop("Food", 9)
+    local food, foodUnit = F.At("ActionButton9")
+    check(food ~= nil and food.auto == "food" and ids(food) == "4540" and select(2, of("food")) == 1,
+        "the Food macro set on a bar button from the macro list: the button has its flyout of the food in the bags: "
+            .. ids(food))
+    local before = #W.casts
+    mouse(W.frames.ActionButton9)
+    check(foodUnit ~= nil and foodUnit.menu:IsShown() and #W.casts == before, "and a press on the button opens it")
+    F.Shut()
+    flushAll()
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    fire("UPDATE_MACROS")
+    fire("PLAYER_ENTERING_WORLD")
+    flushAll()
+    check(select(2, of("food")) == 1 and of("drink") == nil and of("bandages") == nil,
+        "one flyout is made for it and no more, and none for the kinds whose macros are on no bar")
+
+    -- on a bar already as the character comes into the world (a button that did nothing before an update)
+    W.placed[10] = { "macro", "Drink" }
+    fire("PLAYER_ENTERING_WORLD")
+    flushAll()
+    local drink = F.At("ActionButton10")
+    check(drink ~= nil and drink.auto == "drink" and ids(drink) == "159",
+        "a Drink macro found on a bar at the login has its flyout made: " .. ids(drink))
+
+    -- a profile taken into use that holds no flyout of the kind
+    local P = NS.Profiles
+    local home = P.Active()
+    check(P.New("Preset Test") ~= false and P.Active() ~= home, "a new profile is in use, with no flyouts")
+    flushAll()
+    local there = F.At("ActionButton9")
+    check(there ~= nil and there.auto == "food" and there ~= food and ids(there) == "4540",
+        "in a profile with no flyout of the kind, the Food macro on the bar has one made there too")
+    P.Use(home)
+    flushAll()
+    P.Delete("Preset Test")
+    flushAll()
+    check(P.Active() == home and F.At("ActionButton9") == food, "back in the first profile its own flyout is on the button")
+
+    -- in a fight nothing is made: it waits for the fight's end
+    W.combat = true
+    W.placed[11] = { "macro", "Bandages" }
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    flushAll()
+    check(of("bandages") == nil, "set on a bar in a fight, the Bandages macro has no flyout made yet")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    flushAll()
+    local bandages = F.At("ActionButton11")
+    check(bandages ~= nil and bandages.auto == "bandages" and ids(bandages) == "1251",
+        "the fight over, its flyout is made: " .. ids(bandages))
+
+    -- what is not a kind's macro, or a kind this character has none of, is left alone
+    forget("bandages")
+    W.placed[11] = { "macro", "Scrolls" }
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    flushAll()
+    check(of("scrolls") == nil, "a macro of the player's own that has a kind's name is no kind's macro")
+    local was = UnitClass
+    UnitClass = function() return "Warrior", "WARRIOR" end
+    W.placed[11] = { "macro", "Portals" }
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    fire("PLAYER_ENTERING_WORLD")
+    flushAll()
+    check(of("portals") == nil, "a warrior with the Portals macro on a bar has no flyout made: the kind is a mage's")
+    UnitClass = was
+
+    -- the bars as they were
+    forget("food")
+    forget("drink")
+    forget("portals")
+    W.placed[9], W.placed[10], W.placed[11] = false, false, false
+    W.bags, W.items, W.level, W.macros = hadBags, hadItems, hadLevel, macros
+    if not hadPlaced then W.placed = nil end
+    fire("UPDATE_MACROS")
+    for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    F.Apply()
+    flushAll()
+    check(F.At("ActionButton9") == nil and F.At("ActionButton10") == nil and F.At("ActionButton11") == nil,
+        "the bars are as before")
+end
+
 print("General's boxes stand in two fixed columns")
 do
     -- His snip (2026-11-25): "ugly. pls have fixed columns, not this mess where one option appears direcrtly asfter

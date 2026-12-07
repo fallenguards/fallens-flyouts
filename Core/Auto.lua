@@ -435,6 +435,58 @@ function A.Pick(id)
     return true, name
 end
 
+-- A kind's macro is the whole account's and its flyout one profile's. On another character, or in another
+-- profile, the macro is in the game's macro list with no flyout behind it, and set on a bar from there it was
+-- a button that did nothing. So a kind's macro found on a bar has its flyout made in the profile in use, as
+-- picking the kind does (A.Pick). A macro on no bar has none made.
+-- A player's report (2026-12-06): "One issue: for the default flyouts that auto populate (water, food, etc.),
+-- on a new character they don't seem to work." Read on his account (2026-12-07, /ffdev presets): the Food
+-- macro on a bar button, no flyout of it in the profile, and six of food and drink in the bags.
+-- `slot`: the one bar slot that changed; with none, every slot is looked at. In a fight it waits (`late`).
+local SLOTS = 180
+local late, soon = false, false
+function A.Adopt(slot)
+    local list = F.List()
+    if not list then return false end
+    if InCombatLockdown() then
+        late = true
+        return false
+    end
+    if type(slot) ~= "number" or slot < 1 then slot = nil end
+    local made = false
+    for at = slot or 1, slot or SLOTS do
+        local action = ns.Bars.ActionAt(at)
+        local text = action and action.kind == "macro" and action.text
+        if type(text) == "string" and text:find(MARK, 1, true) == 1 then
+            local kind = A.Kind(text:sub(#MARK + 1):match("^%w+"))
+            local have = false
+            for _, flyout in ipairs(list) do have = have or (kind ~= nil and flyout.auto == kind.id) end
+            if kind and not have and A.Fits(kind) and A.Macro(kind.id) == action.id then
+                Flyout(kind, action.id)
+                made = true
+            end
+        end
+    end
+    if made then
+        -- as a bar's change does for one picked and dropped: the flyout looks for its button
+        F.Moved()
+        F.Follow()
+    end
+    return made
+end
+
+-- every slot, once whatever told of the change has been heard by all (the macro list is read anew by then)
+local function AdoptSoon()
+    if soon then return end
+    soon = true
+    C_Timer.After(0, function()
+        soon = false
+        A.Adopt()
+    end)
+end
+-- a profile taken into use may hold no flyout for a macro that is on the bars
+ns.OnStart(function() ns.Profiles.OnChange(AdoptSoon) end)
+
 -- A kind of the player's own that holds the ticked parts, in their order. The same parts ticked again
 -- give the kind there is already. Second: why not.
 function A.Mix(ids)
@@ -601,12 +653,26 @@ local function HoldsSpells()
     return false
 end
 
--- a spell learned is looked for in the flyouts of spells
-for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_LEVEL_UP", "SPELLS_CHANGED" }) do
+-- a spell learned is looked for in the flyouts of spells; a kind's macro is looked for on the bars when a
+-- slot changes, when the macro list does, at the login, and after a fight in which a slot changed
+for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "ACTIONBAR_SLOT_CHANGED",
+    "UPDATE_MACROS", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event, item)
     if not ns.started then return end
+    -- a slot that changed is looked at alone: the game tells of one at every hover of some macros
+    if event == "ACTIONBAR_SLOT_CHANGED" and type(item) == "number" and item >= 1 then return A.Adopt(item) end
+    if event == "ACTIONBAR_SLOT_CHANGED" or event == "UPDATE_MACROS" or event == "PLAYER_ENTERING_WORLD" then
+        return AdoptSoon()
+    end
+    if event == "PLAYER_REGEN_ENABLED" then
+        if late then
+            late = false
+            A.Adopt()
+        end
+        return
+    end
     if event == "SPELLS_CHANGED" and not HoldsSpells() then return end
     -- word on an item comes for every item anyone asks about: only one this waits for counts
     if event == "GET_ITEM_INFO_RECEIVED" and not owed[item] then return end
