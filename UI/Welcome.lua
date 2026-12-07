@@ -540,6 +540,18 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.3.0", date = "2026-12-07", parts = {
+        { name = "Added", items = {
+            "A new setting, \"Click elsewhere to shut a flyout\", shuts an open flyout on a click anywhere " ..
+                "else.",
+            "A new slider, \"Close a flyout left open\", closes an open flyout by itself after 1 to 5 seconds.",
+        } },
+        { name = "Fixed", items = {
+            "Automatic flyouts now work on every character, also when their macro is dragged from the macro " ..
+                "window.",
+            "Automatic flyouts no longer come up short or empty after a login until the bags change.",
+        } },
+    } },
     { version = "1.2.1", date = "2026-12-06", parts = {
         { name = "Fixed", items = {
             "Transmog outfits can now go in flyouts, like mounts and gear sets.",
