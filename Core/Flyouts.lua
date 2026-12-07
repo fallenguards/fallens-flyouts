@@ -1615,6 +1615,8 @@ local function Unit(f)
             unit.glow:SetShown(opener:IsMouseOver())
             Tell("shut", unit)
         end, geterrorhandler())
+        -- a laying out that waited for this (F.ApplyLater): once the shutting is done with
+        if F.late then C_Timer.After(0, function() F.ApplyLater() end) end
     end)
 
     for i = 1, MAX do unit.entries[i] = EntryButton(unit, i) end
@@ -2774,7 +2776,7 @@ function F.Apply()
         pending = true
         return false
     end
-    pending = nil
+    pending, F.late = nil, nil
     -- the macro list is read afresh for every laying out
     Macros.Changed()
     Build()
@@ -2921,6 +2923,15 @@ function F.Apply()
     Rebind()
     Tell("laid")
     return true
+end
+
+-- A layout shuts the open flyout; one the player did not cause waits for the shut (`F.late`).
+function F.ApplyLater()
+    if open and not InCombatLockdown() then
+        F.late = true
+        return false
+    end
+    return F.Apply()
 end
 
 -- fn() true while the bars are put away for a moment; flyouts stay put till it is over
@@ -3210,7 +3221,8 @@ function F.Landed(f, to, back, home, part)
     Tell("moved", unit)
 end
 
-function F.Settle()
+-- `later`: nothing the player did asks for it, so its laying out waits for an open flyout (F.ApplyLater)
+function F.Settle(later)
     if InCombatLockdown() then
         pending = true
         return
@@ -3240,7 +3252,7 @@ function F.Settle()
             end
         end
     end
-    F.Apply()
+    if later == true then F.ApplyLater() else F.Apply() end
     F.Follow()
 end
 
@@ -4456,7 +4468,8 @@ ns.OnStart(function()
         ready = true
         C_Timer.NewTicker(1, Sync)
         Adopt()
-        F.Settle()
+        -- a flyout opened in these three seconds stays open
+        F.Settle(true)
     end)
     -- at once: a login in a fight is not locked yet
     F.Settle()

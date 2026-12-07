@@ -2427,6 +2427,30 @@ do
     W.wordless = nil
     check(ids(NS.Flyouts.At("ActionButton9")) == "4546 4545 4544 4540",
         "one that is loaded with no word sent is in its flyout all the same: " .. ids(NS.Flyouts.At("ActionButton9")))
+    -- Known item facts hold while the game says nothing, so no layout shuts an open flyout.
+    W.items[4545].unknown, W.items[4545].held = true, true
+    W.asked = nil
+    bags({ 4540, 159, 4544, 4545, 1205, 4546 })
+    check(ids(NS.Flyouts.At("ActionButton9")) == "4546 4545 4544 4540" and (W.asked and W.asked[4545] or 0) > 0,
+        "an item the game answered for before and says nothing of now stays in its flyout, and is asked about: "
+            .. ids(NS.Flyouts.At("ActionButton9")))
+    W.items[4545].unknown, W.items[4545].held = nil, nil
+    do
+        -- a laying out that nothing the player did asked for waits for an open flyout to be shut
+        local _, shown = NS.Flyouts.At("ActionButton9")
+        mouse(W.frames.ActionButton9)
+        W.items[4547] = { sub = 5, level = 45 }
+        bags({ 4540, 159, 4544, 4545, 1205, 4546, 4547 })
+        check(shown ~= nil and shown.menu:IsShown() and ids(NS.Flyouts.At("ActionButton9")) == "4546 4545 4544 4540",
+            "more food in the bags while the Food flyout is open: it stays open, as it is: "
+                .. ids(NS.Flyouts.At("ActionButton9")))
+        NS.Flyouts.Shut()
+        flushAll()
+        local after, hidden = NS.Flyouts.At("ActionButton9")
+        check(hidden ~= nil and not hidden.menu:IsShown() and ids(after) == "4547 4546 4545 4544 4540",
+            "shut, it is laid out with the new food: " .. ids(after))
+        W.items[4547] = nil
+    end
     bags({ 4540, 159, 4544 })
     -- it is not changed by hand
     local errorsBefore = #W.errors
@@ -3884,6 +3908,58 @@ W.combat = false
 fire("PLAYER_REGEN_ENABLED")
 flushAll()
 unplaced = false
+
+print("a flyout opened right after a reload is not shut as the bars settle")
+do
+    -- The layout three seconds after login (for other addons' bars) must not shut an open flyout.
+    login("Player-1-0000000S")
+    local F9 = NS.Flyouts
+    local function ids(flyout)
+        local out = {}
+        for i, held in ipairs(flyout and flyout.entries or {}) do out[i] = tostring(held.id) end
+        return table.concat(out, " ")
+    end
+    local items = { [4540] = { sub = 5, level = 5 }, [4541] = { sub = 5, level = 15 }, [4543] = { sub = 5, level = 20 } }
+    W.placed = W.placed or {}
+    W.macros, W.level, W.items, W.bags = {}, 10, items, { 4540, 4541 }
+    NS.Auto.Pick("food")
+    PlaceAction(9)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    check(ids(F9.At("ActionButton9")) == "4541 4540", "Food on a bar button, with the food in the bags")
+    local macros = W.macros
+    -- the reload: the world as it was, and the flyout opened before the bars have settled
+    boot()
+    F9 = NS.Flyouts
+    W.placed = W.placed or {}
+    W.placed[9] = { "macro", "Food" }
+    W.macros, W.level, W.items, W.bags = macros, 10, items, { 4540, 4541 }
+    F9.Settle()
+    local food, unit = F9.At("ActionButton9")
+    check(food ~= nil and unit ~= nil and ids(food) == "4541 4540", "after the reload the flyout is on its button")
+    mouse(W.frames.ActionButton9)
+    check(unit ~= nil and unit.menu:IsShown(), "opened at once")
+    -- more food by the time the bars settle: a laying out then would show it, and shut the flyout
+    W.bags = { 4540, 4541, 4543 }
+    flushAll()
+    check(unit ~= nil and unit.menu:IsShown() and ids(F9.At("ActionButton9")) == "4541 4540",
+        "the bars settled, the flyout is still open, as it was: " .. ids(F9.At("ActionButton9")))
+    F9.Shut()
+    flushAll()
+    local after, shut = F9.At("ActionButton9")
+    check(shut ~= nil and not shut.menu:IsShown() and ids(after) == "4543 4541 4540",
+        "shut by hand, it is laid out then: " .. ids(after))
+    -- as before this
+    local all = F9.List()
+    for i = #all, 1, -1 do
+        if all[i].auto then table.remove(all, i) end
+    end
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    F9.Apply()
+    flushAll()
+end
 
 print("flyouts of the player's own: several kinds ticked make one that holds them all")
 do
