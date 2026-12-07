@@ -729,6 +729,14 @@ C_Texture = { GetAtlasInfo = function(atlas)
     local size = ART_SIZE[atlas]
     return size and { width = size[1], height = size[2] } or {}
 end }
+-- The rest of a frame once its events are told: the game runs the script for a drawn frame of every frame in
+-- view, one put in view by a handler earlier in that frame among them. No time passes.
+function drawn()
+    for _, f in ipairs(W.all) do
+        if f.scripts.OnUpdate and f:IsVisible() then f.scripts.OnUpdate(f, 0) end
+    end
+end
+
 local function flushAll()
     for _ = 1, 400 do
         if #W.queue == 0 then return end

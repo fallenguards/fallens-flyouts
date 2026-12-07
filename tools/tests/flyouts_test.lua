@@ -618,12 +618,66 @@ do
     W.combat = false
     W.cooling[501] = { startTime = W.clock, duration = 8, isEnabled = true, modRate = 1 }
     fire("SPELL_UPDATE_COOLDOWN")
+    drawn()
     check(unit.lastCool:IsShown() and unit.lastCool.sweep ~= nil and host.cooldown:GetAlpha() == 0
         and host.Count:GetAlpha() == 0, "the cooldown of the one shown sweeps over it; the button's own sweep and "
         .. "number, which are of what its slot holds, are out of sight")
     W.cooling[501] = nil
     fire("SPELL_UPDATE_COOLDOWN")
+    drawn()
     check(unit.lastCool.sweep == nil, "and the sweep ends with that cooldown")
+    -- Read on his client (2026-12-07, /ffdev perf, a minute of play in a fight): the game said fifteen times a
+    -- second that a cooldown or what can be cast had changed, several times in one frame, and for each the sweep
+    -- and number of every such button were set where they are anew and the game asked for its cooldown: 897
+    -- times in the minute for nine buttons, two thirds of all the addon did. His words: "we need to be highly
+    -- efficient. i want ppl to feel like they have 0 performance hit from us".
+    do
+        local asked, set = 0, 0
+        local ask, clear = C_Spell.GetSpellCooldownDuration, unit.lastCool.ClearAllPoints
+        C_Spell.GetSpellCooldownDuration = function(id, ...)
+            if id == 501 then asked = asked + 1 end
+            return ask(id, ...)
+        end
+        unit.lastCool.ClearAllPoints = function(...)
+            set = set + 1
+            return clear(...)
+        end
+        W.cooling[501] = { startTime = W.clock, duration = 8, isEnabled = true, modRate = 1 }
+        fire("SPELL_UPDATE_USABLE")
+        fire("SPELL_UPDATE_COOLDOWN")
+        fire("ACTIONBAR_UPDATE_COOLDOWN")
+        local before = asked
+        drawn()
+        check(before == 0 and asked == 1 and unit.lastCool.sweep ~= nil,
+            ("three such words in one frame: the game is asked for the cooldown once, as the frame is drawn, and the "
+            .. "sweep is on: asked %d times before it, %d in all"):format(before, asked))
+        check(set == 0, "and the sweep, where it is already, is not set there anew: " .. set .. " times")
+        asked = 0
+        drawn()
+        drawn()
+        check(asked == 0, "a frame with no such word asks nothing: " .. asked)
+        W.cooling[501] = nil
+        fire("SPELL_UPDATE_COOLDOWN")
+        drawn()
+        check(asked == 1 and unit.lastCool.sweep == nil, "the next word is answered in its own frame: the sweep is over")
+        C_Spell.GetSpellCooldownDuration, unit.lastCool.ClearAllPoints = ask, nil
+        -- with a flyout open its icons are done once for the frame too
+        local icons = 0
+        C_Spell.GetSpellCooldownDuration = function(id, ...)
+            if id == 502 then icons = icons + 1 end
+            return ask(id, ...)
+        end
+        mouse(host)
+        icons = 0
+        fire("SPELL_UPDATE_USABLE")
+        fire("SPELL_UPDATE_COOLDOWN")
+        fire("ACTIONBAR_UPDATE_COOLDOWN")
+        drawn()
+        check(unit.menu:IsShown() and icons == 1,
+            "an open flyout's icons are done once for three such words in one frame: " .. icons)
+        mouse(host)
+        C_Spell.GetSpellCooldownDuration = ask
+    end
     W.tip = nil
     GameTooltip:SetOwner(host, "ANCHOR_RIGHT")
     GameTooltip:SetAction(1)
@@ -765,14 +819,17 @@ mouse(host)
 check(sweep(1) == nil and sweep(2) == nil and tint(2) == "1,1,1", "ready: no sweep, full color")
 W.gcd = { startTime = 100, duration = 1.5, isActive = true, modRate = 1 }
 fire("SPELL_UPDATE_COOLDOWN")
+drawn()
 check(sweep(1) and sweep(1)[1] == 100 and sweep(1)[2] == 1.5 and sweep(4) and sweep(4)[2] == 1.5,
     "the global cooldown sweeps every icon")
 W.gcd = nil
 W.cooling[502] = { startTime = 100, duration = 30, isActive = true, modRate = 1 }
 fire("SPELL_UPDATE_COOLDOWN")
+drawn()
 check(sweep(1) == nil and sweep(3) and sweep(3)[2] == 30, "after it only the spell on cooldown keeps its sweep")
 W.short[501], W.unusable[503] = true, true
 fire("SPELL_UPDATE_USABLE")
+drawn()
 check(tint(2) == "0.5,0.5,1" and tint(4) == "0.4,0.4,0.4" and tint(1) == "1,1,1",
     "short of power dims blue, unusable gray, the rest stay full")
 mouse(host)
@@ -786,6 +843,7 @@ issecretvalue = function(v) return v == SECRET end
 C_Spell.GetSpellCooldownDuration = nil
 W.cooling[501] = { startTime = SECRET, duration = SECRET, isActive = true, modRate = SECRET }
 fire("SPELL_UPDATE_COOLDOWN")
+drawn()
 check(sweep(2) == nil and NS.Flyouts.hid.cooldown == true and #W.caught == 0,
     "a hidden cooldown number is never passed on: no sweep, and no error")
 C_Spell.GetSpellCooldownDuration = object
@@ -827,6 +885,7 @@ do
     -- a target the first drop does not reach
     W.target, W.far = true, { [501] = true }
     fire("PLAYER_TARGET_CHANGED")
+    drawn()
     check(keyColor(2) == RED and keyColor(1) == KEY and keyColor(3) == KEY and label(2) == "2",
         "out of range of the target that icon's key goes red, as a bar button's does; the others stay")
     check(tint(2) == FULL and not gray(2) and NS.Flyouts.FarTint() == nil,
@@ -851,10 +910,12 @@ do
     -- the game's own dimming stays on top: an icon that cannot be used shows that, not the range
     W.unusable[501] = true
     fire("SPELL_UPDATE_USABLE")
+    drawn()
     check(tint(2) == "0.4,0.4,0.4" and not gray(2) and keyColor(2) == RED,
         "an icon that cannot be used keeps the game's gray, with its key red")
     W.unusable[501] = nil
     fire("SPELL_UPDATE_USABLE")
+    drawn()
     check(tint(2) == "1,0.3,0.1" and gray(2), "usable again and still out of range: the tint again")
     -- a bar button between two looks, gray from the game's own dimming, teaches nothing
     W.frames.ActionButton1.icon:SetVertexColor(0.4, 0.4, 0.4)
@@ -883,12 +944,14 @@ do
     check(key.text == RANGE_INDICATOR and keyColor(2) == KEY, "in range the dot is gray")
     W.target = nil
     fire("PLAYER_TARGET_CHANGED")
+    drawn()
     check(key.text == "", "and with no target there is no dot")
     key:SetText("2")
     -- the bars' tint taken away (the bars' look changed): seen plain a few times, the flyout drops it
     W.target, W.far = true, { [101] = true, [501] = true }
     barsTint()
     fire("PLAYER_TARGET_CHANGED")
+    drawn()
     check(tint(2) == "1,0.3,0.1", "one plain look at a bar button does not drop the tint")
     drawn()
     drawn()
@@ -2394,6 +2457,7 @@ do
     local function bags(list)
         W.bags = list
         fire("BAG_UPDATE_DELAYED")
+        drawn()
         flushAll()
     end
     local picked, macroName = Auto.Pick("food")
@@ -2420,15 +2484,18 @@ do
         local caught = #W.caught
         W.target, W.farItems = true, { [4541] = true }
         fire("PLAYER_TARGET_CHANGED")
+        drawn()
         check(keyColor(1) == "1,0.1,0.1" and keyColor(2) == "0.8,0.8,0.8", "an item out of range of the target has its key red too")
         W.combat = true
         fire("PLAYER_TARGET_CHANGED")
+        drawn()
         C_Timer.After(0, function() end)
         flushAll()
         check(#W.caught == caught and keyColor(1) == "0.8,0.8,0.8", "in a fight an item's range is not asked: no error, no red")
         W.combat = false
         W.target, W.farItems = nil, nil
         fire("PLAYER_TARGET_CHANGED")
+        drawn()
         check(keyColor(1) == "0.8,0.8,0.8" and #W.caught == caught, "no target: its key is gray again")
     end
     do
@@ -2606,6 +2673,7 @@ do
     local function bags(list)
         W.bags = list
         fire("BAG_UPDATE_DELAYED")
+        drawn()
         flushAll()
     end
     local function stackItem(host, id)
@@ -4118,6 +4186,7 @@ do
     local function bags(list)
         W.bags = list
         fire("BAG_UPDATE_DELAYED")
+        drawn()
         flushAll()
     end
     bags({ 4540, 159, 4541, 118, 4542, 1179, 5997, 9001, 9002 })
@@ -6236,12 +6305,14 @@ do
     -- one drunk: the number follows while the flyout is open
     W.counts[118] = 16
     fire("BAG_UPDATE_DELAYED")
+    drawn()
     flushAll()
     check(says(2) == "16", "one used: the open flyout says so at once: " .. tostring(says(2)))
     -- the last one used, and items I have none of left in: a naught, as on a bar button
     NS.Flyouts.SetHiding(false)
     W.counts[118] = 0
     fire("BAG_UPDATE_DELAYED")
+    drawn()
     flushAll()
     flyout, unit = NS.Flyouts.At("ActionButton8")
     NS.Flyouts.Show(unit.index)
@@ -6252,6 +6323,7 @@ do
     C_Spell.GetSpellDisplayCount = function() error("refused") end
     W.counts[118] = 5
     fire("BAG_UPDATE_DELAYED")
+    drawn()
     flushAll()
     flyout, unit = NS.Flyouts.At("ActionButton8")
     NS.Flyouts.Show(unit.index)
@@ -7145,11 +7217,13 @@ do
     F16.Show(unit11.index)
     W.cooling[9802] = { startTime = 100, duration = 30, isActive = true, modRate = 1 }
     fire("SPELL_UPDATE_COOLDOWN")
+    drawn()
     gear = icon("ActionButton11", "equipmentset", "Tank Set")
     check(worn.cooldown.sweep and worn.cooldown.sweep[2] == 30 and gear.cooldown.sweep == nil,
         "putting an outfit on sweeps the outfit's icon, and no other kind's")
     W.cooling[9802] = nil
     fire("SPELL_UPDATE_COOLDOWN")
+    drawn()
     check(worn.cooldown.sweep == nil, "and the sweep ends with the spell's")
     F16.Shut()
     -- switched off by the game (all but its own during a transmog event of the game's): gray
@@ -7882,6 +7956,142 @@ do
         "the bars are as before")
 end
 
+print("the game's word that macros changed lays flyouts out afresh only when a macro they hold is another")
+do
+    -- Read on his client (2026-12-07, /ffdev perf, a minute of play): in the second after a fight the game said
+    -- three times that macros had changed, twice in one frame, with no macro of a flyout's touched; everything
+    -- was laid out afresh for each, four layouts of 20 ms in that second. His words on the addon's cost: "we need
+    -- to be highly efficient. i want ppl to feel like they have 0 performance hit from us".
+    local F = NS.Flyouts
+    local hadPlaced, hadBags, hadItems, hadLevel, macros = W.placed, W.bags, W.items, W.level, W.macros
+    W.placed = W.placed or {}
+    W.level = 10
+    W.items = { [4540] = { sub = 5, level = 5 } }
+    W.bags = { 4540 }
+    W.macros = { Food = { 133952, "#fallensflyouts food" }, Potion = { 1, "/use Minor Healing Potion" } }
+    fire("UPDATE_MACROS")
+    flushAll()
+    PickupMacro("Food")
+    PlaceAction(9)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    local food = F.At("ActionButton9")
+    check(food ~= nil and food.main ~= nil and food.main.kind == "macro", "a flyout whose button holds a macro")
+    local lays, apply = 0, F.Apply
+    F.Apply = function(...)
+        lays = lays + 1
+        return apply(...)
+    end
+    -- said with no macro changed
+    fire("UPDATE_MACROS")
+    flushAll()
+    check(lays == 0, "said with no macro changed, nothing is laid out afresh: " .. lays .. " layouts")
+    -- another addon rewrites a macro of its own, as it does when a fight ends: said twice in one frame
+    W.macros.Potion[2] = "/use Lesser Healing Potion"
+    fire("UPDATE_MACROS")
+    fire("UPDATE_MACROS")
+    flushAll()
+    check(lays == 0 and F.At("ActionButton9") == food,
+        "a macro no flyout holds rewritten, and said twice in one frame: nothing is laid out afresh: " .. lays)
+    -- the macro the flyout holds given another icon
+    W.macros.Food[1] = 134400
+    fire("UPDATE_MACROS")
+    fire("UPDATE_MACROS")
+    flushAll()
+    check(lays == 1, "the macro a flyout holds given another icon: laid out afresh, once for the two words: " .. lays)
+    -- a macro made whose name comes before it: its place in the game's list is another
+    lays = 0
+    W.macros.Aardvark = { 1, "/dance" }
+    fire("UPDATE_MACROS")
+    flushAll()
+    check(lays == 1 and F.At("ActionButton9") == food,
+        "a macro made that moves the held one down the game's list: laid out afresh: " .. lays)
+    -- and in a fight: left for the fight's end, once
+    lays = 0
+    W.combat = true
+    W.macros.Food[1] = 133952
+    fire("UPDATE_MACROS")
+    fire("UPDATE_MACROS")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    flushAll()
+    check(lays >= 1 and F.At("ActionButton9") == food, "changed in a fight: laid out afresh when the fight is over")
+    lays = 0
+    fire("UPDATE_MACROS")
+    flushAll()
+    check(lays == 0, "and the word after that, with nothing changed, lays nothing out: " .. lays)
+    F.Apply = apply
+    -- the bars as they were
+    F.Forget(food)
+    W.placed[9] = false
+    W.bags, W.items, W.level, W.macros = hadBags, hadItems, hadLevel, macros
+    if not hadPlaced then W.placed = nil end
+    fire("UPDATE_MACROS")
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    F.Apply()
+    flushAll()
+    check(F.At("ActionButton9") == nil, "the bars are as before")
+end
+
+print("a button's keys are worked out once from one reading of the keys, however often they are asked for")
+do
+    -- Read on his client (2026-12-07, /ffdev perf): one laying out of his fourteen flyouts asked for a bar
+    -- button's keys a hundred times, each time going through every action that has a key: 4.5 ms of the 20 ms a
+    -- laying out took.
+    local F, B = NS.Flyouts, NS.Bars
+    W.placed = W.placed or {}
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9] = 9801
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    stack("ActionButton9", 9802)
+    stack("ActionButton9", 9803)
+    stack("ActionButton9", 9804)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    for _ = 1, 4 do flushAll() end
+    local host = W.frames.ActionButton9
+    local flyout = F.At("ActionButton9")
+    check(flyout ~= nil and #flyout.entries >= 3, "a flyout of several icons on a bar button")
+    -- working a button's keys out begins by asking the button for the name of its command
+    local asked, attribute = 0, host.GetAttribute
+    host.GetAttribute = function(self, name, ...)
+        if name == "commandName" then asked = asked + 1 end
+        return attribute(self, name, ...)
+    end
+    -- a laying out, which may read the keys anew once itself, works the button's keys out once at most
+    F.Apply()
+    check(asked <= 1, "a laying out of a flyout of four icons works its button's keys out once at most: " .. asked)
+    local first = B.Keys(host)
+    asked = 0
+    check(B.Keys(host) == first and B.Keys(host) == first and asked == 0,
+        "asked again while the reading of the keys stands, the list worked out is given: " .. asked)
+    -- a key given to the button: the next reading of the keys has it
+    SetBinding("F11", "ACTIONBUTTON9")
+    asked = 0
+    local again = B.Keys(host, true)
+    local has = false
+    for _, key in ipairs(again) do has = has or key == "F11" end
+    check(again ~= first and has and asked == 1, "a new reading of the keys works them out anew, once: the key just "
+        .. "given is among them (" .. table.concat(again, " ") .. ")")
+    SetBinding("F11", nil)
+    host.GetAttribute = nil
+    -- the bars as they were
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+end
+
 print("General's boxes stand in two fixed columns")
 do
     -- His snip (2026-11-25): "ugly. pls have fixed columns, not this mess where one option appears direcrtly asfter
@@ -8168,6 +8378,7 @@ do
     local function bags(list)
         W.bags = list
         fire("BAG_UPDATE_DELAYED")
+        drawn()
         flushAll()
     end
     local function stackItem(id)

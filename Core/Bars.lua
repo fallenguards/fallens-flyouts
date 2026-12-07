@@ -200,8 +200,15 @@ local function Within(frame, host)
     return false
 end
 
--- the keys that press this button now
+-- The keys that press this button now. Worked out once for a button from one reading of the keys (B.KeyMap) and
+-- given again while that reading stands: every action that has a key is gone through for it, and a laying out
+-- asked it of one button after another, a hundred times, a fifth of what the laying out took (read on his
+-- client, /ffdev perf). The list given is the one kept: it is read, never changed.
+local keysOf, keysFrom
 function B.Keys(host, fresh)
+    local map = B.KeyMap(fresh)
+    if keysFrom ~= map then keysOf, keysFrom = {}, map end
+    if keysOf[host] then return keysOf[host] end
     local commands, keys = {}, {}
     local function Add(command)
         if type(command) == "string" and command ~= "" then commands[command] = true end
@@ -209,13 +216,14 @@ function B.Keys(host, fresh)
     Add(host.commandName)
     Add(host:GetAttribute("commandName"))
     Add(ClientCommand(host:GetName()))
-    for action, list in pairs(B.KeyMap(fresh)) do
+    for action, list in pairs(map) do
         local target = action:match("^CLICK (.-):")
         if commands[action] or (target and Within(_G[target], host)) then
             for _, key in ipairs(list) do keys[#keys + 1] = key end
         end
     end
     table.sort(keys)
+    keysOf[host] = keys
     return keys
 end
 
