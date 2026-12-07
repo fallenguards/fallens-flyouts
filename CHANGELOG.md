@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.0] - 2026-12-07
+
+### Added
+- A new setting, "Click elsewhere to shut a flyout", shuts an open flyout on a click anywhere else.
+- A new slider, "Close a flyout left open", closes an open flyout by itself after 1 to 5 seconds.
+
+### Fixed
+- Automatic flyouts now work on every character, also when their macro is dragged from the macro window.
+- Automatic flyouts no longer come up short or empty after a login until the bags change.
+
 ## [1.2.1] - 2026-12-06
 
 ### Fixed
