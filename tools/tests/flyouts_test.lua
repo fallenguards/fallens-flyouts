@@ -678,6 +678,37 @@ do
         mouse(host)
         C_Spell.GetSpellCooldownDuration = ask
     end
+    -- A bar button's own sweep of the game's draws no star when a cooldown ends and no line going round, and is
+    -- cleared while its cooldown is not on (ActionButtonTemplate.xml, ActionButton.lua). The sweep over the last
+    -- one used had the star and the line left on, and for an item with no cooldown it was given a cooldown of
+    -- nought at every drawing in place of being cleared. His recordings (2026-12-07): the game's star blinking
+    -- over such buttons, each of them showing an item, a tenth of a second apart.
+    do
+        check(unit.lastCool.bling == false,
+            "the sweep over the last one used draws no star at a cooldown's end, as the button's own draws none")
+        check(unit.lastCool.edge == false, "and no line going round")
+        local flyout = unit.flyout
+        local was, ask = flyout.last, C_Item.GetItemCooldown
+        local item = { kind = "item", id = 701 }
+        flyout.entries[#flyout.entries + 1] = item
+        flyout.last = item
+        fire("BAG_UPDATE_COOLDOWN")
+        drawn()
+        check(unit.lastCool:IsShown() and unit.lastCool.sweep == nil,
+            "an item with no cooldown as the last one used: its sweep is cleared, not given a cooldown of nought")
+        C_Item.GetItemCooldown = function() return W.clock, 30, 1 end
+        fire("BAG_UPDATE_COOLDOWN")
+        drawn()
+        check(unit.lastCool.sweep ~= nil and unit.lastCool.sweep[2] == 30, "on cooldown, its sweep has that time")
+        C_Item.GetItemCooldown = ask
+        fire("BAG_UPDATE_COOLDOWN")
+        drawn()
+        check(unit.lastCool.sweep == nil, "and is cleared again when the cooldown is over")
+        flyout.entries[#flyout.entries] = nil
+        flyout.last = was
+        fire("SPELL_UPDATE_COOLDOWN")
+        drawn()
+    end
     W.tip = nil
     GameTooltip:SetOwner(host, "ANCHOR_RIGHT")
     GameTooltip:SetAction(1)

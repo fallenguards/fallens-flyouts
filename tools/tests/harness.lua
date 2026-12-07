@@ -71,6 +71,9 @@ for _, m in ipairs({ "ClearAllPoints", "RegisterForClicks", "EnableMouse", "SetW
     "SetPropagateKeyboardInput" }) do
     Frame[m] = noop
 end
+-- a sweep's star at a cooldown's end and its line going round: kept as last set
+function Frame:SetDrawBling(on) self.bling = on end
+function Frame:SetDrawEdge(on) self.edge = on end
 local function region() return setmetatable({ scripts = {}, attrs = {}, shown = true }, Frame) end
 -- a button listens for presses, releases or both: a plain button's click runs on the press only when it
 -- listens for presses

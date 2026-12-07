@@ -1452,12 +1452,15 @@ end
 
 -- plain numbers to the sweep. A hidden one is never passed: the client
 -- refuses it from addon code, and the error would stop the flyout opening.
+-- With no cooldown the sweep is cleared, as the game's own bar buttons clear theirs (ActionButton.lua gives a
+-- sweep a time only while its cooldown is on). It was given a cooldown of nought for an item at rest, at every
+-- drawing.
 local function Numbers(cool, start, duration)
     if Hidden(start) or Hidden(duration) then
         F.hid.cooldown = true
         return cool:Clear()
     end
-    if not (start and duration) then return cool:Clear() end
+    if not (start and duration) or start <= 0 or duration <= 0 then return cool:Clear() end
     cool:SetCooldown(start, duration)
 end
 
@@ -1827,6 +1830,10 @@ local function Unit(f)
     unit.face:Hide()
     -- with "Show the last used ability on its button": that one's sweep and number over the button's own (F.LastLook)
     unit.lastCool = CreateFrame("Cooldown", nil, opener, "CooldownFrameTemplate")
+    -- As a bar button's own sweep of the game's (ActionButtonTemplate.xml): no star when a cooldown ends and no
+    -- line going round. Both were left on, and the star blinked over such a button.
+    unit.lastCool:SetDrawBling(false)
+    unit.lastCool:SetDrawEdge(false)
     unit.lastCool:Hide()
     unit.lastCount = opener:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     unit.lastCount:SetJustifyH("RIGHT")
