@@ -98,6 +98,16 @@ local TEXT = {
     -- other action bar buttons". The game's own menus shut so, and the click still does what it was for.
     -- In a fight the click on the world is taken by the addon, which does its work as far as the game lets it
     -- (F.AwayWrap in Core/Flyouts.lua tells of it).
+    -- Players' asks (2026-11-24): "a timeout function that automatically closes the flyout if no spell is
+    -- selected after a couple of seconds. Maybe a setting to customize how long it should stay open before
+    -- closing itself?"; (2026-12-07): "close automatically a couple seconds after it opens (lets say you can set
+    -- the amount of seconds it takes for it to close automatically if the spell inside the flyout has not been
+    -- pressed.)". One slider: never at its low end, then whole seconds.
+    close = "Close a flyout left open",
+    closeTip = "An open flyout closes by itself when nothing is picked from it for the time set. The mouse over "
+        .. "the flyout, or its key held down, keeps it open.",
+    never = "Never",
+    seconds = "%d sec",
     away = "Click elsewhere to shut a flyout",
     awayTip = "With a flyout open, a left or right click anywhere off it shuts it, and the click still does what "
         .. "it would. In combat, that one click on the game world targets what is under the mouse (left) or turns "
@@ -295,6 +305,9 @@ function A.Refresh()
         w.last:SetChecked(F.ShowLast())
         w.away:SetChecked(F.Away())
         w.hints:SetChecked(ns.Profiles.Hints())
+        w.syncing = true
+        w.close:SetValue(F.CloseAfter() or 0)
+        w.syncing = nil
     end
     local p = padPage and padPage.arrange
     if p then
@@ -550,6 +563,21 @@ function A.Twice(on)
     A.Refresh()
 end
 
+-- a flyout left open closes by itself after the slider's time, in seconds; never at 0
+function A.Close(seconds)
+    local w = panel and panel.arrange
+    if w and w.syncing then return end
+    local ok, why = F.SetCloseAfter(seconds)
+    if ok then return end
+    -- refused (in a fight): it says why, and the slider goes back to the time that is set. Nothing else on the
+    -- page turns on this setting, so the page is not drawn anew at each step of the slider.
+    if why then ns.Warn(why) end
+    if not w then return end
+    w.syncing = true
+    w.close:SetValue(F.CloseAfter() or 0)
+    w.syncing = nil
+end
+
 -- a click anywhere off an open flyout shuts it, or only its button, its key and Escape do
 function A.Away(on)
     local ok, why = F.SetAway(on)
@@ -687,7 +715,24 @@ function A.Build(page, above, scrolled)
             -GAP - (cell.row - 1) * step)
     end
     w.twice.warn = TEXT.twiceWarn
-    local keysHead = Head(holder, TEXT.keysHead, w.hints, -GAP * 3)
+    -- A flyout left open closes by itself: one row under the boxes, its name and the game's slider as the page's
+    -- others, "Never" at its low end and whole seconds after. The row tells of itself as the boxes do.
+    local closeLabel
+    w.close, closeLabel = ns.OptionsSlider(holder, TEXT.close, 0, F.WAIT_HIGH, 1, A.Close, function(value)
+        local n = math.floor((tonumber(value) or 0) + 0.5)
+        return n < 1 and TEXT.never or TEXT.seconds:format(n)
+    end)
+    closeLabel:SetPoint("TOPLEFT", w.hints, "BOTTOMLEFT", 4, -GAP * 2)
+    -- its tip, as a box's: shown over the slider itself
+    w.close.tip = TEXT.closeTip
+    if w.close.Slider and w.close.Slider.HookScript then
+        w.close.Slider.tip = TEXT.closeTip
+        w.close.Slider:HookScript("OnEnter", ShowTip)
+        w.close.Slider:HookScript("OnLeave", HideTip)
+    end
+    local keysHead = Head(holder, TEXT.keysHead, closeLabel, -GAP * 3)
+    keysHead:ClearAllPoints()
+    keysHead:SetPoint("TOPLEFT", closeLabel, "BOTTOMLEFT", -4, -GAP * 3)
     w.keysNote = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     w.keysNote:SetPoint("TOPLEFT", keysHead, "BOTTOMLEFT", 0, -GAP)
     w.keysNote:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)

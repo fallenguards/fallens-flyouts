@@ -229,6 +229,7 @@ function Frame:SetDesaturated(v) self.gray = v == true end
 function Frame:IsDesaturated() return self.gray == true end
 -- a slider tells its script each value it is given
 function Frame:SetMinMaxValues(low, high) self.low, self.high = low, high end
+function Frame:GetMinMaxValues() return self.low, self.high end
 function Frame:SetValue(v)
     self.value = v
     if self.scripts.OnValueChanged then self.scripts.OnValueChanged(self, v, false) end
@@ -348,7 +349,25 @@ function Frame:GetEffectiveScale() return (self.scale or 1) * (self.parent and s
 -- (his client, 2026-11-21: SecureTemplates.lua:154, attempt to index local 'unit' (a number value))
 function Frame:SetAttribute(k, v)
     assert(k ~= "unit" or v == nil or type(v) == "string", "a unit attribute must be a unit name")
+    -- W.sameSilent: a client that runs a frame's code for an attribute only when its value changes
+    local silent = W.sameSilent and self.attrs[k] == v
     self.attrs[k] = v
+    if silent then return end
+    -- a frame of the game's kind for code run when an attribute is set (SecureHandler_AttributeOnAttributeChanged):
+    -- its snippet, told "self,name,value", for any name but one starting "_"
+    local onset = self.protected and type(self.template) == "string"
+        and self.template:find("SecureHandlerAttributeTemplate", 1, true) and self.attrs._onattributechanged
+    if onset and type(k) == "string" and not k:find("^_") then
+        local own = setmetatable({}, { __index = function(_, name)
+            error("snippet read of a missing global: " .. tostring(name))
+        end })
+        local fn = assert(load("local self, name, value = ...; " .. onset, self.name, "t", own))
+        local outer = W.secure
+        W.secure = true
+        local ok, err = pcall(fn, self, k, v)
+        W.secure = outer
+        if not ok then error(err, 0) end
+    end
     -- a wrap of the frame's OnAttributeChanged: its body runs for any name but one starting "_"
     -- (the client's Wrapped_Attribute)
     local wrapped = self.wraps and self.wraps.OnAttributeChanged
@@ -1380,6 +1399,35 @@ function IsMouselooking() return W.steer == true end
 function GetMouseFoci() return W.foci or {} end
 -- a frame kept for a handler frame's snippets, set by the game's own function for it
 function SecureHandlerSetFrameRef(frame, label, ref) frame.attrs["frameref-" .. label] = ref end
+-- The game's watch of a frame's unit (SecureStateDriver.lua): a frame registered for it is shown for a unit that
+-- is there and given the attribute "statehidden" with no value, at once and again at every pass the game makes
+-- over its state drivers, a fifth of a second apart, changed or not. W.watched: the frames watched now.
+-- driverPass(n): n passes. (Globals: the harness and a test are one chunk, which holds 200 locals at most.)
+function RegisterUnitWatch(frame)
+    W.watched = W.watched or {}
+    W.watched[frame] = true
+    frame:Show()
+    frame:SetAttribute("statehidden", nil)
+end
+function UnregisterUnitWatch(frame)
+    if W.watched then W.watched[frame] = nil end
+end
+function driverPass(n)
+    for _ = 1, n or 1 do
+        local list = {}
+        for frame in pairs(W.watched or {}) do list[#list + 1] = frame end
+        -- the game's own code, which may show a frame and set its attributes in a fight
+        local outer = W.secure
+        W.secure = true
+        for _, frame in ipairs(list) do
+            if W.watched[frame] then
+                frame:Show()
+                frame:SetAttribute("statehidden", nil)
+            end
+        end
+        W.secure = outer
+    end
+end
 function GetCursorPosition() return W.mouseX or 0, W.mouseY or 0 end
 C_SpellBook = {
     GetNumSpellBookSkillLines = function() return 2 end,
@@ -1654,9 +1702,16 @@ local function boot(alone)
         PlayerInCombat = function() return W.combat == true end,
         -- the game's macro conditions, as a snippet may ask them
         SecureCmdOptionParse = function(text) return SecureCmdOptionParse(text) end,
+        -- the game's watch of a frame's unit, asked for and ended by a snippet; the modifier keys held now
+        RegisterUnitWatch = function(frame) RegisterUnitWatch(frame) end,
+        UnregisterUnitWatch = function(frame) UnregisterUnitWatch(frame) end,
+        IsShiftKeyDown = function() return W.keyDown.SHIFT == true end,
+        IsControlKeyDown = function() return W.keyDown.CTRL == true end,
+        IsAltKeyDown = function() return W.keyDown.ALT == true end,
     }
     W.env = setmetatable({}, { __index = function(t, k)
-        if k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt" then
+        if k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt"
+            or k == "beats" or k == "beatMods" then
             return rawget(t, k)
         end
         -- `pressed` is a local of the snippet run at a drag's start, and never set in any other

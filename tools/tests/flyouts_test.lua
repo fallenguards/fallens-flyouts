@@ -7898,6 +7898,260 @@ do
         "each row a pair: ranks and items, then the two of the last one used, then hints")
 end
 
+print("a flyout left open closes by itself after the time set: by its key as by a click, in a fight as out of one")
+do
+    -- Players' asks (2026-11-24): "a timeout function that automatically closes the flyout if no spell is selected
+    -- after a couple of seconds. Maybe a setting to customize how long it should stay open before closing itself?";
+    -- (2026-12-07): "close automatically a couple seconds after it opens (lets say you can set the amount of seconds
+    -- it takes for it to close automatically if the spell inside the flyout has not been pressed.)". First built on
+    -- the game's auto-hide and taken out: a flyout opened by its key with the mouse still never closed. The time is
+    -- counted in the game's own passes over its state drivers, a fifth of a second apart (driverPass).
+    local F = NS.Flyouts
+    local hadPlaced, hadKey = W.placed, W.base["9"]
+    W.placed = W.placed or {}
+    W.base["9"] = "ACTIONBUTTON9"
+    local nine = W.frames.ActionButton9
+    local function start()
+        W.combat = false
+        W.cursor, W.under = nil, nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+        W.placed[9] = 9801
+        fire("ACTIONBAR_SLOT_CHANGED", 9)
+        F.Apply()
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        rebound()
+        for _ = 1, 4 do flushAll() end
+    end
+    local function fight(on)
+        if on then
+            W.guard = true
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+            flushAll()
+        else
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 6 do flushAll() end
+            W.guard = nil
+        end
+    end
+    local function openOn()
+        for _, unit in ipairs(F.Units()) do
+            if unit.menu:IsShown() then return unit.host and unit.host:GetName() or "no button" end
+        end
+        return "none"
+    end
+    local function watched()
+        local n = 0
+        for _ in pairs(W.watched or {}) do n = n + 1 end
+        return n
+    end
+
+    start()
+    check(F.CloseAfter() == nil and W.frames.FallensFlyoutsBeat == nil and root().attrs.autoclose == nil,
+        "as shipped a flyout never closes by itself, and nothing is made for it")
+    tap("9")
+    driverPass(200)
+    check(openOn() == "ActionButton9" and watched() == 0,
+        "with no time set a flyout left open stays open, and no pass of the game's is asked for")
+    tap("9")
+    check(F.SetCloseAfter(3) == true and F.CloseAfter() == 3 and root().attrs.autoclose == 30,
+        "set to three seconds: the root holds the time in half passes: " .. tostring(root().attrs.autoclose))
+    local beat = W.frames.FallensFlyoutsBeat
+    check(beat ~= nil and beat.template == "SecureHandlerAttributeTemplate" and beat.attrs.unit == "player"
+        and beat.mouse ~= true and (beat.w or 0) <= 1 and watched() == 0,
+        "the addon has a frame of the game's kind for code run when an attribute is set, with a unit that is always "
+        .. "there; it takes no mouse, and is not watched while no flyout is open")
+
+    -- opened by its key with the mouse elsewhere and still: three seconds are fifteen passes
+    for _, fought in ipairs({ false, true }) do
+        start()
+        if fought then fight(true) end
+        tap("9")
+        local asked = watched()
+        driverPass(14)
+        local still = openOn()
+        driverPass(1)
+        check(asked == 1 and still == "ActionButton9" and openOn() == "none" and watched() == 0,
+            ("%s: opened by its key and left alone, it is open at fourteen passes and shut at the fifteenth, and the "
+            .. "passes are asked for no more (open then: %s, now: %s)"):format(fought and "in a fight" or "out of a fight",
+            still, openOn()))
+        if fought then fight(false) end
+    end
+
+    -- on a client that runs a frame's code for an attribute only when its value changes, all the same: from the
+    -- first opening of a session, when the frame's attribute has never been set
+    W.sameSilent = true
+    start()
+    beat.attrs.statehidden = nil
+    tap("9")
+    driverPass(14)
+    local silentStill = openOn()
+    driverPass(1)
+    check(silentStill == "ActionButton9" and openOn() == "none",
+        "on a client that tells of an attribute only when it changes, the passes are counted all the same")
+    W.sameSilent = nil
+
+    -- opened by a click, the mouse on its bar button: the time waits, and runs whole from when the mouse is off it
+    start()
+    mousePress(nine, "LeftButton")
+    W.under = nine
+    driverPass(40)
+    local waits = openOn()
+    W.under = nil
+    driverPass(14)
+    local before = openOn()
+    driverPass(1)
+    check(waits == "ActionButton9" and before == "ActionButton9" and openOn() == "none",
+        "opened by a click with the mouse on its bar button it stays open; the mouse off it, it is shut three seconds on")
+    -- the mouse on the flyout itself keeps it open too
+    start()
+    tap("9")
+    local _, unit = F.At("ActionButton9")
+    W.under = unit.menu
+    driverPass(40)
+    local onMenu = openOn()
+    W.under = nil
+    driverPass(15)
+    check(onMenu == "ActionButton9" and openOn() == "none", "the mouse on the flyout keeps it open; off it, it closes")
+
+    -- its key held down keeps it open: the time runs from when the key is let go
+    start()
+    press("9")
+    driverPass(40)
+    local heldOpen = openOn()
+    release("9")
+    local letGo = openOn()
+    driverPass(14)
+    local heldStill = openOn()
+    driverPass(1)
+    check(heldOpen == "ActionButton9" and (letGo ~= "ActionButton9" or (heldStill == "ActionButton9" and openOn() == "none")),
+        ("its key held down keeps it open (%s); let go with the flyout still open (%s), it closes three seconds on (%s, "
+        .. "%s)"):format(heldOpen, letGo, heldStill, openOn()))
+
+    -- something picked from it shuts it at once, the passes end, and the next opening has its whole time
+    start()
+    tap("9")
+    driverPass(10)
+    tap("1")
+    local picked = openOn()
+    driverPass(1)
+    local ended = watched()
+    tap("9")
+    driverPass(14)
+    local again = openOn()
+    driverPass(1)
+    check(picked == "none" and ended == 0 and again == "ActionButton9" and openOn() == "none",
+        "a pick shuts it, the passes are asked for no more, and opened again it has its whole time")
+
+    -- a modifier key pressed or let go brings a pass of the game's at once: such a pass counts for half
+    start()
+    tap("9")
+    for i = 1, 10 do
+        W.keyDown.SHIFT = (i % 2 == 1) and true or nil
+        driverPass(1)
+    end
+    driverPass(9)
+    local halves = openOn()
+    driverPass(1)
+    check(halves == "ActionButton9" and openOn() == "none",
+        "ten passes brought by a modifier key count for five: it is open at nineteen passes and shut at the twentieth")
+
+    -- another time set: one second, five passes
+    check(F.SetCloseAfter(1) == true and root().attrs.autoclose == 10, "set to one second")
+    start()
+    tap("9")
+    driverPass(4)
+    local oneStill = openOn()
+    driverPass(1)
+    check(oneStill == "ActionButton9" and openOn() == "none", "one second: open at four passes, shut at the fifth")
+    -- not in a fight: no change of the setting
+    W.combat = true
+    local refused, why = F.SetCloseAfter(5)
+    check(refused == false and why ~= nil and F.CloseAfter() == 1, "the time is not changed in a fight")
+    W.combat = false
+
+    -- the settings page: one row, its name and the game's slider, "Never" at its low end and whole seconds after
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    local w = NS.ProfileUI.panel.arrange
+    local shown = w.close ~= nil and w.close.RightText ~= nil and w.close.RightText:GetText()
+    check(w.close ~= nil and w.close.template == "MinimalSliderWithSteppersTemplate" and w.close.label ~= nil
+        and w.close.label:GetText() == "Close a flyout left open" and shown == "1 sec",
+        "the settings page has one slider for it, named \"Close a flyout left open\", showing the time set: "
+        .. tostring(shown))
+    w.close:SetValue(0)
+    check(F.CloseAfter() == nil and root().attrs.autoclose == nil and w.close.RightText:GetText() == "Never",
+        "moved to its low end it says Never, and no flyout closes by itself: " .. tostring(w.close.RightText:GetText()))
+    w.close:SetValue(4)
+    check(F.CloseAfter() == 4 and root().attrs.autoclose == 40 and w.close.RightText:GetText() == "4 sec",
+        "moved to four it is four seconds")
+    -- One to five seconds. His words (2026-12-07) on a slider that went to thirty: "30s is crazy. why not have it
+    -- be from like 1s-5s?" The slider ends at five, and a time saved above it from before is held to five.
+    local low, high = w.close.Slider:GetMinMaxValues()
+    NS.Profiles.Data().closeAfter = 30
+    F.Apply()
+    check(low == 0 and high == 5 and F.WAIT_HIGH == 5 and F.CloseAfter() == 5 and root().attrs.autoclose == 50
+        and F.SetCloseAfter(12) == true and F.CloseAfter() == 5,
+        ("the slider runs from Never to five seconds (%s to %s), and a longer time, saved before or asked for, is "
+        .. "five: %s"):format(tostring(low), tostring(high), tostring(F.CloseAfter())))
+    -- Nothing is laid out for a step of the slider: the secure code is told the time and that is all. His words
+    -- (2026-12-07), with a report of thirteen stutters of 100 to 578 ms in six seconds, each a layout of every
+    -- flyout: "why does this have to cause hitches when changing?" An open flyout is left open through it, and
+    -- is counted to the time now set.
+    local lays, refreshes = 0, 0
+    F.Watch(function(what)
+        if what == "laid" then lays = lays + 1 end
+    end)
+    local keysRefresh = NS.Arrange.KeysRefresh
+    NS.Arrange.KeysRefresh = function(...)
+        refreshes = refreshes + 1
+        return keysRefresh(...)
+    end
+    start()
+    w.close:SetValue(2)
+    tap("9")
+    lays, refreshes = 0, 0
+    for _ = 1, 7 do
+        for seconds = 3, 5 do w.close:SetValue(seconds) end
+        for seconds = 4, 1, -1 do w.close:SetValue(seconds) end
+        w.close:SetValue(2)
+    end
+    w.close:SetValue(1)
+    check(lays == 0 and refreshes == 0 and F.CloseAfter() == 1 and root().attrs.autoclose == 10
+        and openOn() == "ActionButton9" and w.close.RightText:GetText() == "1 sec",
+        ("the slider moved through fifty-seven steps lays nothing out and draws no page anew (%d layouts, %d of the "
+        .. "page's keys), and the flyout open meanwhile stays open: %s"):format(lays, refreshes, openOn()))
+    driverPass(5)
+    check(openOn() == "none", "that open flyout closes by the time now set")
+    -- refused in a fight, the slider goes back to the time that is set
+    W.combat = true
+    w.close:SetValue(4)
+    check(F.CloseAfter() == 1 and w.close.RightText:GetText() == "1 sec" and lays == 0,
+        "moved in a fight, the time stays and the slider goes back to it: " .. tostring(w.close.RightText:GetText()))
+    W.combat = false
+    NS.Arrange.KeysRefresh = keysRefresh
+    w.close:SetValue(0)
+
+    -- as before this
+    start()
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    W.base["9"] = hadKey
+    if not hadPlaced then W.placed = nil end
+end
+
 print("a button whose flyout shows nothing: an item added there makes a flyout of the button's own and it")
 do
     -- His words (2026-11-26): "why is dragging mana ptotion on bandage not keeping bandage in the flyout", "it just

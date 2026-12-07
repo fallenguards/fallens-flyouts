@@ -152,6 +152,15 @@ local SHOW = [[
 ]] .. F.AROUND .. F.SPOT .. [[
         end
     end
+    -- Left open, it closes by itself after the time set (F.BEAT): the game's passes are asked for from here on.
+    -- Asking runs one pass at once: it is counted as the half pass that the wait for the first real one comes to.
+    -- The frame's attribute is given a value first, so that the game's setting of it at each pass is a change.
+    local beat = owner:GetAttribute("autoclose") and not owner:GetAttribute("binding") and owner:GetFrameRef("beat")
+    if beat and RegisterUnitWatch then
+        beats, beatMods = -1, nil
+        beat:SetAttribute("statehidden", true)
+        RegisterUnitWatch(beat)
+    end
 ]]
 -- openers, each key with the click name that says whether it may be held;
 -- then the open one's shut keys, then its picks (listed by Rebind)
@@ -503,6 +512,49 @@ F.SENSED = [[
         away:SetBindingClick(true, "BUTTON1", away:GetName(), "LeftButton")
         away:SetBindingClick(true, "BUTTON2", away:GetName(), "RightButton")
         owner:CallMethod("Sensed")
+    end
+]]
+-- An open flyout left alone closes by itself, after the time the root holds ("autoclose", F.CloseAfter).
+-- Players' asks (2026-11-24): "a timeout function that automatically closes the flyout if no spell is selected
+-- after a couple of seconds. Maybe a setting to customize how long it should stay open before closing itself?";
+-- (2026-12-07): "I would love to have a feature that lets you have the flyout menu close automatically a couple
+-- seconds after it opens (lets say you can set the amount of seconds it takes for it to close automatically if
+-- the spell inside the flyout has not been pressed.)", by then "another super common ask frmo like 5 sep ppl".
+-- First built on the game's auto-hide for a frame (2026-11-24) and taken out the same day: that counts only once
+-- the mouse has been on the frame and left it, so a flyout opened by its key with the mouse still never closed.
+-- Secure code has no clock. What it has is the game's pass over its state drivers, a fifth of a second apart
+-- (SecureStateDriver.lua): a frame of the addon's watched for a unit is given an attribute at every pass, changed
+-- or not, and its code for that runs this, the root's own snippet. So the time is counted in passes, in halves:
+-- the root holds twice the number of passes that make up the time. The game also makes a pass at once when a
+-- modifier key is pressed or let go, and that one counts for half (it comes anywhere inside a fifth of a second).
+-- Passes the game makes at once for other things (a change of target, of form, of the group) count as whole
+-- ones: each such can bring the close up to a fifth of a second early.
+-- The time waits while the mouse is on the flyout, its arrow or its bar button, and while the key that opened it
+-- is held down. With no flyout open, or none timed, the passes are no longer asked for.
+F.BEAT = [[
+    local owner = self
+    local open, limit = owner:GetAttribute("open"), owner:GetAttribute("autoclose")
+    if not open or not limit or owner:GetAttribute("binding") then
+        beats = nil
+        if UnregisterUnitWatch then UnregisterUnitWatch(owner:GetFrameRef("beat")) end
+        return
+    end
+    local grip = owner:GetFrameRef("grip" .. open)
+    local host = owner:GetAttribute("hostof" .. open) and grip:GetParent()
+    if held == open or owner:GetFrameRef("menu" .. open):IsUnderMouse(true) or grip:IsUnderMouse(true)
+        or (host and host:IsUnderMouse(true)) then
+        beats = 0
+        return
+    end
+    local mods = (IsShiftKeyDown() and 1 or 0) + (IsControlKeyDown() and 2 or 0) + (IsAltKeyDown() and 4 or 0)
+    beats = (beats or 0) + ((beatMods == nil or mods == beatMods) and 2 or 1)
+    beatMods = mods
+    if beats >= limit then
+        beats = nil
+        if UnregisterUnitWatch then UnregisterUnitWatch(owner:GetFrameRef("beat")) end
+        owner:CallMethod("Timed")
+        armed, held, picked, own = nil, nil, nil, nil
+]] .. SHUT .. BIND .. [[
     end
 ]]
 -- Action Bar 1 turned to another page: a druid's form, a stance, stealth, the bar's page arrows. His
@@ -3162,6 +3214,7 @@ function F.Apply()
     root:SetAttribute("twice", F.Twice() or nil)
     F.PageWrap()
     F.AwayWrap()
+    F.CloseWrap(true)
     for lead in pairs(mains) do
         if not leads[lead] then root:SetAttribute("main-" .. lead, nil) end
     end
@@ -3638,6 +3691,41 @@ do
         local function Ours(k) return tostring(GetBindingAction(k, true)):find(AWAY, 1, true) ~= nil end
         if key then return Ours(key) end
         return Ours("BUTTON1") or Ours("BUTTON2")
+    end
+end
+
+-- The frame the game's passes are counted on for a flyout left open (F.BEAT): of the game's kind for code run
+-- when an attribute of the frame is set, with a unit that is always there, so that the game's watch of it gives
+-- it an attribute at every pass. Its code flips that attribute back, so each pass's setting is a change, and
+-- runs the root's snippet. Made once, out of a fight, the first time a time is set. It is watched only while a
+-- flyout is open with a time set (the opening code asks for it, F.BEAT ends it); nothing of it is seen.
+-- luacheck: read globals UnregisterUnitWatch
+do
+    local beat
+    -- at each layout, out of a fight: the secure code is told the time, in half passes of a fifth of a second
+    -- `laid`: from a layout, after which no flyout is open
+    function F.CloseWrap(laid)
+        if InCombatLockdown() or not root then return end
+        local wait = F.CloseAfter()
+        if wait and not beat then
+            beat = CreateFrame("Frame", "FallensFlyoutsBeat", UIParent, "SecureHandlerAttributeTemplate")
+            beat:SetSize(1, 1)
+            beat:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -8, 8)
+            beat:SetAttribute("unit", "player")
+            beat:SetFrameRef("root", root)
+            beat:SetAttribute("_onattributechanged", [[
+                if name ~= "statehidden" or value then return end
+                self:SetAttribute("statehidden", true)
+                self:GetFrameRef("root"):RunAttribute("ffbeat")
+            ]])
+            root:SetAttribute("ffbeat", F.BEAT)
+            root:SetFrameRef("beat", beat)
+            root.Timed = function() Tell("timed") end
+        end
+        root:SetAttribute("autoclose", wait and beat and wait * 10 or nil)
+        -- No flyout is open after a layout: no pass is asked for. With the time alone changed, a flyout that is
+        -- open goes on being counted, to the new time; with none set, its next pass ends the asking (F.BEAT).
+        if laid and beat then UnregisterUnitWatch(beat) end
     end
 end
 
@@ -4154,6 +4242,30 @@ end
 function F.Away()
     local data = P.Data()
     return data ~= nil and data.away == true
+end
+-- How long an open flyout left alone stays open before it closes by itself (F.BEAT), in whole seconds: the
+-- profile's, never unless a time is set, as the game's own flyouts stay open until their button or Escape. One
+-- to five seconds. His words (2026-12-07) on a slider that went to thirty: "30s is crazy. why not have it be
+-- from like 1s-5s?" A time saved above five is held to five.
+F.WAIT_HIGH = 5
+function F.CloseAfter()
+    local data = P.Data()
+    local wait = data and tonumber(data.closeAfter)
+    if not wait or wait < 1 then return nil end
+    return math.min(F.WAIT_HIGH, math.floor(wait + 0.5))
+end
+-- `seconds`: nil or 0 for never
+function F.SetCloseAfter(seconds)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    local wait = tonumber(seconds) and math.floor(tonumber(seconds) + 0.5) or 0
+    data.closeAfter = wait >= 1 and math.min(F.WAIT_HIGH, wait) or nil
+    -- The secure code is told the time, and that is all: nothing is laid out for it. A layout at every step of
+    -- the slider made a hitch of each. His words (2026-12-07), with a report of thirteen stutters of 100 to 578
+    -- ms in six seconds: "why does this have to cause hitches when changing?"
+    F.CloseWrap()
+    return true
 end
 function F.SetAway(on)
     if InCombatLockdown() then return false, TEXT.fight end
