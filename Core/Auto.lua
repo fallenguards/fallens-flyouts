@@ -259,12 +259,19 @@ function A.Kind(id)
     return byId[id]
 end
 
--- whether using an item is drinking; nil while the game has not said what it casts
+-- What the game has said of an item, kept for while it says nothing: whether using it is drinking (`drinks`),
+-- whether it can be used at all (`used`), and how good it is and the level it needs (`levels`). None of that
+-- changes, and the game stops answering for an item nothing has asked about. Read on his client (2026-12-07):
+-- at a reload it answered for all three kinds of food in the bags, three seconds on for one of them.
+local said = { drinks = {}, used = {}, levels = {} }
+
+-- whether using an item is drinking; nil while the game has not said what it casts, now or before
 local function Drinks(item)
     local _, spell = C_Item.GetItemSpell(item)
-    if Hidden(spell) or type(spell) ~= "number" then return nil end
+    if Hidden(spell) or type(spell) ~= "number" then return said.drinks[item] end
     local texture, drink = C_Spell.GetSpellTexture(spell), C_Spell.GetSpellTexture(DRINK)
-    if Hidden(texture) or Hidden(drink) or texture == nil or drink == nil then return nil end
+    if Hidden(texture) or Hidden(drink) or texture == nil or drink == nil then return said.drinks[item] end
+    said.drinks[item] = texture == drink
     return texture == drink
 end
 
@@ -331,22 +338,30 @@ local function Found(part, bags, mine)
         local _, _, _, _, _, class, sub = C_Item.GetItemInfoInstant(item)
         local fits = not Hidden(class) and not Hidden(sub) and class == Consumable() and sub == want
         if fits and part.drink ~= nil then
+            local _, spell = C_Item.GetItemSpell(item)
             local drinks = Drinks(item)
-            if drinks == nil then
-                owed[item], short = true, true
-                Ask(item)
-            end
+            -- the game says nothing of it just now: it is asked about, and owed if it never said
+            if Hidden(spell) or spell == nil then Ask(item) end
+            if drinks == nil then owed[item], short = true, true end
             fits = drinks ~= nil and drinks == part.drink
         end
         if fits and part.usable then
             local _, spell = C_Item.GetItemSpell(item)
-            fits = not Hidden(spell) and spell ~= nil
+            if not Hidden(spell) and spell ~= nil then said.used[item] = true end
+            fits = said.used[item] == true
             -- nothing to use, or an item the game has yet to load: that one is owed
             if not fits and Ask(item) == nil then owed[item], short = true, true end
         end
         if fits then
             local name, _, _, level, needs = C_Item.GetItemInfo(item)
-            if name == nil then owed[item], short = true, true end
+            local was = said.levels[item]
+            if name ~= nil then
+                said.levels[item] = { Count(level), Count(needs) }
+            elseif was then
+                level, needs = was[1], was[2]
+            else
+                owed[item], short = true, true
+            end
             needs = Count(needs)
             -- one for a higher level than this character's is left out
             if mine == 0 or needs <= mine then
@@ -672,7 +687,8 @@ function A.Refresh()
         pcall(events.UnregisterEvent, events, "GET_ITEM_INFO_RECEIVED")
         looks = 0
     end
-    if changed then F.Apply() end
+    -- an open flyout is not shut for it: it is laid out once that is shut
+    if changed then F.ApplyLater() end
     return changed
 end
 
