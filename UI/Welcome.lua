@@ -20,6 +20,8 @@ local EDGE, TITLE, FOOT, GAP, APART, NAME_H = 18, 34, 14, 12, 1.9, 16
 local OKAY_W, OKAY_H, FROM_TOP = 96, 22, 140
 -- the heading's toggle, as the game's settings list has it, and how far in what it opens stands
 local TOGGLE, SET_IN = 22, 26
+-- the room a slider's value takes at its right, kept inside the window; how far in from its box a slider stands
+local VALUE_ROOM, SLIDER_IN = 80, 30
 -- how long after the login it comes up: the bars are placed by then
 local WAIT = 4
 -- kept with the saved data: still to be shown, or closed by the player
@@ -147,9 +149,86 @@ local function Build()
     optional:SetSize(row, 1)
     optional:Hide()
     frame.optional = optional
-    -- each part under a heading of its own: the presets, then the flyouts' bar buttons
+    -- Each part under a heading of its own: what shuts a flyout, the flyouts' bar buttons, then the presets. His
+    -- words (2026-12-08), of the presets standing first: "closing a flyout should come first, then flyout buttons,
+    -- THEN preset flyouts in the optional setup."
+    local words, F = ns.Arrange.TEXT, ns.Flyouts
+    local function Tip(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(self.title)
+        GameTooltip:AddLine(self.tip, 1, 1, 1, true)
+        GameTooltip:Show()
+    end
+    local function NoTip() GameTooltip:Hide() end
+    -- The game's own check box, as the settings page has it, with its tip. Ticked, it is the setting; refused, it
+    -- shows what the setting still is. The settings page, if it is there, shows the same.
+    local function Box(name, tip, set)
+        local box = CreateFrame("CheckButton", nil, optional, "UICheckButtonTemplate")
+        local text = box.Text or box.text
+        if not text then
+            text = box:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+            text:SetPoint("LEFT", box, "RIGHT", GAP / 2, 0)
+        end
+        text:SetText(name)
+        box.words, box.title, box.tip = text, name, tip
+        box:SetScript("OnClick", function(self)
+            local ok, why = set(self:GetChecked() and true or false)
+            if not ok and why then ns.Warn(why) end
+            W.Sync()
+            ns.Arrange.Boxes()
+        end)
+        box:SetScript("OnEnter", Tip)
+        box:SetScript("OnLeave", NoTip)
+        return box
+    end
+    -- What shuts an open flyout: the settings the settings page has under "Closing a flyout", the same boxes and
+    -- the same slider, with that page's words and tips (Options/Arrange.lua). His words (2026-12-08): "now that we
+    -- have multiple ways to close aflyout btw, i feel like that should be part of the initial setup."
+    frame.closingHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    frame.closingHead:SetPoint("TOPLEFT", optional, "TOPLEFT")
+    frame.closingHead:SetText(words.closing)
+    frame.away = Box(words.away, words.awayTip, F.SetAway)
+    frame.away:SetPoint("TOPLEFT", frame.closingHead, "BOTTOMLEFT", -4, -GAP / 4)
+    frame.other = Box(words.other, words.otherTip, F.SetOther)
+    frame.other:SetPoint("TOPLEFT", frame.away, "BOTTOMLEFT")
+    -- A flyout left open: a box as the other two, and under it, in from it, the slider for its time, which moves
+    -- only while the box is ticked (W.Sync). It was the slider alone under its own name, and that name stood there
+    -- lettered as the headings are. His words (2026-12-08): "why the hell is \"close a flyout left open\" its own
+    -- category SEPARATE from closing a flyout? why not just make it another checkbox that, when checked, makes the
+    -- slider moveable to a time?"
+    frame.waitOn = Box(words.close, words.closeTip, function(on)
+        return F.SetCloseAfter(on and F.CloseTime() or 0)
+    end)
+    frame.waitOn:SetPoint("TOPLEFT", frame.other, "BOTTOMLEFT")
+    -- (frame.wait: frame.close is the window's own x)
+    local unnamed
+    frame.wait, unnamed = ns.OptionsSlider(optional, "", 1, F.WAIT_HIGH, 1, function(seconds)
+        if frame.syncing then return end
+        local ok, why = F.SetCloseAfter(seconds)
+        if not ok and why then ns.Warn(why) end
+        W.Sync()
+        ns.Arrange.Boxes()
+    end, function(value)
+        return words.seconds:format(math.floor((tonumber(value) or 0) + 0.5))
+    end)
+    unnamed:Hide()
+    frame.wait:ClearAllPoints()
+    frame.wait:SetPoint("TOPLEFT", frame.waitOn, "BOTTOMLEFT", SLIDER_IN, 0)
+    frame.wait:SetWidth(math.min(frame.wait:GetWidth() or row, row - SLIDER_IN - VALUE_ROOM))
+    if frame.wait.Slider and frame.wait.Slider.HookScript then
+        frame.wait.Slider.title, frame.wait.Slider.tip = words.close, words.closeTip
+        frame.wait.Slider:HookScript("OnEnter", Tip)
+        frame.wait.Slider:HookScript("OnLeave", NoTip)
+    end
+    -- the flyouts' bar buttons: the setting the settings page has under General, the same box
+    frame.buttonsHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    frame.buttonsHead:SetPoint("TOPLEFT", frame.waitOn, "BOTTOMLEFT", 4, -((frame.wait:GetHeight() or 0) + GAP))
+    frame.buttonsHead:SetText(TEXT.buttons)
+    frame.last = Box(TEXT.last, TEXT.lastTip, F.SetShowLast)
+    frame.last:SetPoint("TOPLEFT", frame.buttonsHead, "BOTTOMLEFT", -4, -GAP / 4)
+    -- the presets
     frame.presetsHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    frame.presetsHead:SetPoint("TOPLEFT", optional, "TOPLEFT")
+    frame.presetsHead:SetPoint("TOPLEFT", frame.last, "BOTTOMLEFT", 4, -GAP)
     frame.presetsHead:SetText(TEXT.presets)
     frame.auto = optional:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     frame.auto:SetPoint("TOPLEFT", frame.presetsHead, "BOTTOMLEFT", 0, -GAP / 2)
@@ -173,31 +252,6 @@ local function Build()
     frame.own:SetWidth(row)
     frame.own:SetJustifyH("LEFT")
     frame.own:SetText(TEXT.own)
-    frame.buttonsHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    frame.buttonsHead:SetPoint("TOPLEFT", frame.own, "BOTTOMLEFT", 0, -GAP)
-    frame.buttonsHead:SetText(TEXT.buttons)
-    -- the setting the settings page has under General, the same box: the game's own, with its tip
-    local last = CreateFrame("CheckButton", nil, optional, "UICheckButtonTemplate")
-    last:SetPoint("TOPLEFT", frame.buttonsHead, "BOTTOMLEFT", -4, -GAP / 4)
-    local lastText = last.Text or last.text
-    if not lastText then
-        lastText = last:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        lastText:SetPoint("LEFT", last, "RIGHT", GAP / 2, 0)
-    end
-    lastText:SetText(TEXT.last)
-    last:SetScript("OnClick", function(self)
-        local ok, why = ns.Flyouts.SetShowLast(self:GetChecked() and true or false)
-        if not ok and why then ns.Warn(why) end
-        self:SetChecked(ns.Flyouts.ShowLast())
-    end)
-    last:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(TEXT.last)
-        GameTooltip:AddLine(TEXT.lastTip, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    last:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    frame.last = last
     frame.okay = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
     frame.okay:SetSize(OKAY_W, OKAY_H)
     frame.okay:SetText(OKAY)
@@ -207,7 +261,7 @@ local function Build()
     -- at the end of what it opens: these and more can be changed any time, and the way to the settings, in the
     -- game's own words
     frame.more = optional:CreateFontString(nil, "ARTWORK", "GameFontDisable")
-    frame.more:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 4, -GAP)
+    frame.more:SetPoint("TOPLEFT", frame.own, "BOTTOMLEFT", 0, -GAP)
     frame.more:SetWidth(row)
     frame.more:SetJustifyH("LEFT")
     frame.more:SetText(TEXT.more:format(GAMEMENU_OPTIONS or "Options", ADDONS or "AddOns"))
@@ -220,8 +274,11 @@ local function Fit()
     local height = TITLE + Tall(frame.make) + GAP + Tall(frame.turn) + GAP + Tall(frame.icon) + GAP
         + TOGGLE
     if frame.setupOpen then
-        height = height + GAP + Tall(frame.presetsHead) + GAP / 2 + Tall(frame.auto) + GAP + Art.ICON + NAME_H
-            + GAP / 2 + Tall(frame.own) + GAP + Tall(frame.buttonsHead) + GAP / 4 + (frame.last:GetHeight() or 0)
+        height = height + GAP + Tall(frame.closingHead) + GAP / 4 + (frame.away:GetHeight() or 0)
+            + (frame.other:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0) + (frame.wait:GetHeight() or 0)
+            + GAP + Tall(frame.buttonsHead) + GAP / 4 + (frame.last:GetHeight() or 0)
+            + GAP + Tall(frame.presetsHead) + GAP / 2 + Tall(frame.auto) + GAP + Art.ICON + NAME_H
+            + GAP / 2 + Tall(frame.own)
             + GAP + Tall(frame.more)
     end
     height = height + GAP + OKAY_H + FOOT
@@ -242,13 +299,30 @@ end
 function W.Owed() return FallensFlyoutsDB ~= nil and FallensFlyoutsDB.welcome == OWED end
 function W.Frame() return frame end
 
+-- Its boxes and its slider as the settings are now: as it comes up, after each change made in it, and when one of
+-- them is changed on the settings page while it is up.
+function W.Sync()
+    if not frame then return end
+    local F = ns.Flyouts
+    frame.last:SetChecked(F.ShowLast())
+    frame.away:SetChecked(F.Away())
+    frame.other:SetChecked(F.Other())
+    -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked
+    local timed = F.CloseAfter() ~= nil
+    frame.waitOn:SetChecked(timed)
+    frame.syncing = true
+    frame.wait:SetValue(F.CloseTime())
+    frame.syncing = nil
+    frame.wait:SetEnabled(timed)
+end
+
 -- the window, up now; not in a fight, where nothing can be put on a bar
 function W.Show()
     if InCombatLockdown() then return false end
     Build()
     frame.make:SetText(PadMode() and TEXT.makePad or TEXT.make)
     frame.turn:SetText(PadMode() and TEXT.turnPad or TEXT.turn)
-    frame.last:SetChecked(ns.Flyouts.ShowLast())
+    W.Sync()
     -- where it first stands, with "Optional setup" shut; dragged or opened, it stays so until it is closed
     if not frame:IsShown() then
         frame:ClearAllPoints()

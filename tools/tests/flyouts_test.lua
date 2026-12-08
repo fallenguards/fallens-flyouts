@@ -6585,29 +6585,37 @@ do
     local closed = up.h
     check(up.setup.label.text == "Optional setup" and not up.optional:IsShown()
         and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-closed"
-        and up.presetsHead.point[2] == up.optional and up.last:GetParent() == up.optional,
-        "under them \"Optional setup\", shut at first, with the toggle the game's settings list has; the presets and "
-            .. "the one setting are in it")
+        and up.closingHead.point[2] == up.optional and up.last:GetParent() == up.optional
+        and up.icons[1].parent == up.optional,
+        "under them \"Optional setup\", shut at first, with the toggle the game's settings list has; what shuts a "
+            .. "flyout, the setting of the flyouts' buttons and the presets are in it")
     -- His words and snip (2026-11-25): "the \"you can change these and more...\" should be in the expand ... not
     -- shown immediately. also, this look for some reason makes it seem like the show hlast used one toggle is
     -- related to the flyouts. they almost need like diff headers."
-    check(up.presetsHead.text == "Preset flyouts" and up.auto.point[2] == up.presetsHead
-        and up.buttonsHead.text == "Flyout buttons" and up.last.point[2] == up.buttonsHead
-        and up.buttonsHead.point[2] == up.own,
-        "in it a heading for each part: the presets, then the flyouts' bar buttons with the box under its own")
+    -- His words (2026-12-08): "closing a flyout should come first, then flyout buttons, THEN preset flyouts in the
+    -- optional setup."
+    check(up.closingHead.text == "Closing a flyout" and up.closingHead.point[2] == up.optional
+        and up.buttonsHead.text == "Flyout buttons" and up.buttonsHead.point[2] == up.waitOn
+        and up.last.point[2] == up.buttonsHead
+        and up.presetsHead.text == "Preset flyouts" and up.presetsHead.point[2] == up.last
+        and up.auto.point[2] == up.presetsHead,
+        "in it a heading for each part, in this order: what shuts a flyout, the flyouts' bar buttons with the box "
+        .. "under its own, then the presets")
     -- His words (2026-11-26): "at bottom of preset flyouts of optional setup, before flyout buttons header, should
     -- also say that people can make custom auto-populated flyouts in the settings."
     check(up.own.text == 'You can also make your own from any mix of kinds on the "Automatic Flyouts" page of the settings.' and up.own.point[2] == up.icons[1],
         "under the presets, that one's own can be made in the settings: " .. tostring(up.own.text))
     check(up.more.text == "You can change these and more at any time. Press Escape, then choose Options, AddOns, and "
-        .. "Fallen's Flyouts, or type /ff." and up.more.point[2] == up.last,
+        .. "Fallen's Flyouts, or type /ff." and up.more.point[2] == up.own,
         "at its end, that these and more can be changed any time, and how to get there: " .. tostring(up.more.text))
     check(up.h == 34 + up.make:GetStringHeight() + 12 + up.turn:GetStringHeight() + 12 + up.icon:GetStringHeight() + 12
         + 22 + 12 + 22 + 14, "shut, the window holds only its three lines and the heading: " .. tostring(up.h))
     up.setup.scripts.OnClick(up.setup)
     check(up.optional:IsShown() and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-open"
-        and up.h == closed + 12 + up.presetsHead:GetStringHeight() + 6 + up.auto:GetStringHeight() + 12 + NS.Art.ICON
-            + 16 + 6 + up.own:GetStringHeight() + 12 + up.buttonsHead:GetStringHeight() + 3 + up.last:GetHeight() + 12
+        and up.h == closed + 12 + up.closingHead:GetStringHeight() + 3 + up.away:GetHeight() + up.other:GetHeight()
+            + up.waitOn:GetHeight() + up.wait:GetHeight() + 12 + up.buttonsHead:GetStringHeight() + 3
+            + up.last:GetHeight() + 12 + up.presetsHead:GetStringHeight() + 6 + up.auto:GetStringHeight() + 12
+            + NS.Art.ICON + 16 + 6 + up.own:GetStringHeight() + 12
             + up.more:GetStringHeight(),
         "a click on the heading opens it, and the window grows by what it holds: " .. tostring(up.h))
     local names = {}
@@ -6622,6 +6630,79 @@ do
     up.last.checked = false
     up.last.scripts.OnClick(up.last)
     check(not NS.Flyouts.ShowLast(), "and off again")
+    -- His words (2026-12-08): "now that we have multiple ways to close aflyout btw, i feel like that should be part
+    -- of the initial setup." What shuts an open flyout, first in the optional setup: the settings page's boxes and
+    -- its slider, with that page's words.
+    local F17 = NS.Flyouts
+    check(up.away:GetParent() == up.optional and up.wait:GetParent() == up.optional
+        and up.away.point[2] == up.closingHead and up.other.point[2] == up.away and up.waitOn.point[2] == up.other
+        and up.wait.point[2] == up.waitOn and up.wait.point[4] > 0,
+        "under its heading the three boxes for it, one under the other, and under the last, in from it, its slider")
+    check(up.away.words.text == "Click elsewhere to shut a flyout"
+        and up.other.words.text == "Press another ability's key to shut a flyout"
+        and up.waitOn.words.text == "Close a flyout left open"
+        and up.wait.template == "MinimalSliderWithSteppersTemplate",
+        "the boxes of the settings page, by the same names")
+    -- His words (2026-12-08), of that slider under its own name, lettered as the headings are: "why the hell is
+    -- \"close a flyout left open\" its own category SEPARATE from closing a flyout? why not just make it another
+    -- checkbox that, when checked, makes the slider moveable to a time?"
+    local low17, high17 = up.wait.Slider:GetMinMaxValues()
+    check(up.waitOn.otype == "CheckButton" and up.waitOn.template == up.away.template
+        and up.wait.label.shown == false and up.wait.label.text == "" and low17 == 1 and high17 == 5,
+        "a flyout left open is a box as the other two, and its slider has no name of its own: one to five seconds")
+    check(not up.away:GetChecked() and not up.other:GetChecked() and not up.waitOn:GetChecked() and not F17.Away()
+        and not F17.Other() and F17.CloseAfter() == nil and up.wait:IsSliderEnabled() == false
+        and up.wait:GetValue() == 2 and up.wait.RightText:GetText() == "2 sec",
+        "all three off as shipped; the slider cannot be moved, and stands at two seconds: "
+        .. tostring(up.wait.RightText:GetText()))
+    local laid17 = 0
+    F17.Watch(function(what)
+        if what == "laid" then laid17 = laid17 + 1 end
+    end)
+    local function tick(box, on)
+        box.checked = on
+        box.scripts.OnClick(box)
+    end
+    tick(up.away, true)
+    tick(up.other, true)
+    tick(up.waitOn, true)
+    check(F17.CloseAfter() == 2 and up.waitOn:GetChecked() and up.wait:IsSliderEnabled()
+        and root().attrs.autoclose == 20,
+        "its box ticked, flyouts close after the two seconds the slider stands at, and the slider can be moved")
+    up.wait:SetValue(4)
+    check(F17.Away() and F17.Other() and F17.CloseAfter() == 4 and up.away:GetChecked() and up.other:GetChecked()
+        and root().attrs.away == true and root().attrs.other == true and root().attrs.autoclose == 40
+        and up.wait.RightText:GetText() == "4 sec" and laid17 == 0,
+        ("set there, each is the setting at once, and nothing is laid out for it: a click elsewhere %s, another "
+        .. "ability's key %s, left open %s sec, %d layouts"):format(tostring(F17.Away()), tostring(F17.Other()),
+        tostring(F17.CloseAfter()), laid17))
+    tick(up.waitOn, false)
+    local off = F17.CloseAfter() == nil and not up.wait:IsSliderEnabled() and up.wait:GetValue() == 4
+        and root().attrs.autoclose == nil
+    tick(up.waitOn, true)
+    check(off and F17.CloseAfter() == 4 and up.wait:IsSliderEnabled(),
+        "its box unticked, no flyout closes by itself, and the slider keeps its time and cannot be moved; ticked "
+        .. "again, it is that time again")
+    -- the settings page and this window show the same, whichever is changed
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    local page = NS.ProfileUI.panel.arrange
+    check(page.away:GetChecked() and page.other:GetChecked() and page.closeOn:GetChecked()
+        and page.close:GetValue() == 4 and page.close:IsSliderEnabled(), "the settings page shows what was set here")
+    tick(up.other, false)
+    tick(up.waitOn, false)
+    check(not F17.Other() and F17.CloseAfter() == nil and not page.other:GetChecked() and not page.closeOn:GetChecked()
+        and not page.close:IsSliderEnabled() and page.away:GetChecked(),
+        "two unticked here: the settings page follows at once")
+    tick(page.away, false)
+    tick(page.closeOn, true)
+    page.close:SetValue(3)
+    check(not F17.Away() and not up.away:GetChecked() and up.waitOn:GetChecked() and up.wait:GetValue() == 3
+        and up.wait:IsSliderEnabled() and F17.CloseAfter() == 3,
+        "and changed on the settings page, this window follows at once")
+    tick(page.closeOn, false)
+    check(not F17.Away() and not F17.Other() and F17.CloseAfter() == nil and not up.waitOn:GetChecked()
+        and not up.wait:IsSliderEnabled(), "all three off again for what follows")
     -- it can be dragged, and stays where it is put
     check(up.movable == true and up.clamped == true and up.scripts.OnDragStart ~= nil and up.scripts.OnDragStop ~= nil,
         "the window may be moved, and is kept on the screen")
@@ -8318,8 +8399,10 @@ do
     check(w.away.point[2] == w.closing and w.other.point[2] == w.closing and x(w.away) == 0
         and x(w.other) == x(w.hide) and y(w.away) == y(w.other),
         "under it stand the two boxes for it, a click elsewhere and another ability's key, in the same two columns")
-    check(w.closeLabel ~= nil and w.closeLabel.point[2] == w.away and w.closeLabel.text == "Close a flyout left open",
-        "and under those the slider for a flyout left open: all that shuts a flyout is in one place")
+    check(w.closeOn ~= nil and w.closeOn.point[2] == w.closing and x(w.closeOn) == 0 and y(w.closeOn) < y(w.away)
+        and w.close.point[2] == w.closeOn and w.close.point[4] == x(w.hide) and w.close.label.shown == false,
+        "and under those the box for a flyout left open, its slider beside it where the second column starts: all "
+        .. "that shuts a flyout is in one place")
     for _, name in ipairs({ "ranks", "hide", "twice", "last", "hints" }) do
         if w[name].point[2] == w.closing then check(false, "General's box " .. name .. " stands under General") end
     end
@@ -8505,18 +8588,27 @@ do
     check(refused == false and why ~= nil and F.CloseAfter() == 1, "the time is not changed in a fight")
     W.combat = false
 
-    -- the settings page: one row, its name and the game's slider, "Never" at its low end and whole seconds after
+    -- The settings page: a box as the others for what shuts a flyout, and beside it the game's slider for the time.
+    -- His words (2026-12-08), of the slider alone under its own name: "why not just make it another checkbox that,
+    -- when checked, makes the slider moveable to a time?"
     NS.ProfileUI.Build()
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
     local shown = w.close ~= nil and w.close.RightText ~= nil and w.close.RightText:GetText()
-    check(w.close ~= nil and w.close.template == "MinimalSliderWithSteppersTemplate" and w.close.label ~= nil
-        and w.close.label:GetText() == "Close a flyout left open" and shown == "1 sec",
-        "the settings page has one slider for it, named \"Close a flyout left open\", showing the time set: "
+    check(w.close ~= nil and w.close.template == "MinimalSliderWithSteppersTemplate" and w.closeOn ~= nil
+        and w.closeOn:GetChecked() and w.close:IsSliderEnabled() and shown == "1 sec",
+        "the settings page has a box for it, ticked while a time is set, and its slider showing that time: "
         .. tostring(shown))
-    w.close:SetValue(0)
-    check(F.CloseAfter() == nil and root().attrs.autoclose == nil and w.close.RightText:GetText() == "Never",
-        "moved to its low end it says Never, and no flyout closes by itself: " .. tostring(w.close.RightText:GetText()))
+    w.closeOn.checked = false
+    w.closeOn.scripts.OnClick(w.closeOn)
+    check(F.CloseAfter() == nil and root().attrs.autoclose == nil and not w.close:IsSliderEnabled()
+        and w.close.RightText:GetText() == "1 sec" and F.CloseTime() == 1,
+        "its box unticked, no flyout closes by itself; the slider keeps its time and cannot be moved: "
+        .. tostring(w.close.RightText:GetText()))
+    w.closeOn.checked = true
+    w.closeOn.scripts.OnClick(w.closeOn)
+    check(F.CloseAfter() == 1 and root().attrs.autoclose == 10 and w.close:IsSliderEnabled(),
+        "ticked again, it is the time it was, and the slider can be moved")
     w.close:SetValue(4)
     check(F.CloseAfter() == 4 and root().attrs.autoclose == 40 and w.close.RightText:GetText() == "4 sec",
         "moved to four it is four seconds")
@@ -8525,9 +8617,9 @@ do
     local low, high = w.close.Slider:GetMinMaxValues()
     NS.Profiles.Data().closeAfter = 30
     F.Apply()
-    check(low == 0 and high == 5 and F.WAIT_HIGH == 5 and F.CloseAfter() == 5 and root().attrs.autoclose == 50
+    check(low == 1 and high == 5 and F.WAIT_HIGH == 5 and F.CloseAfter() == 5 and root().attrs.autoclose == 50
         and F.SetCloseAfter(12) == true and F.CloseAfter() == 5,
-        ("the slider runs from Never to five seconds (%s to %s), and a longer time, saved before or asked for, is "
+        ("the slider runs from one to five seconds (%s to %s), and a longer time, saved before or asked for, is "
         .. "five: %s"):format(tostring(low), tostring(high), tostring(F.CloseAfter())))
     -- Nothing is laid out for a step of the slider: the secure code is told the time and that is all. His words
     -- (2026-12-07), with a report of thirteen stutters of 100 to 578 ms in six seconds, each a layout of every
@@ -8565,7 +8657,8 @@ do
         "moved in a fight, the time stays and the slider goes back to it: " .. tostring(w.close.RightText:GetText()))
     W.combat = false
     NS.Arrange.KeysRefresh = keysRefresh
-    w.close:SetValue(0)
+    w.closeOn.checked = false
+    w.closeOn.scripts.OnClick(w.closeOn)
 
     -- as before this
     start()
