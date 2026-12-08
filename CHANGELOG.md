@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.4.0] - 2026-12-08
+
+### Added
+- A new setting, "Press another ability's key to shut a flyout", shuts an open flyout when you press the key of another action bar button.
+- The first-install window's "Optional setup" now offers the settings that close a flyout.
+
+### Changed
+- The settings that close a flyout now stand together under "Closing a flyout".
+- "Close a flyout left open" is now a checkbox, with its slider beside it.
+- A spell dropped on an icon in a flyout now takes its place at once.
+- A flyout now opens a gap for a spell you are carrying only where you hold it between two icons.
+
+### Fixed
+- Hovering a gear set in a flyout no longer raises an error.
+
 ## [1.3.0] - 2026-12-08
 
 ### Added

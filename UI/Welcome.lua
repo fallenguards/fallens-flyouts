@@ -614,6 +614,22 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.4.0", date = "2026-12-08", parts = {
+        { name = "Added", items = {
+            "A new setting, \"Press another ability's key to shut a flyout\", shuts an open flyout when you " ..
+                "press the key of another action bar button.",
+            "The first-install window's \"Optional setup\" now offers the settings that close a flyout.",
+        } },
+        { name = "Changed", items = {
+            "The settings that close a flyout now stand together under \"Closing a flyout\".",
+            "\"Close a flyout left open\" is now a checkbox, with its slider beside it.",
+            "A spell dropped on an icon in a flyout now takes its place at once.",
+            "A flyout now opens a gap for a spell you are carrying only where you hold it between two icons.",
+        } },
+        { name = "Fixed", items = {
+            "Hovering a gear set in a flyout no longer raises an error.",
+        } },
+    } },
     { version = "1.3.0", date = "2026-12-08", parts = {
         { name = "Added", items = {
             "A new setting, \"Click elsewhere to shut a flyout\", shuts an open flyout on a click anywhere " ..
