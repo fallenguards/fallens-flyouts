@@ -1696,7 +1696,7 @@ Move.Drop()
 settle()
 check(order() == "101 501 502", "and back")
 
-print("carried onto the plus of a flyout's button, the flyout opens with a gap where it goes")
+print("carried onto a flyout, by its plus or onto an icon: a gap opens only where it rests between two icons")
 do
     -- His words (2026-11-24): "is there a reason when adding spells to an existing flyout we don't show the
     -- full preview so we can decide what order to put it in right away??", and of how a drop chooses between
@@ -1729,13 +1729,20 @@ do
         return Move.Preview(), tab
     end
     local function tick() for _ = 1, 40 do Move.Tick(0.02) end end
+    -- His words (2026-12-08), with a snip of a free place at a flyout's far end while the ability was held on an
+    -- icon three places from it: "why does this gap appear when im not even trying to drag near it", "gap should be
+    -- when it's expecting me to drop something there, which i'm clearly not". The preview began with a free place:
+    -- by the button when the ability came by the plus, at the far end when it came onto an open flyout.
+    local upright = unitOne.way == "UP" or unitOne.way == "DOWN"
+    local function length() return upright and menu:GetHeight() or menu:GetWidth() end
     carry(503)
     local p, tab = onPlus()
     tick()
-    check(p ~= nil and menu:IsShown() and p.gap == 1 and p.ghost.shown == false and p.catcher:IsShown()
-        and along(entry(one, 1)) == slot(2),
-        "pointed at the plus, the flyout opens with a gap nearest the button, where the plus is; nothing faint in it")
-    check(p.gap == 1 and p.target == nil, "while the cursor stays on the plus the gap stays there")
+    local own = length()
+    check(p ~= nil and menu:IsShown() and p.gap == nil and p.ghost.shown == false and p.catcher:IsShown()
+        and along(entry(one, 1)) == slot(1) and along(entry(one, 3)) == slot(3),
+        "pointed at the plus, the flyout opens as it is: no gap, no icon moved, nothing faint in it")
+    check(p.gap == nil and p.target == nil, "while the cursor stays on the plus no gap opens")
     -- His words (2026-11-24): "why is this bouncing back despite lighting up the literal icon im trying to drop
     -- it to?", "only happens on the icons adjacent to the flyout."
     check(p.catcher.allOf == p.unit.menu and #(p.catcher.points or {}) == 0,
@@ -1745,36 +1752,55 @@ do
     tab.over, p.catcher.over = false, true
     W.mouseX, W.mouseY = point(1.05)
     Move.Tick(0.02)
-    check(p.gap == 1 and along(entry(one, 1)) == slot(2), "passing an icon's edge moves nothing")
-    W.mouseX, W.mouseY = point(1.5)
-    Move.Tick(0.1)
-    check(p.target == nil and p.near == 2 and not entry(one, 1).lit and p.ghost.shown == false,
-        "on an icon's middle it is not lit at once: a let-go then puts it in on the nearer side")
-    Move.Tick(0.12)
-    check(p.target == 1 and entry(one, 1).lit and p.gap == 1 and along(entry(one, 1)) == slot(2),
-        "staying there a fifth of a second, that icon is to be replaced, and it stays where it is")
+    check(p.gap == nil and along(entry(one, 1)) == slot(1) and along(entry(one, 2)) == slot(2),
+        "passing an icon's edge moves nothing")
+    -- His words (2026-12-08), of a rule that lit an icon only after a rest of a fifth of a second on it, a let-go
+    -- before that going in beside the icon: "why unable to drag a new spell into a flyout and swap out a spell
+    -- inside the flyout? like, the addon is forcing an opening in the flyout even when drag on top of another
+    -- spell in the flyout".
+    W.mouseX, W.mouseY = point(0.5)
+    Move.Tick(0.02)
+    check(p.target == 1 and entry(one, 1).lit and p.gap == nil and along(entry(one, 1)) == slot(1)
+        and p.ghost.shown == false and length() == own,
+        "on an icon's middle that icon is lit at once, to be replaced; it stays where it is, and no gap opens anywhere")
     -- resting between two icons: they part there after a moment
-    W.mouseX, W.mouseY = point(2.02)
+    W.mouseX, W.mouseY = point(1.02)
     Move.Tick(0.06)
     Move.Tick(0.06)
-    check(p.gap == 1 and p.between == 2, "between the first icon and the second, nothing moves for a moment")
+    check(p.gap == nil and p.between == 2 and length() == own,
+        "between the first icon and the second, nothing moves for a moment")
     -- His words (2026-11-24): "it keeps flashing to the 1st spot when im moving along the column to figure
     -- out where i want to drop it?"
     check(p.ghost.shown == false and not entry(one, 1).lit and not entry(one, 2).lit,
-        "and the faint icon does not show back at the gap by the button: a drop here goes in between")
+        "and nothing faint shows, and no icon is lit: a drop here goes in between")
     Move.Tick(0.04)
-    check(p.gap == 2 and p.between == nil, "after a rest of 0.15 s there, the gap goes there")
+    check(p.gap == 2 and p.between == nil and length() > own,
+        "after a rest of 0.15 s there a gap opens there, and the strip is one icon longer for it")
     check(p.ghost.shown == false, "and nothing faint shows in it: the game shows none")
     tick()
     check(p.gap == 2 and p.target == nil and along(entry(one, 1)) == slot(1) and along(entry(one, 2)) == slot(3)
         and along(entry(one, 3)) == slot(4), "the gap between the first icon and the second, the icons parted round it")
     W.mouseX, W.mouseY = point(2.5)
     tick()
-    check(p.target == 2 and entry(one, 2).lit and not entry(one, 1).lit and p.ghost.shown == false,
-        "over the middle of an icon, that icon lights up instead: a drop there takes its place")
+    check(p.target == 2 and entry(one, 2).lit and not entry(one, 1).lit and p.ghost.shown == false and p.gap == 2
+        and along(entry(one, 2)) == slot(3),
+        "over the middle of the icon past the gap, that icon lights up where it is: the gap nearer the button stays, "
+        .. "as closing it would move the icon out from under the cursor")
     W.mouseX, W.mouseY = point(1.5)
     tick()
     check(p.gap == 2 and p.target == nil and not entry(one, 2).lit, "back over the gap, it goes in there again")
+    -- over an icon nearer the button than the gap: no drop is looked for at the gap, and it closes
+    W.mouseX, W.mouseY = point(0.5)
+    tick()
+    check(p.target == 1 and entry(one, 1).lit and p.gap == nil and along(entry(one, 2)) == slot(2)
+        and along(entry(one, 3)) == slot(3) and length() == own,
+        "over the middle of an icon nearer the button, that icon lights up and the gap closes: the icons are back in "
+        .. "their places, and the strip is as long as it was")
+    W.mouseX, W.mouseY = point(1.02)
+    tick()
+    W.mouseX, W.mouseY = point(1.5)
+    tick()
+    check(p.gap == 2 and p.target == nil, "rested between the two again, the gap is there again, and the cursor on it")
     p.catcher.scripts.OnReceiveDrag(p.catcher)
     flushAll()
     check(order() == "101 503 501 502" and W.cursor == nil and Move.Preview() == nil and menu:IsShown(),
@@ -1784,9 +1810,9 @@ do
     carry(504)
     p, tab = onPlus()
     tab.over, p.catcher.over = false, true
-    W.mouseX, W.mouseY = point(3.5)
+    W.mouseX, W.mouseY = point(2.5)
     tick()
-    check(p.target == 3, "over the third icon's middle (the gap still nearest the button)")
+    check(p.target == 3 and p.gap == nil, "over the third icon's middle, with no gap anywhere")
     p.catcher.scripts.OnReceiveDrag(p.catcher)
     flushAll()
     check(order() == "101 503 504 502" and W.cursor ~= nil and W.cursor[4] == 501,
@@ -1803,22 +1829,25 @@ do
     -- rearranging stuff doesn't happen? i have to drag it to the \"+\" first which makes no sense bc the
     -- flyout is already open.."
     show()
+    own = length()
     carry(506)
     -- His recording (2026-11-24): brought onto an icon of the open flyout, every icon jumped a place away from
     -- the button as the preview began, the one aimed at with them; moved off, the flyout he had opened shut.
     W.mouseX, W.mouseY = point(1.5)
     entry(one, 2).scripts.OnEnter(entry(one, 2))
     p = Move.Preview()
-    check(p ~= nil and p.left == true and p.catcher:IsShown() and p.gap == 6,
-        "carried onto an icon of the open flyout, the same preview begins, its free place at the far end")
+    check(p ~= nil and p.left == true and p.catcher:IsShown() and p.gap == nil and length() == own,
+        "carried onto an icon of the open flyout, the same preview begins, with no free place: the flyout is as long "
+        .. "as it was")
     p.tab.over, p.catcher.over = false, true
     Move.Tick(0.02)
     check(along(entry(one, 1)) == slot(1) and along(entry(one, 2)) == slot(2) and along(entry(one, 5)) == slot(5),
         "no icon moves as it begins: the one under the cursor stays under it")
+    check(p.target == 2 and entry(one, 2).lit, "and that icon is lit at once, to be replaced")
     Move.Tick(0.12)
     Move.Tick(0.12)
     check(p.target == 2 and entry(one, 2).lit and along(entry(one, 2)) == slot(2),
-        "staying on it, that icon is lit, to be replaced, where it was")
+        "staying on it, that icon stays lit, where it was")
     W.mouseX, W.mouseY = point(1.02)
     Move.Tick(0.1)
     Move.Tick(0.1)
@@ -1844,6 +1873,62 @@ do
     W.cursor = nil
     if menu:IsShown() then tap("ESCAPE") end
     check(order() == "505 101 503 504 502", "and the flyout as it was for the checks that follow")
+    -- His case (2026-12-08): a new spell dragged onto a spell of the open flyout and let go at once, with no rest
+    -- on it. It takes that icon's place, what the icon held is on the cursor, and the flyout is as long as it was.
+    show()
+    own = length()
+    carry(508)
+    W.mouseX, W.mouseY = point(2.5)
+    entry(one, 3).scripts.OnEnter(entry(one, 3))
+    p = Move.Preview()
+    p.tab.over, p.catcher.over = false, true
+    Move.Tick(0.02)
+    tick()
+    -- his snip (2026-12-08): held on a spell of the flyout, a free place stood at the flyout's far end
+    check(p.target == 3 and p.gap == nil and length() == own and along(entry(one, 5)) == slot(5),
+        "held on a spell of the open flyout, however long, no gap shows anywhere: the flyout is as long as it was, "
+        .. "every icon in its place")
+    p.catcher.scripts.OnReceiveDrag(p.catcher)
+    flushAll()
+    check(order() == "505 101 508 504 502" and W.cursor ~= nil and W.cursor[4] == 503 and Move.Preview() == nil
+        and menu:IsShown(),
+        "a new spell let go on a spell of the open flyout, with no rest on it, takes that spell's place; the one "
+        .. "it took the place of is on the cursor, and the flyout holds as many as before: " .. order())
+    -- and let go on the quarter of a place at an icon's end, it goes in beside that icon
+    W.mouseX, W.mouseY = point(2.9)
+    entry(one, 3).scripts.OnEnter(entry(one, 3))
+    p = Move.Preview()
+    p.tab.over, p.catcher.over = false, true
+    Move.Tick(0.02)
+    local litAtEnd = p.target
+    p.catcher.scripts.OnReceiveDrag(p.catcher)
+    flushAll()
+    check(litAtEnd == nil and order() == "505 101 508 503 504 502" and W.cursor == nil,
+        "let go at an icon's end, between it and the next, it goes in there and nothing is replaced: " .. order())
+    -- rested at the strip's far end, past the last icon's middle: a gap opens there, and it goes in last
+    -- (the strip's place on the screen, as long as its six icons make it)
+    local stood, span = menu.rect, Art.FIRST + 6 * (Art.ICON + Art.NEXT)
+    menu.rect = upright and { 100, 100 + Art.STRIP, 300 + span, 300 } or { 100, 100 + span, 300 + Art.STRIP, 300 }
+    carry(509)
+    W.mouseX, W.mouseY = point(5.9)
+    entry(one, 6).scripts.OnEnter(entry(one, 6))
+    p = Move.Preview()
+    p.tab.over, p.catcher.over = false, true
+    Move.Tick(0.02)
+    local atFirst = p.gap
+    Move.Tick(0.1)
+    Move.Tick(0.1)
+    check(atFirst == nil and p.gap == 7 and p.target == nil,
+        "rested at the far end, past the last icon's middle, a gap opens there: " .. tostring(p.gap))
+    p.catcher.scripts.OnReceiveDrag(p.catcher)
+    flushAll()
+    check(order() == "505 101 508 503 504 502 509" and W.cursor == nil, "and let go, it goes in last: " .. order())
+    menu.rect = stood
+    NS.Flyouts.Remove(NS.Flyouts.At("ActionButton1"), 7)
+    NS.Flyouts.Remove(NS.Flyouts.At("ActionButton1"), 3)
+    flushAll()
+    if menu:IsShown() then tap("ESCAPE") end
+    check(order() == "505 101 503 504 502", "the flyout as it was again: " .. order())
     -- the cursor away from the plus and the flyout: it shuts as it was
     carry(506)
     p, tab = onPlus()
@@ -1990,9 +2075,10 @@ do
     W.mouseX, W.mouseY = middle(1)
     entry(one, 1).scripts.OnEnter(entry(one, 1))
     local back = Move.Preview()
-    check(back ~= nil and back.skip == 2 and back.n == 2 and back.gap == 3 and Move.Moving() == nil
-        and unitSink.menu[lengthKey] == fullLength,
-        "brought back over the open flyout, the preview of anything carried in begins, its old place left out")
+    check(back ~= nil and back.skip == 2 and back.n == 2 and back.gap == nil and Move.Moving() == nil
+        and unitSink.menu[lengthKey] == fullLength - placeSize,
+        "brought back over the open flyout, the preview of anything carried in begins, its old place left out and "
+        .. "no free place made: the strip stays a place shorter")
     back.tab.over, back.catcher.over = false, true
     Move.Tick(0.02)
     check(along(entry(one, 1)) == slot(1) and along(entry(one, 3)) == slot(2) and back.ghost.shown == false,
@@ -2007,8 +2093,9 @@ do
     W.mouseX, W.mouseY = (ax + bx) / 2, (ay + by) / 2
     Move.Tick(0.1)
     Move.Tick(0.1)
-    check(back.target == nil and back.gap == 2 and along(entry(one, 3)) ~= slot(2),
-        "between the first icon and the other, they part there")
+    check(back.target == nil and back.gap == 2 and along(entry(one, 3)) ~= slot(2)
+        and unitSink.menu[lengthKey] == fullLength,
+        "between the first icon and the other, they part there, and the strip has a place for it again")
     back.catcher.scripts.OnReceiveDrag(back.catcher)
     W.mouseDown = false
     Move.Tick(0.02)

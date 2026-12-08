@@ -53,7 +53,7 @@ end
 
 local function TakeDrop(tab)
     if not GetCursorInfo() then return end
-    -- its flyout open with a gap for it: into the gap, or in the place of the icon lit
+    -- its flyout open for it: into the gap if one has opened, in the place of the icon lit, or first, by the button
     local shown = ns.Move and ns.Move.Preview()
     if shown and shown.tab == tab then return ns.Move.PreviewDrop() end
     local entry = D.Carried()
@@ -149,8 +149,8 @@ local function LayPop(tab)
     pop.glow:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", Art.GLOW, -Art.GLOW)
 end
 
--- cursor on a tab: the slot grows, shows what goes in; on a button with a flyout, the flyout opens with a gap
--- for it (UI/Move.lua)
+-- cursor on a tab: the slot grows, shows what goes in; on a button with a flyout, the flyout opens for it, as it
+-- is: a gap opens only where the cursor then rests between two icons (UI/Move.lua)
 local function TabEnter(tab)
     local preview = ns.Move and ns.Move.Preview()
     if preview and preview.tab == tab then return end
