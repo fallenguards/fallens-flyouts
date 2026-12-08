@@ -571,7 +571,8 @@ KINDS.equipmentset = {
     Icon = function(name) return (select(2, GearInfo(name))) end,
     Usable = function(name) return GearInfo(name) ~= nil end,
     Tip = function(tip, name)
-        if tip.SetEquipmentSet then return tip:SetEquipmentSet(name) end
+        local id = GearInfo(name)
+        if id and tip.SetEquipmentSet then return tip:SetEquipmentSet(id) end
         tip:SetText(name)
     end,
     Macro = function(name) return "/equipset " .. name end,
