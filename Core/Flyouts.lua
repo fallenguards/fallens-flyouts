@@ -176,6 +176,30 @@ local BIND = [[
     owner:ClearBindings()
     local layers = owner:GetFrameRef("layers")
     local layer = layers and layers:GetAttribute("layer")
+    -- With "Press another ability's key to shut a flyout" on, the keys of the game's own bar buttons click a
+    -- button of the addon's while a flyout is open (F.OTHER tells of it). Bound first: a key that is also a
+    -- flyout's own, a shut key or one of the open flyout's picks is bound again below, and stays that. Not the
+    -- key of a button that holds a flyout of the game's own: that one opens at its button, by the game alone.
+    -- The key pressed last (`otherkey`) is the addon's button's until it is let go, the flyout shut by then. (A
+    -- name no other code here has: this is run inside the code of an opener's click too, which has a `kept` of
+    -- its own.)
+    do
+        local other = owner:GetAttribute("other") and owner:GetFrameRef("other")
+        if other and owner:GetAttribute("open") and not owner:GetAttribute("binding")
+            and not owner:GetAttribute("petbattle") then
+            for i = 1, owner:GetAttribute("akeys") or 0 do
+                local key = owner:GetAttribute("akey" .. i)
+                local slot = owner:GetAttribute("slot-" .. owner:GetAttribute("abtn" .. i))
+                if slot and GetActionInfo(slot) ~= "flyout"
+                    and not (layer and layers:GetAttribute("lkey" .. layer .. "_" .. key))
+                    and not (layers and layers:GetAttribute("hdown_" .. key)) then
+                    owner:SetBindingClick(true, key, other:GetName(), "k" .. i)
+                end
+            end
+        elseif other and otherkey then
+            owner:SetBindingClick(true, owner:GetAttribute("akey" .. otherkey), other:GetName(), "k" .. otherkey)
+        end
+    end
     for f = 1, owner:GetAttribute("units") or 0 do
         local name = owner:GetAttribute("opener" .. f)
         for i = 1, owner:GetAttribute("okeys" .. f) or 0 do
@@ -279,11 +303,18 @@ local HOST_WRAP = [[
     local mine = owner:GetAttribute("host-" .. self:GetName())
     -- With "Click elsewhere to shut a flyout" on, a press of the mouse on a bar button with no flyout shuts the
     -- open one, and the button does what it does (F.AWAY tells why this is done here). The mouse is on the
-    -- button: a key that clicks it, as some bars' keys do, shuts nothing.
-    if not mine and owner:GetAttribute("away") and owner:GetAttribute("open") and not owner:GetAttribute("binding")
-        and (button == "LeftButton" or button == "RightButton") and self:IsUnderMouse(true) then
-        armed, held, picked, own = nil, nil, nil, nil
+    -- button: a key that clicks it, as some bars' keys do, shuts nothing by that setting.
+    -- With "Press another ability's key to shut a flyout" on, such a key shuts the open one, and the button
+    -- does what it does: a click with the mouse not on the button, or one that is no mouse button's. (The keys
+    -- of the game's own bar buttons click no button, and come by the addon's own: F.OTHER.)
+    if not mine and owner:GetAttribute("open") and not owner:GetAttribute("binding") then
+        local on = self:IsUnderMouse(true)
+        local main = button == "LeftButton" or button == "RightButton"
+        local mouse = on and (main or button == "MiddleButton" or strmatch(button, "^Button%d+$"))
+        if (on and main and owner:GetAttribute("away")) or (not mouse and owner:GetAttribute("other")) then
+            armed, held, picked, own = nil, nil, nil, nil
 ]] .. SHUT .. BIND .. [[
+        end
     end
     if not mine or owner:GetAttribute("carrying") then
         if not mine and owner:GetAttribute("adrift") and PlayerInCombat() then
@@ -2899,6 +2930,8 @@ F.LiftWrapped = function(name) return reached[name] ~= nil and reached[name].lif
 local function Rebind()
     ClearOverrideBindings(root)
     Bars.KeyMap(true)
+    -- the keys of the game's own bar buttons, read with none of the addon's own bound
+    F.OtherKeys()
     for f = 1, used do
         local unit = units[f]
         local mods, plain, listed = {}, {}, 0
@@ -2992,6 +3025,8 @@ local function Rekey()
     end
     -- a key set or taken off in the game's key menu counts at once
     if Binds.State() ~= menuKeys then grown = true end
+    -- and so does a bar button's key that is another's now, with those keys listed for the secure code
+    if F.OtherStale() then grown = true end
     if not grown and GetTime() < patient then return end
     local was = Signature()
     Carry()
@@ -3244,6 +3279,7 @@ function F.Apply()
     root:SetAttribute("twice", F.Twice() or nil)
     F.PageWrap()
     F.AwayWrap()
+    F.OtherWrap()
     F.CloseWrap(true)
     for lead in pairs(mains) do
         if not leads[lead] then root:SetAttribute("main-" .. lead, nil) end
@@ -3723,6 +3759,171 @@ do
         local function Ours(k) return tostring(GetBindingAction(k, true)):find(AWAY, 1, true) ~= nil end
         if key then return Ours(key) end
         return Ours("BUTTON1") or Ours("BUTTON2")
+    end
+end
+
+-- The key of another bar button shuts an open flyout, with the setting on, and does what it does.
+-- A player's ask (2026-12-08): "example: layout on R, has two spells bound to R and T. 1. Pressed R 2. Layout
+-- opens 3. Player decided against using any abilities in the layout 4. Pressed E (different ability, keybind
+-- unrelated to the current open layout) 5. Layout closes by itself".
+-- A key of the game's own bar buttons runs a command of the game's (ACTIONBUTTON3 and the like): no button is
+-- clicked, no script of anyone's runs, and secure code is told nothing of it (ActionButton.lua, ActionButtonDown
+-- and TryUseActionButton: the game's handler is called straight). So for that one press the key has to be the
+-- addon's, as an open flyout's own keys are. While a flyout is open each such key clicks one button of the
+-- addon's (BIND). That button shuts the flyout and does the key's own work: it uses what the key's bar button
+-- holds, by the game's own action for a bar slot, the kind its bar buttons have ("action"):
+--   on the press or on the release, as the game's setting for it says (the button has none of its own), and on
+--     the unit the game's self cast, focus cast and Mouseover Cast pick, as on the bar button;
+--   its release ends an ability that is held and let go, as the bar button's does ("typerelease");
+--   the bar button looks pressed while the key is down: by addon code, after each click.
+-- What that one press does not do is repeat while the key is held, with the game's Press and Hold Casting on:
+-- the game repeats only a press that came by its own command (SecureTemplates.lua, isKeyPress).
+-- The slot is the bar button's own at that click: the root's "slot-<name>", which follows the turns of Action
+-- Bar 1 (F.PAGE). A button that holds a flyout of the game's own is left to the game: opened by this button it
+-- would stand where this button does, off the screen.
+-- A KEY HELD DOWN ALREADY as a flyout opens: the game looks a key up again as it is let go, so its release comes
+-- to the addon's button with no press of its own before it. That release shuts nothing, and does a release's
+-- own work as above: an ability held is let go of, and the bar button's pressed look is taken off.
+-- The key pressed stays the addon's until it is let go, the flyout shut by then (`otherkey`, in BIND): its release
+-- comes here whichever way the client sends a release, and the game is handed no release without its press.
+-- Keys that do anything else (moving, the camera, a target, a window) are never the addon's: such a key, down
+-- as it was taken, would never be let go of as far as the game is told.
+-- Bars whose keys click their own buttons need none of this: the click itself is told (HOST_WRAP).
+-- The button is made once, out of a fight, the first time the setting is on. It stands off the screen: nothing
+-- of it is seen, and the mouse is never on it.
+do
+    local OTHER, other = "FallensFlyoutsOther", nil
+    -- what the secure code was last told of the keys, each written again only where it changed
+    local told, refs = {}, {}
+    -- The button's own code, before each of its clicks: named "k<i>" for the i-th key of the list (F.OtherKeys).
+    -- It answers with the name the game's own key press has for a bar button, the left mouse button's, so that
+    -- a macro there reads the same; false, and nothing is used, for a key of no button.
+    F.OTHER = [[
+        local at = strmatch(button, "^k(%d+)$")
+        local name = at and owner:GetAttribute("abtn" .. at)
+        if not name then return false end
+        if down then
+            if owner:GetAttribute("open") and not owner:GetAttribute("binding") then
+                armed, held, picked, own = nil, nil, nil, nil
+]] .. SHUT .. [[
+            end
+            -- (a turn of the mouse wheel has no release to wait for)
+            otherkey = not strfind(owner:GetAttribute("akey" .. at), "MOUSEWHEEL", 1, true) and at or nil
+]] .. BIND .. [[
+        elseif otherkey == at then
+            otherkey = nil
+]] .. BIND .. [[
+        end
+        local slot = owner:GetAttribute("slot-" .. name)
+        if not slot or GetActionInfo(slot) == "flyout" then return false end
+        self:SetAttribute("action", slot)
+        -- an ability that is held and let go is used on the press whatever the game's setting, as on its button
+        local bar = owner:GetFrameRef("bar-" .. name)
+        self:SetAttribute("pressAndHoldAction", bar and bar:GetAttribute("pressAndHoldAction") or nil)
+        return "LeftButton"
+    ]]
+    -- After each click, by addon code: the key's bar button looks pressed while the key is down, as it does at
+    -- the game's own press; and whoever listens is told (the dev folder's log).
+    local function After(_, button, down)
+        local at = type(button) == "string" and button:match("^k(%d+)$")
+        local name = at and root:GetAttribute("abtn" .. at)
+        local bar = name and _G[name]
+        if type(bar) == "table" and type(bar.SetButtonState) == "function" then
+            bar:SetButtonState(down and "PUSHED" or "NORMAL")
+        end
+        Tell("other", name, down, at and root:GetAttribute("akey" .. at))
+    end
+    local function Make()
+        local frame = CreateFrame("Button", OTHER, UIParent, "SecureActionButtonTemplate")
+        frame:SetSize(1, 1)
+        frame:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -8, 8)
+        frame:RegisterForClicks("AnyDown", "AnyUp")
+        -- the kind of action and of release that the game's bar buttons have, and their ways to pick a unit
+        frame:SetAttribute("type", "action")
+        frame:SetAttribute("typerelease", "actionrelease")
+        frame:SetAttribute("checkselfcast", true)
+        frame:SetAttribute("checkfocuscast", true)
+        frame:SetAttribute("checkmouseovercast", true)
+        root:WrapScript(frame, "OnClick", F.OTHER)
+        frame:SetScript("PostClick", After)
+        root:SetFrameRef("other", frame)
+        other = frame
+    end
+    -- at each layout, out of a fight: the secure code is told of the setting
+    function F.OtherWrap()
+        if InCombatLockdown() or not root then return end
+        local on = F.Other()
+        if on and not other then Make() end
+        -- turned off: no key is kept for a release
+        if not on and root:GetAttribute("other") then root:Execute("otherkey = nil") end
+        root:SetAttribute("other", on or nil)
+    end
+    -- At each reading of the keys, out of a fight, with none of the addon's own bound: the keys of the game's
+    -- own bar buttons as they are now, listed for the secure code with each one's button. Not the keys our key
+    -- layers addon holds layers with. With the setting off the list is empty.
+    function F.OtherKeys()
+        if InCombatLockdown() or not root then return end
+        local n = 0
+        if F.Other() then
+            local hold = HoldKeys()
+            for _, one in ipairs(Bars.ClientKeys()) do
+                if not hold[one.key] then
+                    n = n + 1
+                    local now = one.key .. " " .. one.name
+                    if told[n] ~= now then
+                        told[n] = now
+                        root:SetAttribute("akey" .. n, one.key)
+                        root:SetAttribute("abtn" .. n, one.name)
+                    end
+                    if not refs[one.name] then
+                        refs[one.name] = true
+                        root:SetFrameRef("bar-" .. one.name, _G[one.name])
+                    end
+                end
+            end
+        end
+        if told.count ~= n then
+            told.count = n
+            root:SetAttribute("akeys", n)
+        end
+    end
+    -- Whether a key is the addon's button's now (as F.AwayHeld says of the mouse buttons).
+    function F.OtherHeld(key) return tostring(GetBindingAction(key, true)):find(OTHER, 1, true) ~= nil end
+    -- Whether the keys of the game's own bar buttons are no longer as the secure code was told: asked when the
+    -- game says keys changed, of a reading made with the addon's own keys bound (Rekey). A key that clicks a
+    -- flyout's opener or the addon's button just now is the addon's for the moment, and says nothing. A key
+    -- listed for a button it no longer presses would use that button's ability at its next press with a flyout
+    -- open: the keys are bound afresh for it at once, whatever else stayed as it was.
+    function F.OtherStale()
+        local seen = {}
+        if F.Other() then
+            local hold = HoldKeys()
+            for _, one in ipairs(Bars.ClientKeys()) do
+                if not hold[one.key] then seen[one.key] = one.name end
+            end
+        end
+        for i = 1, told.count or 0 do
+            local key, name = told[i]:match("^(%S+) (%S+)$")
+            if seen[key] == name then
+                seen[key] = nil
+            else
+                local does = tostring(GetBindingAction(key, true))
+                if not (does:find(OTHER, 1, true) or does:find(OPENER, 1, true)) then return true end
+            end
+        end
+        return next(seen) ~= nil
+    end
+    -- In a pet battle the bars' keys are the battle's (ActionButton.lua, CheckPetActionButtonEvent): none is the
+    -- addon's there, and a flyout open as one begins is shut.
+    local battles = CreateFrame("Frame")
+    battles:SetScript("OnEvent", function(_, event)
+        if not root or InCombatLockdown() then return end
+        local begun = event == "PET_BATTLE_OPENING_START"
+        root:SetAttribute("petbattle", begun or nil)
+        if begun and F.Other() and F.Open() then F.Shut() end
+    end)
+    for _, event in ipairs({ "PET_BATTLE_OPENING_START", "PET_BATTLE_CLOSE" }) do
+        pcall(battles.RegisterEvent, battles, event)
     end
 end
 
@@ -4304,6 +4505,20 @@ function F.SetAway(on)
     local data = P.Data()
     if not data then return false end
     data.away = on and true or nil
+    F.Apply()
+    return true
+end
+-- Whether the key of another bar button shuts an open flyout (F.OTHER): the profile's, off unless turned on, as
+-- the game's own flyouts stay open until their button or Escape.
+function F.Other()
+    local data = P.Data()
+    return data ~= nil and data.other == true
+end
+function F.SetOther(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.other = on and true or nil
     F.Apply()
     return true
 end

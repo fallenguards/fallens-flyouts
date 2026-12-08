@@ -50,6 +50,10 @@ local TEXT = {
     keyOwn = "This is the icon's own key in this flyout.",
     keySpot = "This is the key of its spot, the same in every flyout.",
     general = "General",
+    -- What shuts an open flyout has a heading of its own, under General: the two boxes for it and the slider.
+    -- His words (2026-12-08), with those spread among General's boxes: "why don't we group all things related to
+    -- closing a flyout better though? stop maaking a mess of the settings."
+    closing = "Closing a flyout",
     -- the Controller page: its name in the game's list, and its first words, for nobody to take it for the
     -- way a flyout is made
     pad = "Controller",
@@ -112,6 +116,12 @@ local TEXT = {
     awayTip = "With a flyout open, a left or right click anywhere off it shuts it, and the click still does what "
         .. "it would. In combat, that one click on the game world targets what is under the mouse (left) or turns "
         .. "the camera while held (right), and does no more.",
+    -- A player's ask (2026-12-08): with a flyout open and nothing wanted from it, the key of a different ability
+    -- pressed, and the flyout "closes by itself". The key still does what it does (F.OTHER in Core/Flyouts.lua).
+    other = "Press another ability's key to shut a flyout",
+    otherTip = "With a flyout open, pressing the key of another action bar button shuts it, and that button is "
+        .. "used as its key always uses it. Keys that move you, turn the camera, or pick a target shut nothing. "
+        .. "With Press and Hold Casting on, that one press does not repeat while held.",
     hints = "Show hints in tooltips",
     hintsTip = "A gray line at the foot of a flyout's tooltips says what a click or a button does there: a "
         .. "right-click on its bar button to change what the button shows and its name, a drag to move an "
@@ -304,6 +314,7 @@ function A.Refresh()
         w.twice:SetChecked(F.Twice())
         w.last:SetChecked(F.ShowLast())
         w.away:SetChecked(F.Away())
+        w.other:SetChecked(F.Other())
         w.hints:SetChecked(ns.Profiles.Hints())
         w.syncing = true
         w.close:SetValue(F.CloseAfter() or 0)
@@ -585,6 +596,13 @@ function A.Away(on)
     A.Refresh()
 end
 
+-- the key of another bar button shuts an open flyout, or only its button, its key and Escape do
+function A.Other(on)
+    local ok, why = F.SetOther(on)
+    if not ok and why then ns.Warn(why) end
+    A.Refresh()
+end
+
 -- Ticked on, it asks first, saying in red what it costs: the key that opened a flyout no longer shuts it.
 -- His words (2026-11-24): "with the double click to cast last setting, i just realized that goes against
 -- the flow of the key toggling the flyout in the first place. so i think we need a popup warning in red
@@ -684,7 +702,8 @@ local function Watch()
     end)
 end
 
--- On the addon's page, under the size: General, the settings for every flyout, then the keys of each flyout.
+-- On the addon's page, under the size: General, the settings for every flyout; what shuts an open flyout, under
+-- a heading of its own; then the keys of each flyout.
 function A.Build(page, above, scrolled)
     if page.arrange then return end
     panel, holder = page, scrolled or page
@@ -694,35 +713,51 @@ function A.Build(page, above, scrolled)
     -- box and words of the first, measured at this client's size of text, so every row lines up.
     -- His snip (2026-11-25): "ugly. pls have fixed columns, not this mess where one option appears direcrtly asfter
     -- another causing misalignment"
-    local rows = {
-        { { "ranks", TEXT.ranks, TEXT.ranksTip, A.Ranks }, { "hide", TEXT.hide, TEXT.hideTip, A.Hide } },
-        { { "twice", TEXT.twice, TEXT.twiceTip, A.AskTwice }, { "last", TEXT.last, TEXT.lastTip, A.Last } },
-        { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints }, { "away", TEXT.away, TEXT.awayTip, A.Away } },
+    -- The boxes stand in groups, each under its heading and all in the same two columns: General, then what shuts
+    -- an open flyout (TEXT.closing tells why that has a heading of its own).
+    local groups = {
+        { head = general, rows = {
+            { { "ranks", TEXT.ranks, TEXT.ranksTip, A.Ranks }, { "hide", TEXT.hide, TEXT.hideTip, A.Hide } },
+            { { "twice", TEXT.twice, TEXT.twiceTip, A.AskTwice }, { "last", TEXT.last, TEXT.lastTip, A.Last } },
+            { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints } },
+        } },
+        { text = TEXT.closing, rows = {
+            { { "away", TEXT.away, TEXT.awayTip, A.Away }, { "other", TEXT.other, TEXT.otherTip, A.Other } },
+        } },
     }
     local cells, widest = {}, 0
-    for r, row in ipairs(rows) do
-        for c, spec in ipairs(row) do
-            local box, label = Check(holder, spec[2], spec[3], spec[4], nil, general)
-            w[spec[1]] = box
-            cells[#cells + 1] = { box = box, row = r, column = c }
-            if c == 1 then widest = math.max(widest, (box:GetWidth() or 0) + (label:GetStringWidth() or 0)) end
+    for g, group in ipairs(groups) do
+        for r, row in ipairs(group.rows) do
+            for c, spec in ipairs(row) do
+                local box, label = Check(holder, spec[2], spec[3], spec[4], nil, general)
+                w[spec[1]] = box
+                cells[#cells + 1] = { box = box, group = g, row = r, column = c }
+                if c == 1 then widest = math.max(widest, (box:GetWidth() or 0) + (label:GetStringWidth() or 0)) end
+            end
         end
     end
     local second, step = widest + GAP * 4, (w.ranks:GetHeight() or 0) + GAP / 2
     for _, cell in ipairs(cells) do
+        local group = groups[cell.group]
+        -- a heading after the first stands under the last row of the group before it, at the same edge
+        if not group.head then group.head = Head(holder, group.text, groups[cell.group - 1].last, -GAP * 2.5) end
         cell.box:ClearAllPoints()
-        cell.box:SetPoint("TOPLEFT", general, "BOTTOMLEFT", cell.column == 1 and 0 or second,
+        cell.box:SetPoint("TOPLEFT", group.head, "BOTTOMLEFT", cell.column == 1 and 0 or second,
             -GAP - (cell.row - 1) * step)
+        if cell.column == 1 then group.last = cell.box end
     end
+    w.closing = groups[2].head
     w.twice.warn = TEXT.twiceWarn
-    -- A flyout left open closes by itself: one row under the boxes, its name and the game's slider as the page's
-    -- others, "Never" at its low end and whole seconds after. The row tells of itself as the boxes do.
+    -- A flyout left open closes by itself: one row under the boxes for what shuts a flyout, its name and the game's
+    -- slider as the page's others, "Never" at its low end and whole seconds after. The row tells of itself as the
+    -- boxes do.
     local closeLabel
     w.close, closeLabel = ns.OptionsSlider(holder, TEXT.close, 0, F.WAIT_HIGH, 1, A.Close, function(value)
         local n = math.floor((tonumber(value) or 0) + 0.5)
         return n < 1 and TEXT.never or TEXT.seconds:format(n)
     end)
-    closeLabel:SetPoint("TOPLEFT", w.hints, "BOTTOMLEFT", 4, -GAP * 2)
+    closeLabel:SetPoint("TOPLEFT", w.away, "BOTTOMLEFT", 4, -GAP * 2)
+    w.closeLabel = closeLabel
     -- its tip, as a box's: shown over the slider itself
     w.close.tip = TEXT.closeTip
     if w.close.Slider and w.close.Slider.HookScript then

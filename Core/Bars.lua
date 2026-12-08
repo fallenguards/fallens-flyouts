@@ -92,6 +92,22 @@ local function ClientCommand(name)
     end
 end
 
+-- The keys that press the game's own bar buttons by the game's own commands now, each with its button's name,
+-- in the order of the bars. A key another addon has taken for a button of its own presses that button, and is
+-- not among them. Read off the last reading of the keys (B.KeyMap).
+function B.ClientKeys()
+    local map, out = B.KeyMap(), {}
+    for _, bar in ipairs(CLIENT_BARS) do
+        for i = 1, 12 do
+            local name = bar[1] .. i
+            if type(_G[name]) == "table" then
+                for _, key in ipairs(map[bar[2] .. i] or {}) do out[#out + 1] = { key = key, name = name } end
+            end
+        end
+    end
+    return out
+end
+
 function B.Slot(button)
     local slot = button.action
     if type(slot) ~= "number" or slot <= 0 then slot = button:GetAttribute("action") end

@@ -8222,6 +8222,20 @@ do
         "the second column starts at one place on every row, past the widest of the first: " .. tostring(x(w.hide)))
     check(y(w.ranks) == y(w.hide) and y(w.twice) == y(w.last) and y(w.hints) < y(w.twice) and y(w.twice) < y(w.ranks),
         "each row a pair: ranks and items, then the two of the last one used, then hints")
+    -- His words (2026-12-08), with the boxes for what shuts a flyout spread among General's: "why don't we group
+    -- all things related to closing a flyout better though? stop maaking a mess of the settings."
+    check(w.closing ~= nil and w.closing.text == "Closing a flyout" and w.closing.point[2] == w.hints
+        and w.closing.point[4] == 0 and w.hints.point[2] ~= w.closing and w.ranks.point[2] == w.hints.point[2],
+        "what shuts an open flyout has a heading of its own, under General's last box and at the same edge: "
+        .. tostring(w.closing and w.closing.text))
+    check(w.away.point[2] == w.closing and w.other.point[2] == w.closing and x(w.away) == 0
+        and x(w.other) == x(w.hide) and y(w.away) == y(w.other),
+        "under it stand the two boxes for it, a click elsewhere and another ability's key, in the same two columns")
+    check(w.closeLabel ~= nil and w.closeLabel.point[2] == w.away and w.closeLabel.text == "Close a flyout left open",
+        "and under those the slider for a flyout left open: all that shuts a flyout is in one place")
+    for _, name in ipairs({ "ranks", "hide", "twice", "last", "hints" }) do
+        if w[name].point[2] == w.closing then check(false, "General's box " .. name .. " stands under General") end
+    end
 end
 
 print("a flyout left open closes by itself after the time set: by its key as by a click, in a fight as out of one")
@@ -10113,12 +10127,12 @@ do
         .. "mouse buttons the addon's " .. tostring(quick) .. ", open " .. openOn())
     F.Binding(false)
 
-    -- the box on the addon's page: in the second column of the third row, and ticking it is the setting
+    -- the box on the addon's page: first under the heading for what shuts a flyout, and ticking it is the setting
     NS.ProfileUI.Build()
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
-    check(w.away ~= nil and w.away.point[4] == w.hide.point[4] and w.away.point[5] == w.hints.point[5] and w.away:GetChecked(),
-        "its box stands beside the hints box, under the second column, ticked while it is on")
+    check(w.away ~= nil and w.away.point[2] == w.closing and w.away.point[4] == 0 and w.away:GetChecked(),
+        "its box stands first under the heading for what shuts a flyout, ticked while it is on")
     w.away.checked = false
     w.away.scripts.OnClick(w.away)
     check(not F.Away() and not w.away:GetChecked() and not taken() and root().attrs.away == nil,
@@ -10134,6 +10148,372 @@ do
     for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
     F.Apply()
     for _ = 1, 4 do flushAll() end
+end
+
+print("the key of another bar button shuts an open flyout, with the setting on, and that button is used")
+do
+    -- A player's ask (2026-12-08): "example: layout on R, has two spells bound to R and T. 1. Pressed R 2. Layout
+    -- opens 3. Player decided against using any abilities in the layout 4. Pressed E (different ability, keybind
+    -- unrelated to the current open layout) 5. Layout closes by itself". A key of the game's own bar buttons runs a
+    -- command of the game's and clicks nothing, so while a flyout is open it clicks a button of the addon's: that
+    -- one shuts the flyout and uses what the key's bar button holds. Each case is run from the same start, out of
+    -- a fight and in one, and the two ends are held to each other.
+    local F = NS.Flyouts
+    W.placed = W.placed or {}
+    W.base["9"], W.base["0"], W.base["-"] = "ACTIONBUTTON9", "ACTIONBUTTON10", "ACTIONBUTTON11"
+    local ten = W.frames.ActionButton10
+    local T = {}
+    -- the same start each time: a flyout of three on button 9, an ability alone on button 10, a flyout of two on
+    -- button 11, none open, nothing carried
+    function T.start()
+        W.combat = false
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+        W.placed[9], W.placed[10], W.placed[11] = 9801, 9850, 9860
+        for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+        F.Apply()
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+        stack("ActionButton11", 9861)
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        rebound()
+        for _ = 1, 4 do flushAll() end
+    end
+    function T.fight(on)
+        if on then
+            W.guard = true
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+            flushAll()
+        else
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 6 do flushAll() end
+            W.guard = nil
+        end
+    end
+    function T.openOn()
+        for _, unit in ipairs(F.Units()) do
+            if unit.menu:IsShown() then return unit.host and unit.host:GetName() or "no button" end
+        end
+        return "none"
+    end
+    function T.does(key) return GetBindingAction(key, true) end
+    function T.since(n)
+        local cast = {}
+        for i = n + 1, #W.casts do cast[#cast + 1] = W.casts[i] end
+        return table.concat(cast, " ")
+    end
+    -- The flyout on button 9 opened by its key, then one key pressed and let go: what is open, what was used and
+    -- how button 10 looks, with the key down and with it up again; and whose the key is at each.
+    function T.run(inFight, key)
+        T.start()
+        if inFight then T.fight(true) end
+        tap("9")
+        local casts, opened, was = #W.casts, T.openOn(), F.OtherHeld(key)
+        press(key)
+        local down = ("open %s, used [%s], button 10 %s, the key the addon's %s"):format(T.openOn(), T.since(casts),
+            ten:GetButtonState(), tostring(F.OtherHeld(key)))
+        release(key)
+        local up = ("open %s, used [%s], button 10 %s, the key does %s, the key 2 an icon's %s"):format(T.openOn(),
+            T.since(casts), ten:GetButtonState(), T.does(key),
+            tostring(T.does("2"):find("FallensFlyoutsEntry", 1, true) ~= nil))
+        local out = ("opened %s, the key the addon's %s; down: %s; up: %s"):format(opened, tostring(was), down, up)
+        if T.openOn() ~= "none" then tap("9") end
+        for _ = 1, 2 do flushAll() end
+        if inFight then T.fight(false) end
+        return out
+    end
+    local kept = "opened ActionButton9, the key the addon's false; down: open ActionButton9, used [bar:ACTIONBUTTON10], "
+        .. "button 10 PUSHED, the key the addon's false; up: open ActionButton9, used [bar:ACTIONBUTTON10], button 10 "
+        .. "NORMAL, the key does ACTIONBUTTON10, the key 2 an icon's true"
+    local shut = "opened ActionButton9, the key the addon's true; down: open none, used [action:10], button 10 PUSHED, "
+        .. "the key the addon's true; up: open none, used [action:10], button 10 NORMAL, the key does ACTIONBUTTON10, "
+        .. "the key 2 an icon's false"
+
+    -- off, as shipped: the key is the game's own, and the flyout stays open through it
+    T.start()
+    check(not F.Other() and W.frames.FallensFlyoutsOther == nil and root().attrs.other == nil
+        and (root().attrs.akeys or 0) == 0,
+        "off as shipped: no button is made for it, and the secure code is told of no bar button's key")
+    local calm, fought = T.run(false, "0"), T.run(true, "0")
+    check(calm == kept and fought == calm,
+        "with the setting off the key of another bar button leaves the flyout open, and is the game's own: " .. calm
+        .. " | " .. fought)
+
+    T.start()
+    check(F.SetOther(true) and F.Other() and root().attrs.other == true, "the setting turned on")
+    local frame = W.frames.FallensFlyoutsOther
+    check(frame ~= nil and frame.otype == "Button" and frame.template == "SecureActionButtonTemplate"
+        and frame.allOf == nil and frame.w == 1 and frame.h == 1,
+        "on, the addon has one small button of the game's secure kind, laid over nothing")
+    check(frame.attrs.type == "action" and frame.attrs.typerelease == "actionrelease" and frame.attrs.useOnKeyDown == nil
+        and frame.attrs.checkselfcast == true and frame.attrs.checkfocuscast == true
+        and frame.attrs.checkmouseovercast == true,
+        "its action is the game's own for a bar slot, with a bar button's release and a bar button's ways to pick a "
+        .. "unit; whether it acts on the press or the release is left to the game's setting")
+    check((root().attrs.akeys or 0) > 0 and T.does("0") == "ACTIONBUTTON10" and T.does("E") == "ACTIONBUTTON1",
+        "the secure code is told the bar buttons' keys, and with no flyout open every one is the game's own: "
+        .. tostring(root().attrs.akeys) .. " keys")
+
+    -- the ask itself: the flyout shuts, and the key's button is used, once, as by its own key
+    calm, fought = T.run(false, "0"), T.run(true, "0")
+    check(calm == shut, "out of a fight the key of another bar button shuts the flyout and uses that button once; the "
+        .. "button looks pressed while the key is down; let go, the key is the game's again: " .. calm)
+    check(fought == calm, "in a fight the same: " .. fought)
+    T.start()
+    T.fight(true)
+    tap("9")
+    press("0")
+    check(W.casts[#W.casts] == "action:10" and W.castButtons[#W.casts] == "LeftButton",
+        "what the button holds is used under the name the game's own key press has, the left button's: "
+        .. tostring(W.castButtons[#W.casts]))
+    release("0")
+    local casts = #W.casts
+    tap("0")
+    check(#W.casts == casts + 1 and W.casts[#W.casts] == "bar:ACTIONBUTTON10",
+        "the next press of that key is the game's own: " .. T.since(casts))
+    T.fight(false)
+
+    -- whose each key is while a flyout is open
+    T.start()
+    tap("9")
+    check(F.OtherHeld("0") and F.OtherHeld("E") and F.OtherHeld("CTRL-6"),
+        "with a flyout open the keys of the other bar buttons are the addon's button's, one with a modifier too")
+    check(not F.OtherHeld("1") and not F.OtherHeld("2") and not F.OtherHeld("3")
+        and T.does("2"):find("FallensFlyoutsEntry", 1, true) ~= nil,
+        "the open flyout's own icon keys stay its icons', though they are bar buttons' keys as well")
+    check(not F.OtherHeld("9") and not F.OtherHeld("-") and not F.OtherHeld("ESCAPE") and opener("-") ~= nil,
+        "its own key, another flyout's key and the key that shuts it stay what they are")
+    check(T.does("SPACE") == "JUMP", "a key that does anything else is never the addon's: " .. T.does("SPACE"))
+    tap("9")
+    check(not F.OtherHeld("0") and not F.OtherHeld("E") and T.does("0") == "ACTIONBUTTON10",
+        "shut by its own key, every key is given back")
+
+    -- with the game's "cast on key down" off the button is used on the release, once
+    T.start()
+    T.fight(true)
+    W.keyUp = true
+    tap("9")
+    casts = #W.casts
+    press("0")
+    local atPress, openAtPress = T.since(casts), T.openOn()
+    release("0")
+    check(openAtPress == "none" and atPress == "" and T.since(casts) == "action:10",
+        ("with the game set to act on a key's release the flyout shuts on the press and the button is used on the "
+        .. "release, once: at the press open %s, used [%s]; after the release used [%s]"):format(openAtPress, atPress,
+        T.since(casts)))
+    W.keyUp = nil
+    T.fight(false)
+
+    -- A key held down already as a flyout opens: its release shuts nothing, the ability held by it is let go of,
+    -- by the addon's button where the release comes to it and by the game where it does not, and the bar button's
+    -- pressed look is taken off.
+    T.start()
+    T.fight(true)
+    W.holdCast = true
+    press("0")
+    local pressed = ten:GetButtonState()
+    tap("9")
+    casts = #W.casts
+    local let = #(W.releases or {})
+    release("0")
+    local by = MODEL == "captured" and "bar:ACTIONBUTTON10" or "action:10"
+    check(pressed == "PUSHED" and T.openOn() == "ActionButton9" and #W.casts == casts and #W.releases == let + 1
+        and W.releases[#W.releases] == by and ten:GetButtonState() == "NORMAL",
+        ("a key held as the flyout opened, let go: the flyout stays open, nothing is used, the ability it held is let "
+        .. "go of once (%s) and its button no longer looks pressed: open %s, button 10 %s"):format(
+        tostring(W.releases[#W.releases]), T.openOn(), ten:GetButtonState()))
+    tap("9")
+    W.holdCast = nil
+    T.fight(false)
+
+    -- bars whose keys click their own buttons: the click itself is told, and shuts the flyout; a click of the
+    -- mouse on a bar button is no key, and shuts nothing by this setting
+    T.start()
+    T.fight(true)
+    tap("9")
+    casts = #W.casts
+    click(ten, true, "Keybind"); click(ten, false, "Keybind")
+    check(T.openOn() == "none" and T.since(casts) == "bar:ActionButton10",
+        "a key that clicks its bar button, as some bars' keys do, shuts the flyout, and the button does what it does: "
+        .. "open " .. T.openOn() .. ", used [" .. T.since(casts) .. "]")
+    tap("9")
+    mousePress(ten, "LeftButton")
+    check(T.openOn() == "ActionButton9", "a click of the mouse on that button leaves the flyout open, with only this "
+        .. "setting on: open " .. T.openOn())
+    tap("9")
+    T.fight(false)
+
+    -- a button that holds a flyout of the game's own: its key is left to the game, which opens that one at its button
+    T.start()
+    W.placed[10] = { "flyout", 11 }
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    for _ = 1, 2 do flushAll() end
+    tap("9")
+    check(F.OtherHeld("E") and not F.OtherHeld("0") and T.does("0") == "ACTIONBUTTON10",
+        "the key of a button that holds a flyout of the game's own stays the game's: " .. T.does("0"))
+    tap("9")
+    W.placed[10] = 9850
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    for _ = 1, 2 do flushAll() end
+
+    -- a key given to something else in the game's key menu is no bar button's key from then on, at once
+    T.start()
+    W.base["0"] = "JUMP"
+    rebound()
+    tap("9")
+    check(not F.OtherHeld("0") and T.does("0") == "JUMP" and F.OtherHeld("E"),
+        "a key that no longer presses a bar button is not taken: it does " .. T.does("0"))
+    tap("9")
+    W.base["0"] = "ACTIONBUTTON10"
+    rebound()
+    tap("9")
+    check(F.OtherHeld("0"), "set back on its bar button, it is taken again while a flyout is open")
+    tap("9")
+
+    -- in the game's Quick Keybind Mode a flyout is open to have keys set: no bar button's key is taken
+    T.start()
+    F.Binding(true)
+    F.Show(select(2, F.At("ActionButton9")).index)
+    check(T.openOn() == "ActionButton9" and not F.OtherHeld("0") and not F.OtherHeld("E"),
+        "in Quick Keybind Mode no bar button's key is the addon's while a flyout is open")
+    F.Shut()
+    F.Binding(false)
+
+    -- in a pet battle the bars' keys are the battle's
+    T.start()
+    tap("9")
+    fire("PET_BATTLE_OPENING_START")
+    local shutByBattle = T.openOn()
+    tap("9")
+    check(shutByBattle == "none" and T.openOn() == "ActionButton9" and not F.OtherHeld("0"),
+        "a pet battle begun shuts the open flyout, and in one no bar button's key is taken: open after it began "
+        .. shutByBattle)
+    tap("9")
+    fire("PET_BATTLE_CLOSE")
+    tap("9")
+    check(F.OtherHeld("0"), "the battle over, the keys are taken again while a flyout is open")
+    tap("9")
+
+    -- our key layers addon: a key it holds a layer with is never taken, nor one its layer has just now, nor one
+    -- held down for a layer
+    local theirs = CreateFrame("Frame", "TestOtherLayersRoot", UIParent, "SecureHandlerBaseTemplate")
+    FallensFlyouts_Layers({ Held = function() return false end, HoldKeys = function() return { "E" } end,
+        Root = function() return theirs end })
+    theirs.attrs.layer, theirs.attrs.lkey1_0, theirs.attrs["hdown_CTRL-6"] = 1, true, true
+    T.start()
+    tap("9")
+    check(not F.OtherHeld("E") and not F.OtherHeld("0") and not F.OtherHeld("CTRL-6") and F.OtherHeld("Q"),
+        "a key our key layers addon holds a layer with, one its layer has and one held down for a layer are left to it")
+    tap("9")
+    theirs.attrs.layer, theirs.attrs.lkey1_0, theirs.attrs["hdown_CTRL-6"] = nil, nil, nil
+    FallensFlyouts_Layers({ Held = function() return false end, HoldKeys = function() return {} end,
+        Root = function() return theirs end })
+
+    -- the box on the addon's page: beside the box for a click elsewhere, under the heading for what shuts a flyout
+    T.start()
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    local w = NS.ProfileUI.panel.arrange
+    check(w.other ~= nil and w.other.point[2] == w.closing and w.other.point[4] == w.hide.point[4]
+        and w.other.point[5] == w.away.point[5] and w.other:GetChecked(),
+        "its box stands beside the box for a click elsewhere, under the same heading, ticked while it is on")
+    w.other.checked = false
+    w.other.scripts.OnClick(w.other)
+    check(not F.Other() and not w.other:GetChecked() and root().attrs.other == nil and root().attrs.akeys == 0,
+        "unticked, the setting is off and the secure code is told of no bar button's key")
+    calm, fought = T.run(false, "0"), T.run(true, "0")
+    check(calm == kept and fought == calm, "off again, the key of another bar button leaves the flyout open: " .. calm)
+
+    W.cursor = nil
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9], W.placed[10], W.placed[11] = false, false, false
+    for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+
+    -- The key that opened a flyout and is one of its own icon keys too, held down through a pick and let go: no
+    -- bar button's key is left the addon's, and nothing raises an error. (The opener's own code has a `kept` of its
+    -- own, and the code that binds the keys runs inside it.)
+    -- A flyout of two on button 2, opened by the key 2, which is the key of its second spot as well.
+    T.start()
+    F.SetOther(true)
+    W.placed[2] = 9870
+    fire("ACTIONBAR_SLOT_CHANGED", 2)
+    F.Apply()
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    stack("ActionButton2", 9871)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    local errors = #W.caught
+    T.fight(true)
+    press("2")
+    local held = T.openOn()
+    tap("1")
+    release("2")
+    local left = {}
+    for _, key in ipairs({ "1", "2", "3", "E", "Q", "0", "CTRL-6" }) do
+        if F.OtherHeld(key) then left[#left + 1] = key end
+    end
+    check(held == "ActionButton2" and T.openOn() == "none" and #W.caught == errors and #left == 0,
+        ("a flyout held open by a key that is one of its icon keys, an icon picked and the key let go: the flyout "
+        .. "shuts, no bar button's key is left the addon's and nothing raises an error: opened %s, open %s, keys "
+        .. "left the addon's [%s], %d errors"):format(held, T.openOn(), table.concat(left, " "), #W.caught - errors))
+    T.fight(false)
+    F.SetOther(false)
+    W.cursor = nil
+    all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[2], W.placed[9], W.placed[10], W.placed[11] = false, false, false, false
+    for _, slot in ipairs({ 2, 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+
+    -- Action Bar 1 turned to another page in a fight, as by a druid's form: the key uses what its button holds on
+    -- the page in view
+    login("Player-1-0000000Y")
+    F = NS.Flyouts
+    W.placed = W.placed or {}
+    W.placed[3], W.placed[97], W.placed[98], W.placed[99] = 9870, 6807, 6795, 6800
+    stack("ActionButton2", 501)
+    rebound()
+    flushAll()
+    TurnPage(9)
+    stack("ActionButton1", 502)
+    rebound()
+    flushAll()
+    TurnPage(1)
+    flushAll()
+    F.SetOther(true)
+    for _ = 1, 2 do flushAll() end
+    T.fight(true)
+    tap("Q")
+    local first = T.openOn()
+    casts = #W.casts
+    tap("3")
+    local plain = T.since(casts)
+    TurnPage(9)
+    tap("1")
+    local second = T.openOn()
+    casts = #W.casts
+    tap("3")
+    check(first == "ActionButton2" and plain == "action:3" and second == "ActionButton1" and T.since(casts) == "action:99"
+        and T.openOn() == "none",
+        ("in a fight, with Action Bar 1 turned to another page, the key uses what its button holds on the page in "
+        .. "view: before the turn [%s], after it [%s]; opened %s then %s, open after %s"):format(plain, T.since(casts),
+        first, second, T.openOn()))
+    TurnPage(1)
+    T.fight(false)
 end
 
 -- what ships names nobody else's addon and nothing of the dev folder

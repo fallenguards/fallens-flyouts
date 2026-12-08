@@ -74,6 +74,9 @@ end
 -- a sweep's star at a cooldown's end and its line going round: kept as last set
 function Frame:SetDrawBling(on) self.bling = on end
 function Frame:SetDrawEdge(on) self.edge = on end
+-- a button's look, pressed or not: kept as last set (the game's own key press sets it on its bar button)
+function Frame:SetButtonState(state) self.state = state end
+function Frame:GetButtonState() return self.state or "NORMAL" end
 local function region() return setmetatable({ scripts = {}, attrs = {}, shown = true }, Frame) end
 -- a button listens for presses, releases or both: a plain button's click runs on the press only when it
 -- listens for presses
@@ -1722,7 +1725,7 @@ local function boot(alone)
     }
     W.env = setmetatable({}, { __index = function(t, k)
         if k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt"
-            or k == "beats" or k == "beatMods" then
+            or k == "beats" or k == "beatMods" or k == "otherkey" then
             return rawget(t, k)
         end
         -- `pressed` is a local of the snippet run at a drag's start, and never set in any other
@@ -1937,6 +1940,7 @@ function DropOn(frame)
 end
 local function click(frame, down, button)
     button = button or "LeftButton"
+    local named = button
     -- What the game's bar button does with a click that reaches it: with an ability on the cursor it
     -- takes that, at the release (ActionButton.lua: a mouse press acts on its release); else it casts.
     local function bar()
@@ -1983,8 +1987,15 @@ local function click(frame, down, button)
         if frame.scripts.PostClick then frame.scripts.PostClick(frame, button, down) end
         return
     end
-    -- as the client's secure button: it acts on the press, or on the release when told not to
-    local onPress = frame.attrs.useOnKeyDown ~= false
+    -- The body before may answer with another name for the click: the button's own handler goes on with that
+    -- one (the client's Wrapped_Click).
+    if type(verdict) == "string" then button = verdict end
+    -- As the client's secure button: it acts on the press, or on the release when told not to. With no word of
+    -- its own it goes by the game's setting for it (W.keyUp: "cast on key down" off), and an ability that is
+    -- held and let go is used on the press whatever that says (SecureTemplates.lua, SecureActionButton_OnClick).
+    local onPress = frame.attrs.useOnKeyDown
+    if onPress == nil then onPress = not W.keyUp end
+    if frame.attrs.pressAndHoldAction then onPress = true end
     -- An action given for one mouse button alone ("type1" the left, "type2" the right) is that button's. One that
     -- targets a unit takes the unit under the mouse as the target when there is one (the client's
     -- SECURE_ACTIONS.target), and casts nothing.
@@ -2008,7 +2019,16 @@ local function click(frame, down, button)
         W.castButtons = W.castButtons or {}
         W.castButtons[#W.casts] = button
     end
-    if frame.scripts.PostClick then frame.scripts.PostClick(frame, button, down) end
+    -- A release that uses nothing lets go of an ability that is held, where the button has the game's kind of
+    -- release for a bar slot: with the game's Press and Hold Casting on (W.holdCast), or for an ability that is
+    -- held and let go. W.releases lists those, the game's own among them (gameKey).
+    if verdict ~= false and not down and not cast and frame.attrs.typerelease == "actionrelease"
+        and (W.holdCast or frame.attrs.pressAndHoldAction) then
+        W.releases = W.releases or {}
+        W.releases[#W.releases + 1] = "action:" .. tostring(frame.attrs.action)
+    end
+    -- what follows a click is told the name the click came by
+    if frame.scripts.PostClick then frame.scripts.PostClick(frame, named, down) end
     if cast then fire("UNIT_SPELLCAST_SENT", "player", "", "", 1) end
 end
 -- One press and release of a mouse button with the mouse on a frame (none: on the world).
@@ -2205,23 +2225,37 @@ local function target(key)
     local name, how = action:match("^CLICK (.-):(.*)$")
     return name and W.frames[name], action, how
 end
+-- A key pressed or let go that runs a command of the game's own. For a bar button's (ActionButton.lua,
+-- ActionButtonDown and ActionButtonUp): the button looks pressed while the key is down; what it holds is used on
+-- the press, or on the release with the game's "cast on key down" off (W.keyUp); and the release lets go of an
+-- ability that is held, with the game's Press and Hold Casting on (W.holdCast: W.releases lists those).
+local function gameKey(action, down)
+    local index = action:match("^ACTIONBUTTON(%d+)$")
+    local bar = index and W.frames["ActionButton" .. index]
+    if bar then bar:SetButtonState(down and "PUSHED" or "NORMAL") end
+    if down == not W.keyUp then
+        W.casts[#W.casts + 1] = "bar:" .. action
+    elseif not down and W.holdCast then
+        W.releases = W.releases or {}
+        W.releases[#W.releases + 1] = "bar:" .. action
+    end
+end
 local function press(key)
     local frame, action, how = target(key)
-    W.held[key] = { frame, how }
+    W.held[key] = { frame, how, action }
     W.keyDown[key] = true
-    if frame then click(frame, true, how) elseif action ~= "" then W.casts[#W.casts + 1] = "bar:" .. action end
+    if frame then click(frame, true, how) elseif action ~= "" then gameKey(action, true) end
 end
 local function release(key)
-    local frame, how
+    local frame, how, action
     if MODEL == "captured" then
-        frame, how = W.held[key][1], W.held[key][2]
+        frame, how, action = W.held[key][1], W.held[key][2], W.held[key][3]
     else
-        local _
-        frame, _, how = target(key)
+        frame, action, how = target(key)
     end
     W.held[key] = nil
     W.keyDown[key] = nil
-    if frame then click(frame, false, how) end
+    if frame then click(frame, false, how) elseif action and action ~= "" then gameKey(action, false) end
 end
 local function tap(key) press(key); release(key) end
 local function rightClick(frame) click(frame, true, "RightButton"); click(frame, false, "RightButton") end
