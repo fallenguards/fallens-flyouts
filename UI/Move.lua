@@ -20,7 +20,7 @@ local NEAR = 0.25
 local INNER, KEEP, LIGHT, REST = F.INNER, 0.4, 0.2, 0.15
 
 local moving, landing
--- something carried, its flyout open for it with a gap where it would go (further down)
+-- something carried, its flyout open for it, with a gap where it rests between two icons (further down)
 local preview
 local lift, driver
 local Driver, Ghost
@@ -453,10 +453,8 @@ local function Parted(j, gap)
     return j + 1
 end
 
--- What a drop does with the cursor at that point, the layout as drawn: on an icon's middle for LIGHT
--- seconds that icon is to be replaced, and till then (`near`) it goes in on the nearer side of it; on the
--- gap, it goes into the gap; between two icons (`between`, the place it would take) it goes in there, and
--- after a rest there the gap moves there and the icons part.
+-- A drop goes by where it lands: an icon's middle half replaces it at once, the gap takes it,
+-- and between two icons it goes in there (a rest opens the gap). The same rule as F.INNER in a fight.
 local function Aim(p, x, y, elapsed)
     -- on the plus it came by, till it first leaves it: nearest the button
     if not p.left then
@@ -466,10 +464,11 @@ local function Aim(p, x, y, elapsed)
     end
     local r = Along(p.unit, x, y)
     if not r then
-        p.target, p.between, p.near, p.hover = nil, nil, nil, nil
+        p.target, p.between = nil, nil
         return
     end
-    local slots = p.n + (p.full and 0 or 1)
+    -- the places drawn: the icons, and the gap where there is one
+    local slots = p.n + (p.gap and 1 or 0)
     local s, f
     if r >= slots then
         s, f = slots, 1
@@ -480,35 +479,28 @@ local function Aim(p, x, y, elapsed)
     end
     -- the icon drawn at that place; none on the gap
     local icon = s
-    if not p.full then
+    if p.gap then
         if s == p.gap then icon = nil elseif s > p.gap then icon = s - 1 end
     end
     if not icon then
-        p.target, p.between, p.near, p.hover, p.rest = nil, nil, nil, nil, 0
+        p.target, p.between, p.rest = nil, nil, 0
         return
     end
     -- lit, it stays lit while the cursor stays near its middle
     if p.target == icon and math.abs(f - 0.5) < KEEP then return end
     p.target = nil
-    -- a full flyout takes nothing in: the icon under the cursor is lit at once, to be replaced
-    if p.full then
-        p.target, p.between, p.near = icon, nil, nil
+    -- A full flyout takes nothing in: the icon under the cursor is lit, to be replaced, wherever on it the cursor
+    -- is. One with room: an icon is lit on its middle half.
+    if p.full or math.abs(f - 0.5) < INNER then
+        p.target, p.between, p.rest = icon, nil, 0
+        -- A drop here takes this icon's place: none is looked for at the gap, and a gap further along than
+        -- this icon closes. One nearer the button stays: closing it would move this icon out from under the
+        -- cursor.
+        if p.gap and p.gap > icon then p.gap = nil end
         return
     end
     -- before this icon, or after it, by the nearer side
     local at = f < 0.5 and icon or icon + 1
-    if math.abs(f - 0.5) < INNER then
-        p.between, p.rest = nil, 0
-        if p.hover ~= icon then p.hover, p.dwell = icon, 0 end
-        p.dwell = (p.dwell or 0) + (elapsed or 0)
-        if p.dwell >= LIGHT then
-            p.target, p.near, p.hover = icon, nil, nil
-            return
-        end
-        p.near = at ~= p.gap and at or nil
-        return
-    end
-    p.hover, p.dwell, p.near = nil, 0, nil
     if at == p.gap then
         p.between, p.rest = nil, 0
         return
@@ -522,6 +514,7 @@ end
 local function Lay(p, elapsed)
     local unit = p.unit
     local step = math.min(1, (elapsed or 1) * SLIDE)
+    local sliding = false
     for j, frame in ipairs(unit.entries) do
         -- an icon carried off this flyout is left out: off it, its place closed up (`skip`)
         if unit.flyout.entries[j] and j ~= p.skip then
@@ -533,9 +526,19 @@ local function Lay(p, elapsed)
                 if math.abs(want - now) < NEAR then now = want end
                 frame.slide = now
                 F.Put(unit, frame, now)
+                if now ~= want then sliding = true end
             end
             if r == p.target then frame:LockHighlight() else frame:UnlockHighlight() end
         end
+    end
+    -- The strip is one icon longer while there is a gap: at once as one opens, and as long as it was again once
+    -- the icons have closed up over one, so that none is drawn past the strip's end on its way back.
+    local long = p.gap ~= nil
+    if p.w and p.long ~= long and (long or not sliding) then
+        p.long = long
+        local more = long and Art.ICON + Art.NEXT or 0
+        local menu = unit.menu
+        if unit.way == "UP" or unit.way == "DOWN" then menu:SetHeight(p.h + more) else menu:SetWidth(p.w + more) end
     end
     -- No ghost for something added: the game shows none.
     Ghost():Hide()
@@ -592,6 +595,7 @@ function M.PreviewDrop()
         if p.skip then M.Detach(flyout) end
         local unit = F.UnitOf(flyout)
         local frame = unit and unit.entries[target]
+        ns.Log(("preview: %s: let go on icon %d, to take its place"):format(tostring(flyout.host), target))
         if frame then
             F.Dropped(frame)
         elseif entry then
@@ -605,8 +609,9 @@ function M.PreviewDrop()
         ns.Warn(p.full and F.TEXT.full or ns.Drop.TEXT.kind)
         return true
     end
-    -- between two icons that have not parted yet: in there all the same
-    local gap, button = p.between or p.near or p.gap, p.button
+    -- between two icons that have not parted yet: in there all the same; on the plus itself, with no place
+    -- aimed at: first, nearest the button, where the plus is
+    local gap, button = p.between or p.gap or 1, p.button
     M.PreviewEnd(true)
     if p.skip then M.Detach(flyout) end
     local why
@@ -658,9 +663,8 @@ local function PreviewTick(elapsed)
     Lay(p, elapsed)
 end
 
--- the cursor came onto a plus: true where its flyout is shown so
--- `atEnd`: the free place at the far end, so that no icon moves as it begins (carried onto an open flyout)
-function M.PreviewStart(tab, atEnd)
+-- the cursor came onto a plus, or onto an icon of the open flyout (M.EnterOpen): true where its flyout is shown so
+function M.PreviewStart(tab)
     if preview or moving or landing or InCombatLockdown() then return false end
     local flyout, unit = F.At(tab.host)
     if not (flyout and unit and unit.host and not unit.radial and not flyout.auto) then return false end
@@ -682,18 +686,13 @@ function M.PreviewStart(tab, atEnd)
     local px, py = Centre(tab)
     if not px then px, py = GetCursorPosition() end
     local w, h = tab:GetSize()
+    -- No gap at the start and no icon moved: a gap opens only where the cursor rests (Aim).
     local p = { unit = unit, flyout = flyout, button = tab.button, tab = tab, n = n, full = full,
-        gap = atEnd and n + 1 or 1,
         px = px, py = py, pr = math.max(w, h) / 2 * tab:GetEffectiveScale(), away = 0, skip = skip,
         wasOpen = wasOpen or nil }
     preview = p
-    -- the strip one icon longer, for the gap
-    if not full then
-        local menu = unit.menu
-        p.w, p.h = menu:GetSize()
-        local more = Art.ICON + Art.NEXT
-        if unit.way == "UP" or unit.way == "DOWN" then menu:SetHeight(p.h + more) else menu:SetWidth(p.w + more) end
-    end
+    -- the strip's own length, to be one icon longer for as long as there is a gap (Lay)
+    if not full then p.w, p.h = unit.menu:GetSize() end
     -- nothing faint shows for something added (Lay)
     p.ghost = Ghost()
     local catch = Catcher()
@@ -705,7 +704,7 @@ function M.PreviewStart(tab, atEnd)
     catch:Show()
     Lay(p)
     Driver():Show()
-    ns.Log(("preview: %s open for %s, the gap at %d"):format(tostring(flyout.host), tostring(entry.kind), p.gap))
+    ns.Log(("preview: %s open for %s, with no gap"):format(tostring(flyout.host), tostring(entry.kind)))
     return true
 end
 
@@ -714,7 +713,8 @@ function M.EnterOpen(frame)
     local unit = frame and frame.flyoutUnit
     if not (unit and unit.flyout and GetCursorInfo()) or preview or moving or landing then return false end
     local tab = ns.Drop and ns.Drop.Tab(unit.flyout.host)
-    if not (tab and M.PreviewStart(tab, true)) then return false end
+    -- No icon moves at the start (M.PreviewStart), and the flyout stays open as it was.
+    if not (tab and M.PreviewStart(tab)) then return false end
     preview.left, preview.wasOpen = true, true
     ns.Log(("preview: %s begun on an icon of the open flyout"):format(tostring(unit.flyout.host)))
     return true
