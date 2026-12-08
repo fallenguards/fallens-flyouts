@@ -83,10 +83,11 @@ local TEXT = {
     last = "Show the last used ability on its button",
     lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
         .. "you pick another.",
+    -- Click-away keeps the click's own work; in a fight F.AwayWrap (Core/Flyouts.lua) handles it.
+    -- Close a flyout left open: a box like the others, its 1 to 5 s slider active only while ticked.
     close = "Close a flyout left open",
     closeTip = "An open flyout closes by itself when nothing is picked from it for the time set. The mouse over "
         .. "the flyout, or its key held down, keeps it open.",
-    never = "Never",
     seconds = "%d sec",
     away = "Click elsewhere to shut a flyout",
     awayTip = "With a flyout open, a left or right click anywhere off it shuts it, and the click still does what "
@@ -269,20 +270,32 @@ function A.KeysToggle(flyout)
 end
 function A.KeysOpen(flyout) return opened[flyout == "every" and EVERY or flyout] == true end
 
+-- The page's boxes and its slider as the settings are now, and nothing else of the page: for a setting changed
+-- somewhere else while the page is there (the first-install window has some of the same, UI/Welcome.lua).
+function A.Boxes()
+    local w = panel and panel.arrange
+    if not w then return end
+    w.ranks:SetChecked(F.Ranked())
+    w.hide:SetChecked(F.Hiding())
+    w.twice:SetChecked(F.Twice())
+    w.last:SetChecked(F.ShowLast())
+    w.away:SetChecked(F.Away())
+    w.other:SetChecked(F.Other())
+    w.hints:SetChecked(ns.Profiles.Hints())
+    -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked
+    local timed = F.CloseAfter() ~= nil
+    w.closeOn:SetChecked(timed)
+    w.syncing = true
+    w.close:SetValue(F.CloseTime())
+    w.syncing = nil
+    w.close:SetEnabled(timed)
+end
+
 function A.Refresh()
     local w = panel and panel.arrange
     if w then
         A.KeysRefresh()
-        w.ranks:SetChecked(F.Ranked())
-        w.hide:SetChecked(F.Hiding())
-        w.twice:SetChecked(F.Twice())
-        w.last:SetChecked(F.ShowLast())
-        w.away:SetChecked(F.Away())
-        w.other:SetChecked(F.Other())
-        w.hints:SetChecked(ns.Profiles.Hints())
-        w.syncing = true
-        w.close:SetValue(F.CloseAfter() or 0)
-        w.syncing = nil
+        A.Boxes()
     end
     local p = padPage and padPage.arrange
     if p then
@@ -523,6 +536,8 @@ end
 local function Shows(name, on)
     local w = panel and panel.arrange
     if w and w[name] then w[name]:SetChecked(on) end
+    -- the first-install window, if it is up, has some of the same boxes
+    if ns.Welcome then ns.Welcome.Sync() end
 end
 
 -- the hints at the foot of the addon's tooltips, for the whole account
@@ -544,19 +559,33 @@ function A.Twice(on)
     Shows("twice", F.Twice())
 end
 
--- a flyout left open closes by itself after the slider's time, in seconds; never at 0
+-- a flyout left open closes by itself after the slider's time, in seconds (the slider moves only with its box
+-- ticked: A.CloseOn)
 function A.Close(seconds)
     local w = panel and panel.arrange
     if w and w.syncing then return end
     local ok, why = F.SetCloseAfter(seconds)
-    if ok then return end
+    if ok then
+        -- the first-install window, if it is up, has the same slider
+        if ns.Welcome then ns.Welcome.Sync() end
+        return
+    end
     -- refused (in a fight): it says why, and the slider goes back to the time that is set. Nothing else on the
     -- page turns on this setting, so the page is not drawn anew at each step of the slider.
     if why then ns.Warn(why) end
     if not w then return end
     w.syncing = true
-    w.close:SetValue(F.CloseAfter() or 0)
+    w.close:SetValue(F.CloseTime())
     w.syncing = nil
+end
+
+-- A flyout left open closes by itself, after the time its slider stands at, or stays open until it is shut: the
+-- box for it. Nothing is laid out for it, and of the page only the box and its slider are set.
+function A.CloseOn(on)
+    local ok, why = F.SetCloseAfter(on and F.CloseTime() or 0)
+    if not ok and why then ns.Warn(why) end
+    A.Boxes()
+    if ns.Welcome then ns.Welcome.Sync() end
 end
 
 -- a click anywhere off an open flyout shuts it, or only its button, its key and Escape do
@@ -625,6 +654,8 @@ function A.Last(on)
     local ok, why = F.SetShowLast(on)
     if not ok and why then ns.Warn(why) end
     A.Refresh()
+    -- the first-install window, if it is up, has the same box
+    if ns.Welcome then ns.Welcome.Sync() end
 end
 
 -- the game's own check box, after another on its line or under one, with its words and its tip
@@ -683,6 +714,8 @@ function A.Build(page, above, scrolled)
         } },
         { text = TEXT.closing, rows = {
             { { "away", TEXT.away, TEXT.awayTip, A.Away }, { "other", TEXT.other, TEXT.otherTip, A.Other } },
+            -- the box for a flyout left open; its slider stands beside it, in the second column (further down)
+            { { "closeOn", TEXT.close, TEXT.closeTip, A.CloseOn } },
         } },
     }
     local cells, widest = {}, 0
@@ -708,26 +741,24 @@ function A.Build(page, above, scrolled)
     end
     w.closing = groups[2].head
     w.twice.warn = TEXT.twiceWarn
-    -- A flyout left open closes by itself: one row under the boxes for what shuts a flyout, its name and the game's
-    -- slider as the page's others, "Never" at its low end and whole seconds after. The row tells of itself as the
-    -- boxes do.
-    local closeLabel
-    w.close, closeLabel = ns.OptionsSlider(holder, TEXT.close, 0, F.WAIT_HIGH, 1, A.Close, function(value)
-        local n = math.floor((tonumber(value) or 0) + 0.5)
-        return n < 1 and TEXT.never or TEXT.seconds:format(n)
+    -- A flyout left open closes by itself: the box for it is the last of the group's, and beside it, where the
+    -- second column starts, stands the game's slider for the time, one to five seconds, with no name of its own
+    -- (the box has it). The slider moves only while the box is ticked (A.Boxes), and tells of itself as the box
+    -- does.
+    local unnamed
+    w.close, unnamed = ns.OptionsSlider(holder, "", 1, F.WAIT_HIGH, 1, A.Close, function(value)
+        return TEXT.seconds:format(math.floor((tonumber(value) or 0) + 0.5))
     end)
-    closeLabel:SetPoint("TOPLEFT", w.away, "BOTTOMLEFT", 4, -GAP * 2)
-    w.closeLabel = closeLabel
-    -- its tip, as a box's: shown over the slider itself
+    unnamed:Hide()
+    w.close:ClearAllPoints()
+    w.close:SetPoint("LEFT", w.closeOn, "LEFT", second, 0)
     w.close.tip = TEXT.closeTip
     if w.close.Slider and w.close.Slider.HookScript then
         w.close.Slider.tip = TEXT.closeTip
         w.close.Slider:HookScript("OnEnter", ShowTip)
         w.close.Slider:HookScript("OnLeave", HideTip)
     end
-    local keysHead = Head(holder, TEXT.keysHead, closeLabel, -GAP * 3)
-    keysHead:ClearAllPoints()
-    keysHead:SetPoint("TOPLEFT", closeLabel, "BOTTOMLEFT", -4, -GAP * 3)
+    local keysHead = Head(holder, TEXT.keysHead, w.closeOn, -GAP * 2.5)
     w.keysNote = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     w.keysNote:SetPoint("TOPLEFT", keysHead, "BOTTOMLEFT", 0, -GAP)
     w.keysNote:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)

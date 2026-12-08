@@ -4167,6 +4167,16 @@ function F.CloseAfter()
     if not wait or wait < 1 then return nil end
     return math.min(F.WAIT_HIGH, math.floor(wait + 0.5))
 end
+-- The time its slider stands at, the setting on or off: the time set last, kept with the profile so that the box
+-- for it unticked and ticked again closes a flyout after the same time; two seconds until one has been set (the
+-- players who asked for it: "a couple of seconds").
+F.WAIT_USUAL = 2
+function F.CloseTime()
+    local data = P.Data()
+    local kept = data and tonumber(data.closeTime)
+    if kept and kept >= 1 then kept = math.min(F.WAIT_HIGH, math.floor(kept + 0.5)) else kept = nil end
+    return F.CloseAfter() or kept or F.WAIT_USUAL
+end
 -- `seconds`: nil or 0 for never
 function F.SetCloseAfter(seconds)
     if InCombatLockdown() then return false, TEXT.fight end
@@ -4174,6 +4184,7 @@ function F.SetCloseAfter(seconds)
     if not data then return false end
     local wait = tonumber(seconds) and math.floor(tonumber(seconds) + 0.5) or 0
     data.closeAfter = wait >= 1 and math.min(F.WAIT_HIGH, wait) or nil
+    if data.closeAfter then data.closeTime = data.closeAfter end
     -- Only the secure code needs the time: nothing is laid out.
     F.CloseWrap()
     return true
