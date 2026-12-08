@@ -7455,10 +7455,23 @@ do
     check(shows("ActionButton11") == "item:280740 item:289439 battlepet:" .. PET .. " equipmentset:Tank Set"
         and #W.errors == errors, "it shows in the flyout: " .. shows("ActionButton11"))
     local gear = icon("ActionButton11", "equipmentset", "Tank Set")
+    -- His report (2026-12-08), of a gear set hovered in an open flyout: "bad argument #1 to '?' (outside of
+    -- expected range -2147483648 to 2147483647 - Usage: local data = C_TooltipInfo.GetEquipmentSet(setID))". The
+    -- client's tooltip takes the set's number, as its own equipment manager gives it; the addon gave the name.
     W.tip = nil
-    gear.scripts.OnEnter(gear)
-    check(W.tip and W.tip.gear == "Tank Set" and gear.icon.texture == 134400,
-        "its tooltip is the set's, and its picture")
+    local raised = #W.caught
+    local hovered, why = pcall(gear.scripts.OnEnter, gear)
+    check(hovered and #W.caught == raised and W.tip and W.tip.gear == 0 and gear.icon.texture == 134400,
+        "hovered, its tooltip is the set's, asked for by the set's number, with no error; and its picture is the "
+        .. "set's: " .. tostring(why or (W.tip and W.tip.gear)))
+    -- a set done away with in the equipment manager while its icon is still there: its name alone, and no error
+    local sets = W.gearSets
+    W.gearSets, W.tip, W.tipLines = {}, nil, nil
+    hovered, why = pcall(gear.scripts.OnEnter, gear)
+    check(hovered and W.tip == nil and W.tipLines and W.tipLines[1][1] == "Tank Set",
+        "a set that is gone has its name for a tooltip, and no error: " .. tostring(why or (W.tipLines
+        and W.tipLines[1][1])))
+    W.gearSets = sets
     check(gear:GetAttribute("type") == "macro" and gear:GetAttribute("macrotext") == "/equipset Tank Set",
         "a click puts it on, as /equipset does: " .. tostring(gear:GetAttribute("macrotext")))
     C_EquipmentSet.PickupEquipmentSet(1)

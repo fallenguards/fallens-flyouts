@@ -711,7 +711,17 @@ GameTooltip = {
     SetToyByItemID = function(_, id) W.tip = { toy = id } end,
     SetMountBySpellID = function(_, id) W.tip = { mount = id } end,
     SetCompanionPet = function(_, guid) W.tip = { pet = guid } end,
-    SetEquipmentSet = function(_, name) W.tip = { gear = name } end,
+    -- The client's call takes the set's number (C_TooltipInfo.GetEquipmentSet(setID)) and raises an error for
+    -- anything else, a set's name among them: seen on his Retail client (2026-12-08), where a set hovered in a
+    -- flyout gave "bad argument #1 to '?' (outside of expected range ...)". This took a name before, as the addon
+    -- gave one, and so no test caught it.
+    SetEquipmentSet = function(_, id)
+        if type(id) ~= "number" then
+            error("bad argument #1 to '?' (outside of expected range -2147483648 to 2147483647 - Usage: local data = "
+                .. "C_TooltipInfo.GetEquipmentSet(setID))", 2)
+        end
+        W.tip = { gear = id }
+    end,
     SetOutfit = function(_, id) W.tip = { outfit = id } end,
     -- the spell asked for, and whether its rank was asked for with it
     SetSpellByID = function(_, id, _, subtext) W.tip = { id = id, rank = subtext == true } end,

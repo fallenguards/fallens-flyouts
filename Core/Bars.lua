@@ -590,8 +590,14 @@ KINDS.equipmentset = {
     Name = function(name) return GearInfo(name) and name or nil end,
     Icon = function(name) return (select(2, GearInfo(name))) end,
     Usable = function(name) return GearInfo(name) ~= nil end,
+    -- The tooltip is asked for by the set's number, as the game's own equipment manager asks for it
+    -- (PaperDollFrame.lua: GameTooltip:SetEquipmentSet(self.setID)). It was asked for by the set's name, and the
+    -- client raises an error at that. His report (2026-12-08), of hovering a gear set in an open flyout: "bad
+    -- argument #1 to '?' (outside of expected range -2147483648 to 2147483647 - Usage: local data =
+    -- C_TooltipInfo.GetEquipmentSet(setID))". A set that is gone by then has its name alone.
     Tip = function(tip, name)
-        if tip.SetEquipmentSet then return tip:SetEquipmentSet(name) end
+        local id = GearInfo(name)
+        if id and tip.SetEquipmentSet then return tip:SetEquipmentSet(id) end
         tip:SetText(name)
     end,
     Macro = function(name) return "/equipset " .. name end,
