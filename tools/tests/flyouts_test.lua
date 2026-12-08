@@ -10238,9 +10238,8 @@ do
 
     -- off, as shipped: the key is the game's own, and the flyout stays open through it
     T.start()
-    check(not F.Other() and W.frames.FallensFlyoutsOther == nil and root().attrs.other == nil
-        and (root().attrs.akeys or 0) == 0,
-        "off as shipped: no button is made for it, and the secure code is told of no bar button's key")
+    check(not F.Other() and W.frames.FallensFlyoutsOther == nil and root().attrs.other == nil,
+        "off as shipped: no button is made for it, and the secure code is not told to take any key")
     local calm, fought = T.run(false, "0"), T.run(true, "0")
     check(calm == kept and fought == calm,
         "with the setting off the key of another bar button leaves the flyout open, and is the game's own: " .. calm
@@ -10426,8 +10425,8 @@ do
         "its box stands beside the box for a click elsewhere, under the same heading, ticked while it is on")
     w.other.checked = false
     w.other.scripts.OnClick(w.other)
-    check(not F.Other() and not w.other:GetChecked() and root().attrs.other == nil and root().attrs.akeys == 0,
-        "unticked, the setting is off and the secure code is told of no bar button's key")
+    check(not F.Other() and not w.other:GetChecked() and root().attrs.other == nil,
+        "unticked, the setting is off and the secure code is told so")
     calm, fought = T.run(false, "0"), T.run(true, "0")
     check(calm == kept and fought == calm, "off again, the key of another bar button leaves the flyout open: " .. calm)
 
@@ -10439,12 +10438,84 @@ do
     F.Apply()
     for _ = 1, 4 do flushAll() end
 
+    -- A box ticked for a setting that only the secure code needs to know lays nothing out, and draws nothing of the
+    -- page anew: each tick laid every flyout out afresh and drew the page twice. His words (2026-12-08), with a
+    -- report of five stutters of 109 to 682 ms in five seconds: "why stutter so much when change setting".
+    T.start()
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    w = NS.ProfileUI.panel.arrange
+    local laid, drawn, redraw = 0, 0, NS.Arrange.KeysRefresh
+    F.Watch(function(what)
+        if what == "laid" then laid = laid + 1 end
+    end)
+    NS.Arrange.KeysRefresh = function(...)
+        drawn = drawn + 1
+        return redraw(...)
+    end
+    local took = {}
+    for _, name in ipairs({ "away", "other", "twice", "hints" }) do
+        local now = not w[name]:GetChecked()
+        for _ = 1, 2 do
+            w[name].checked = now
+            w[name].scripts.OnClick(w[name])
+            -- the box for a flyout's key pressed again asks first, when ticked on
+            if name == "twice" and now then acceptPopup() end
+            took[#took + 1] = ("%s %s: box %s, setting %s, the secure code told %s"):format(name, tostring(now),
+                tostring(w[name]:GetChecked()), tostring(({ away = F.Away(), other = F.Other(), twice = F.Twice(),
+                hints = NS.Profiles.Hints() })[name]), tostring(root().attrs[name]))
+            now = not now
+        end
+    end
+    NS.Arrange.KeysRefresh = redraw
+    check(laid == 0 and drawn == 0,
+        ("eight ticks of the boxes for a click elsewhere, another ability's key, a flyout's key pressed again and "
+        .. "the hints lay nothing out and draw no page anew: %d layouts, the page's keys drawn %d times"):format(laid,
+        drawn))
+    check(table.concat(took, "; ") == "away true: box true, setting true, the secure code told true; "
+        .. "away false: box false, setting false, the secure code told nil; "
+        .. "other true: box true, setting true, the secure code told true; "
+        .. "other false: box false, setting false, the secure code told nil; "
+        .. "twice true: box true, setting true, the secure code told true; "
+        .. "twice false: box false, setting false, the secure code told nil; "
+        .. "hints false: box false, setting false, the secure code told nil; "
+        .. "hints true: box true, setting true, the secure code told nil",
+        "and each tick is the setting at once, the secure code told of the three that are its own: "
+        .. table.concat(took, "; "))
+
+    -- turned on with a flyout open, the keys are the addon's button's at once and the flyout stays open; off, they
+    -- are given back at once
+    T.start()
+    tap("9")
+    local before = F.OtherHeld("0")
+    F.SetOther(true)
+    local on, stays = F.OtherHeld("0"), T.openOn()
+    F.SetOther(false)
+    check(not before and on and stays == "ActionButton9" and not F.OtherHeld("0") and T.openOn() == "ActionButton9",
+        ("turned on with a flyout open the keys are taken at once and the flyout stays open, and turned off they "
+        .. "are given back at once: taken %s, open %s, taken after %s"):format(tostring(on), stays,
+        tostring(F.OtherHeld("0"))))
+    tap("9")
+
+    -- a key given to something else while the setting was off, with nothing bound afresh for it since: turned on,
+    -- the setting does not take it
+    T.start()
+    for _ = 1, 4 do rebound() end
+    W.base["0"] = "JUMP"
+    rebound()
+    F.SetOther(true)
+    tap("9")
+    check(not F.OtherHeld("0") and T.does("0") == "JUMP" and F.OtherHeld("E"),
+        "a key that left its bar button while the setting was off is not taken once it is on: it does " .. T.does("0"))
+    tap("9")
+    W.base["0"] = "ACTIONBUTTON10"
+    rebound()
+
     -- The key that opened a flyout and is one of its own icon keys too, held down through a pick and let go: no
     -- bar button's key is left the addon's, and nothing raises an error. (The opener's own code has a `kept` of its
     -- own, and the code that binds the keys runs inside it.)
     -- A flyout of two on button 2, opened by the key 2, which is the key of its second spot as well.
     T.start()
-    F.SetOther(true)
     W.placed[2] = 9870
     fire("ACTIONBAR_SLOT_CHANGED", 2)
     F.Apply()

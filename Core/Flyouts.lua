@@ -3025,8 +3025,8 @@ local function Rekey()
     end
     -- a key set or taken off in the game's key menu counts at once
     if Binds.State() ~= menuKeys then grown = true end
-    -- and so does a bar button's key that is another's now, with those keys listed for the secure code
-    if F.OtherStale() then grown = true end
+    -- and so does a bar button's key that is another's now, with the setting on that takes those keys
+    if F.Other() and F.OtherStale() then grown = true end
     if not grown and GetTime() < patient then return end
     local was = Signature()
     Carry()
@@ -3860,11 +3860,12 @@ do
     end
     -- At each reading of the keys, out of a fight, with none of the addon's own bound: the keys of the game's
     -- own bar buttons as they are now, listed for the secure code with each one's button. Not the keys our key
-    -- layers addon holds layers with. With the setting off the list is empty.
+    -- layers addon holds layers with. Listed with the setting off as with it on, each written only where it
+    -- changed: so turning the setting on reads nothing and binds nothing afresh (F.SetOther).
     function F.OtherKeys()
         if InCombatLockdown() or not root then return end
         local n = 0
-        if F.Other() then
+        do
             local hold = HoldKeys()
             for _, one in ipairs(Bars.ClientKeys()) do
                 if not hold[one.key] then
@@ -3889,18 +3890,16 @@ do
     end
     -- Whether a key is the addon's button's now (as F.AwayHeld says of the mouse buttons).
     function F.OtherHeld(key) return tostring(GetBindingAction(key, true)):find(OTHER, 1, true) ~= nil end
-    -- Whether the keys of the game's own bar buttons are no longer as the secure code was told: asked when the
-    -- game says keys changed, of a reading made with the addon's own keys bound (Rekey). A key that clicks a
-    -- flyout's opener or the addon's button just now is the addon's for the moment, and says nothing. A key
-    -- listed for a button it no longer presses would use that button's ability at its next press with a flyout
-    -- open: the keys are bound afresh for it at once, whatever else stayed as it was.
+    -- Whether the keys of the game's own bar buttons are no longer as the secure code was told: asked of a
+    -- reading made with the addon's own keys bound, when the game says keys changed with the setting on (Rekey)
+    -- and when the setting is turned on (F.SetOther). A key that clicks a flyout's opener, one of its icons or
+    -- the addon's button just now is the addon's for the moment, and says nothing. A key listed for a button it
+    -- no longer presses would use that button's ability at its next press with a flyout open: the keys are bound
+    -- afresh for it at once, whatever else stayed as it was.
     function F.OtherStale()
-        local seen = {}
-        if F.Other() then
-            local hold = HoldKeys()
-            for _, one in ipairs(Bars.ClientKeys()) do
-                if not hold[one.key] then seen[one.key] = one.name end
-            end
+        local seen, hold = {}, HoldKeys()
+        for _, one in ipairs(Bars.ClientKeys()) do
+            if not hold[one.key] then seen[one.key] = one.name end
         end
         for i = 1, told.count or 0 do
             local key, name = told[i]:match("^(%S+) (%S+)$")
@@ -3908,7 +3907,9 @@ do
                 seen[key] = nil
             else
                 local does = tostring(GetBindingAction(key, true))
-                if not (does:find(OTHER, 1, true) or does:find(OPENER, 1, true)) then return true end
+                if not (does:find(OTHER, 1, true) or does:find(OPENER, 1, true) or does:find(ENTRY, 1, true)) then
+                    return true
+                end
             end
         end
         return next(seen) ~= nil
@@ -4461,12 +4462,20 @@ function F.Twice()
     local data = P.Data()
     return data ~= nil and data.twice == true
 end
+-- A setting that is the secure code's alone to know is told to it, and that is all: nothing is laid out for it.
+-- With a flyout open its keys are bound afresh, as that code binds them (BIND). A layout at each tick of a box
+-- made a hitch of each. His words (2026-12-08), with a report of five stutters of 109 to 682 ms in five seconds
+-- and megabytes of data made in each: "why stutter so much when change setting".
+function F.ToldAlone()
+    if open and root and not InCombatLockdown() then root:Execute("local owner = self\n" .. BIND) end
+end
 function F.SetTwice(on)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not data then return false end
     data.twice = on and true or nil
-    F.Apply()
+    if root then root:SetAttribute("twice", F.Twice() or nil) end
+    F.ToldAlone()
     return true
 end
 
@@ -4505,7 +4514,8 @@ function F.SetAway(on)
     local data = P.Data()
     if not data then return false end
     data.away = on and true or nil
-    F.Apply()
+    -- told to the secure code alone (F.ToldAlone tells why)
+    F.AwayWrap()
     return true
 end
 -- Whether the key of another bar button shuts an open flyout (F.OTHER): the profile's, off unless turned on, as
@@ -4519,7 +4529,16 @@ function F.SetOther(on)
     local data = P.Data()
     if not data then return false end
     data.other = on and true or nil
-    F.Apply()
+    -- Told to the secure code alone (F.ToldAlone tells why): the bar buttons' keys are listed for it already. Only
+    -- if those have changed since, with the setting off and nobody looking, are the keys bound afresh for it, no
+    -- flyout open.
+    F.OtherWrap()
+    if on and root and F.OtherStale() then
+        F.Shut()
+        Rebind()
+    else
+        F.ToldAlone()
+    end
     return true
 end
 

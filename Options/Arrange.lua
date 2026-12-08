@@ -555,10 +555,18 @@ function A.Hide(on)
     A.Refresh()
 end
 
+-- A box whose setting lays nothing out shows what the setting is now, taken or refused, and nothing else on the
+-- page is drawn anew for it: the whole page drawn at each tick was part of a hitch at each. His words
+-- (2026-12-08): "why stutter so much when change setting".
+local function Shows(name, on)
+    local w = panel and panel.arrange
+    if w and w[name] then w[name]:SetChecked(on) end
+end
+
 -- the hints at the foot of the addon's tooltips, for the whole account
 function A.Hints(on)
     ns.Profiles.SetHints(on)
-    A.Refresh()
+    Shows("hints", ns.Profiles.Hints())
 end
 
 -- the icon and name window for the flyout shown on the Controller page
@@ -571,7 +579,7 @@ end
 function A.Twice(on)
     local ok, why = F.SetTwice(on)
     if not ok and why then ns.Warn(why) end
-    A.Refresh()
+    Shows("twice", F.Twice())
 end
 
 -- a flyout left open closes by itself after the slider's time, in seconds; never at 0
@@ -593,14 +601,14 @@ end
 function A.Away(on)
     local ok, why = F.SetAway(on)
     if not ok and why then ns.Warn(why) end
-    A.Refresh()
+    Shows("away", F.Away())
 end
 
 -- the key of another bar button shuts an open flyout, or only its button, its key and Escape do
 function A.Other(on)
     local ok, why = F.SetOther(on)
     if not ok and why then ns.Warn(why) end
-    A.Refresh()
+    Shows("other", F.Other())
 end
 
 -- Ticked on, it asks first, saying in red what it costs: the key that opened a flyout no longer shuts it.
@@ -620,11 +628,11 @@ StaticPopupDialogs.FALLENSFLYOUTS_TWICE = {
     preferredIndex = 3,
     OnAccept = function() A.Twice(true) end,
     -- the box shows it is still off
-    OnCancel = function() A.Refresh() end,
+    OnCancel = function() Shows("twice", F.Twice()) end,
 }
 function A.AskTwice(on)
     if on and not F.Twice() and not InCombatLockdown() then
-        A.Refresh()
+        Shows("twice", F.Twice())
         return StaticPopup_Show("FALLENSFLYOUTS_TWICE", TEXT.twiceAsk:format(TEXT.twice, TEXT.twiceTip,
             TEXT.twiceWarn))
     end
