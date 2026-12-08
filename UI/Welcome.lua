@@ -540,7 +540,7 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
-    { version = "1.3.0", date = "2026-12-07", parts = {
+    { version = "1.3.0", date = "2026-12-08", parts = {
         { name = "Added", items = {
             "A new setting, \"Click elsewhere to shut a flyout\", shuts an open flyout on a click anywhere " ..
                 "else.",
@@ -550,6 +550,8 @@ W.CHANGES = {
             "Automatic flyouts now work on every character, also when their macro is dragged from the macro " ..
                 "window.",
             "Automatic flyouts no longer come up short or empty after a login until the bags change.",
+            "A flyout's bar button with \"Show the last used ability on its button\" no longer flashes a blue " ..
+                "star.",
         } },
     } },
     { version = "1.2.1", date = "2026-12-06", parts = {
