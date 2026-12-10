@@ -487,6 +487,8 @@ F.AWAY = [[
         return
     end
     if owner:GetFrameRef("menu" .. shown):IsUnderMouse(true) then return end
+    -- the grip that turns it, under the mouse or held (UI/Turn.lua tells of it)
+    if owner:GetAttribute("turngrip") then return end
     local grip = owner:GetFrameRef("grip" .. shown)
     if grip:IsUnderMouse(true) then return end
     local host = owner:GetAttribute("hostof" .. shown) and grip:GetParent()
@@ -509,6 +511,8 @@ F.SENSED = [[
         owner:CallMethod("Sensed")
     end
 ]]
+-- Autoclose: an idle open flyout shuts after the root's "autoclose" time ("hoverclose" if opened by hover).
+-- Secure code has no clock: it counts state driver passes (0.2 s apart, SecureStateDriver.lua) in halves.
 F.BEAT = [[
     local owner = self
     local open = owner:GetAttribute("open")
@@ -522,8 +526,9 @@ F.BEAT = [[
     end
     local grip = owner:GetFrameRef("grip" .. open)
     local host = owner:GetAttribute("hostof" .. open) and grip:GetParent()
+    -- (and while the mouse is on the grip that turns it, or it is being turned: UI/Turn.lua)
     if held == open or owner:GetFrameRef("menu" .. open):IsUnderMouse(true) or grip:IsUnderMouse(true)
-        or (host and host:IsUnderMouse(true)) then
+        or (host and host:IsUnderMouse(true)) or owner:GetAttribute("turngrip") then
         beats = 0
         return
     end
