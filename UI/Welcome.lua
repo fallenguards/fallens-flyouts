@@ -649,6 +649,30 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.6.0", date = "2026-12-10", parts = {
+        { name = "Added", items = {
+            "A new setting, \"Help a friend, harm an enemy\", in a flyout's \"Advanced settings\" tab. A flyout " ..
+                "of one helpful and one harmful spell casts the right one from its key, with no macro to write.",
+            "New settings under \"Clicks on a flyout's button\" choose which click opens a flyout, which casts, " ..
+                "and which opens its window.",
+            "A new setting, \"When all are up, renew the one ending first\", for a flyout whose key casts its " ..
+                "icons in turn.",
+            "Profiles now have their own page in the settings.",
+        } },
+        { name = "Changed", items = {
+            "The key on a flyout's bar button now turns red by the range of the ability it shows.",
+            "A flyout's bar button now lights up while the ability it shows is being cast.",
+            "A flyout whose key casts now looks pressed when you press its key.",
+            "\"Flyout keys\" is now \"Flyout keybindings\", and \"Default flyout binds\" is set apart from your " ..
+                "flyouts.",
+            "Each \"Default\" in a flyout's \"Advanced settings\" tab now says where to change it.",
+        } },
+        { name = "Fixed", items = {
+            "A macro that uses a trinket or other item now shows its cooldown in a flyout.",
+            "A spell you have not learned now shows gray in a flyout.",
+            "Icon keys in a flyout's \"Advanced settings\" tab no longer overlap.",
+        } },
+    } },
     { version = "1.5.0", date = "2026-12-10", parts = {
         { name = "Added", items = {
             "\"Your Flyouts\", a new page of the settings, lists every flyout you have made, under General, " ..
