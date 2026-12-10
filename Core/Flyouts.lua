@@ -2226,6 +2226,19 @@ local function Unit(f)
     opener:SetScript("PostClick", function(_, button, down) Tell("opener", unit, button, down) end)
     unit.opener = opener
     root:SetFrameRef("grip" .. f, opener)
+    -- The mouse wheel on its bar button (F.Wheel): a frame of the addon's laid over that button while the setting is
+    -- on for it (F.WheelLay), taking the wheel alone, clicks and the mouse's movement going through it to the button.
+    -- The game's own frame for code run at the wheel; nothing of the bar button is changed for it.
+    local wheel = CreateFrame("Frame", F.WHEEL_NAME .. f, UIParent, "SecureHandlerMouseWheelTemplate")
+    wheel:Hide()
+    wheel:EnableMouse(false)
+    wheel:EnableMouseWheel(true)
+    wheel:SetAttribute("ffindex", f)
+    wheel:SetFrameRef("root", root)
+    wheel:SetAttribute("_onmousewheel", F.WHEEL_TURN)
+    -- the one the secure code turned to is the one its button shows, in a fight too (drawings only)
+    wheel:HookScript("OnMouseWheel", function() F.NoteLast(unit) end)
+    unit.wheel = wheel
     -- the game's flyout arrow, and its glow around the button
     unit.arrow = opener:CreateTexture(nil, "OVERLAY")
     -- in the arrow's place for a flyout that opens around its button
@@ -3702,6 +3715,7 @@ function F.Apply()
         root:SetAttribute("lead" .. f, nil)
         root:SetAttribute("pslot" .. f, nil)
         root:SetAttribute("last" .. f, nil)
+        if unit.wheel then unit.wheel:Hide() end
         unit.asleep = nil
     end
     root:SetAttribute("units", used)
@@ -4629,7 +4643,7 @@ function F.Wrapped(name) return wrapped[name] == true end
 -- close the seconds it stays open when left (0 for never); size against the game's own; back the background's
 -- opacity (0 for none). Those that change what is laid out are in SETS_LAID.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickOpen",
-    "clickCast", "clickWin" }
+    "clickCast", "clickWin", "wheel" }
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
@@ -4668,6 +4682,7 @@ function F.SetsLay(unit)
     -- own code taints it (HOST_WRAP tells of it).
     local clicker = ns.Order and ns.Order.Clicker and ns.Order.Clicker(unit)
     root:SetAttribute("clickname" .. f, clicker and clicker:GetName() or nil)
+    F.WheelLay(unit)
 end
 -- After a change of those that lays nothing out: told to the secure code, and that is all (F.ToldAlone tells why). The
 -- keys of the game's own bar buttons are bound afresh only where another ability's key shuts a flyout now and those
@@ -5195,6 +5210,77 @@ function F.ClickDoes(flyout, button)
     if F.Click(flyout, "clickOpen") == "other" then return "open" end
     return nil
 end
+-- THE MOUSE WHEEL ON A FLYOUT'S BAR BUTTON. With the setting on, the wheel turned with the mouse on the bar button of
+-- a flyout that shows the last one used (F.ShowsLast) changes the one shown to the next icon of the flyout, or the
+-- one before, without opening it; the click set for casting (F.Click) then casts that one. The profile's, off unless
+-- turned on (with it on, the wheel does not reach the camera while the mouse is on such a button), and each flyout's
+-- own. Not for a flyout whose key casts: its button shows what that casts. A player's ask on CurseForge
+-- (2026-12-10): "Let me mouse wheel to cycle between flyout options without flying out."
+function F.Wheel(flyout)
+    local own = F.Own(flyout, "wheel")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return data ~= nil and data.wheel == true
+end
+function F.SetWheel(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.wheel = on and true or nil
+    F.TellSets()
+    return true
+end
+-- Whether the wheel does anything on this flyout's button. Not in the game's Quick Keybind Mode: there the wheel
+-- turned over a bar button is that button's new key, and the game's to hear.
+function F.WheelOn(flyout)
+    if ns.Keys ~= nil and ns.Keys.On() then return false end
+    return flyout ~= nil and F.Wheel(flyout) and F.ShowsLast(flyout) and not (F.KeyCasts and F.KeyCasts(flyout))
+end
+F.WHEEL_NAME = "FallensFlyoutsWheel"
+-- At the wheel, in a fight too: the icon picked last is taken to be the next of the flyout's icons in view (the wheel
+-- turned down) or the one before (up), going round at the ends. The addon's own code then shows it (F.NoteLast).
+F.WHEEL_TURN = [[
+    local root = self:GetFrameRef("root")
+    local f = self:GetAttribute("ffindex")
+    if not (root and f) or root:GetAttribute("caster" .. f) or not root:GetAttribute("showslast" .. f) then return end
+    local count = root:GetAttribute("count" .. f) or 0
+    if count < 1 then return end
+    local last, at = root:GetAttribute("last" .. f), 0
+    for spot = 1, count do
+        if root:GetAttribute("at" .. f .. "_" .. spot) == last then at = spot end
+    end
+    local step = delta < 0 and 1 or -1
+    if at == 0 and step < 0 then at = 1 end
+    for _ = 1, count do
+        at = (at - 1 + step) % count + 1
+        local name = root:GetAttribute("at" .. f .. "_" .. at)
+        local icon = name and root:GetFrameRef(name)
+        if icon and icon:IsShown() then
+            root:SetAttribute("last" .. f, name)
+            return
+        end
+    end
+]]
+-- its frame over its bar button while the wheel does something there, out of a fight (F.SetsLay)
+function F.WheelLay(unit)
+    local wheel = unit and unit.wheel
+    if not wheel or InCombatLockdown() then return end
+    local host = unit.host
+    if type(host) == "table" and F.WheelOn(unit.flyout) then
+        wheel:SetParent(host)
+        wheel:ClearAllPoints()
+        wheel:SetAllPoints(host)
+        wheel:Show()
+    else
+        wheel:Hide()
+    end
+end
+
+-- every flyout's, as the game's Quick Keybind Mode comes and goes (UI/Keys.lua)
+function F.WheelsLay()
+    for f = 1, used do F.WheelLay(units[f]) end
+end
+
 -- Whether the mouse moved onto a flyout's bar button or its arrow opens the flyout (F.HOVER): the profile's, off
 -- unless turned on, as the game's own flyouts open only on a click.
 function F.Hover(flyout)
@@ -5294,6 +5380,7 @@ function F.SetShowsLast(flyout, on)
     -- the click set for casting goes by it (HOST_WRAP): told now where it can be, else at the next layout
     if unit and root and not InCombatLockdown() then
         root:SetAttribute("showslast" .. unit.index, F.ShowsLast(flyout) or nil)
+        F.WheelLay(unit)
     end
     if unit then Face(unit) end
     return true

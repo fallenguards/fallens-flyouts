@@ -312,10 +312,13 @@ local function HookQuick()
     local okay = QuickKeybindFrame.OkayButton
     if type(okay) == "table" and type(okay.HookScript) == "function" then okay:HookScript("OnClick", K.Kept) end
     QuickKeybindFrame:HookScript("OnShow", K.Kept)
+    -- in the mode the wheel over a bar button is the game's, for that button's key (F.WheelOn)
+    QuickKeybindFrame:HookScript("OnShow", function() F.WheelsLay() end)
     -- out of the mode a mouse button on an icon casts again
     QuickKeybindFrame:HookScript("OnHide", function()
         F.Binding(false)
         Deaf()
+        F.WheelsLay()
     end)
 end
 

@@ -175,7 +175,7 @@ end
 function Frame:SetScrollChild(child) self.scrollChild = child end
 function Frame:GetScrollChild() return self.scrollChild end
 function Frame:UpdateScrollChildRect() end
-function Frame:EnableMouseWheel() end
+function Frame:EnableMouseWheel(on) self.wheelOn = on == true end
 -- whether the mouse reaches it: a frame it does not reach lets clicks and drops through to what is under it
 function Frame:EnableMouse(v) self.mouse = v end
 function Frame:IsMouseEnabled() return self.mouse == true end
@@ -2079,6 +2079,23 @@ local function secureRun(frame, body, signature, ...)
     W.secure = outer
     if not ok then error(a, 0) end
     return a, b
+end
+-- The mouse wheel turned on a frame made from the game's template for code run at the wheel
+-- (SecureHandlerMouseWheelTemplate: its "_onmousewheel" snippet, told "self,delta", then the frame's own script, as
+-- the game runs what was hooked onto it). Only a frame in view that takes the wheel is turned; says whether it was.
+function wheelTurn(frame, delta)
+    if not (frame and frame:IsVisible() and frame.wheelOn) then return false end
+    if frame.attrs._onmousewheel then
+        local own = setmetatable({}, { __index = function(_, k) error("snippet read of a missing global: " .. tostring(k)) end })
+        local fn = assert(load("local self, delta = ...; " .. frame.attrs._onmousewheel, frame.name, "t", own))
+        local outer = W.secure
+        W.secure = true
+        local ok, err = pcall(fn, frame, delta)
+        W.secure = outer
+        if not ok then error(err, 0) end
+    end
+    if frame.scripts.OnMouseWheel then frame.scripts.OnMouseWheel(frame, delta) end
+    return true
 end
 -- A frame's OnAttributeChanged wrap (Frame:SetAttribute): its body, run as secure code, and only for a
 -- frame protected itself (made from a secure template), as the client does: its SecureHandler_Other_Execute

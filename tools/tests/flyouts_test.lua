@@ -4959,6 +4959,136 @@ do
         and type(sequence) == "string" and sequence:find("^/castsequence") ~= nil,
         ("casting its icons in turn: a cast click casts the next in turn (%s), in a fight its /castsequence (%s)")
         :format(tostring(turnCast), tostring(sequence)))
+    -- THE MOUSE WHEEL ON ITS BAR BUTTON. A player's ask on CurseForge (2026-12-10): "Let me mouse wheel to cycle between
+    -- flyout options without flying out." With the setting on, for a flyout whose button shows the last one used:
+    -- a frame of the addon's lies over its bar button and takes the wheel alone; the wheel turned down shows the next
+    -- of its icons, up the one before, going round; the flyout stays shut; a cast click casts the one shown; in a
+    -- fight the same. Off, or with the button not showing the last one used, or with its key casting, the frame is
+    -- away and the wheel is the game's.
+    do
+        local function wheel() return unitOn().wheel end
+        local function last() local e = F.LastEntry(unitOn()) return e and e.id end
+        local function ids()
+            local out = {}
+            for i, e in ipairs(F.At("ActionButton1").entries) do out[i] = e.id end
+            return out
+        end
+        -- (a third icon for it, taken out again at the end)
+        stack("ActionButton1", 502)
+        for _ = 1, 4 do flushAll() end
+        local list = ids()
+        local asShipped = wheel() ~= nil and not wheel():IsVisible() and not F.Wheel() and wheelTurn(wheel(), -1) == false
+        check(#list == 3 and asShipped, "as shipped the wheel on a flyout's button is the game's: no frame of the addon's "
+            .. "takes it (" .. #list .. " icons)")
+        -- on, but its button not showing the last one used: still the game's
+        F.SetWheel(true)
+        for _ = 1, 2 do flushAll() end
+        local needsLast = not wheel():IsVisible()
+        F.SetShowLast(true)
+        for _ = 1, 4 do flushAll() end
+        local over = wheel():IsVisible() and wheel().parent == host and wheel().allOf == host and wheel().wheelOn == true
+            and wheel().mouse ~= true and wheel().template == "SecureHandlerMouseWheelTemplate"
+        check(needsLast and over and host.wheelOn ~= true and host.wraps.OnMouseWheel == nil,
+            "on, with its button showing the last one used: a frame of the addon's over the bar button takes the wheel "
+            .. "alone; nothing of the bar button is changed")
+        -- turned: down the next, up the one before, round at the ends, the flyout shut all the while
+        F.Show(unitOn().index)
+        mouse(unitOn().entries[1])
+        for _ = 1, 2 do flushAll() end
+        local from = last()
+        local seen = { tostring(from) }
+        local n, at = #list, 1
+        local want = { tostring(list[1]) }
+        for _, delta in ipairs({ -1, -1, -1, 1, 1, 1, 1 }) do
+            wheelTurn(wheel(), delta)
+            seen[#seen + 1] = tostring(last())
+            at = (at - 1 + (delta < 0 and 1 or -1)) % n + 1
+            want[#want + 1] = tostring(list[at])
+        end
+        check(from == list[1] and table.concat(seen, " ") == table.concat(want, " ") and not shown()
+            and unitOn().face.texture == F.Icon(F.LastEntry(unitOn())),
+            "the wheel turned down shows the next icon, up the one before, round at the ends, the flyout shut: "
+            .. table.concat(seen, " "))
+        -- an icon out of sight (an item there is none of) is passed over
+        do
+            local was = at
+            local skipped = unitOn().entries[was % n + 1]
+            skipped:Hide()
+            wheelTurn(wheel(), -1)
+            local over = last()
+            skipped:Show()
+            wheelTurn(wheel(), 1)
+            wheelTurn(wheel(), 1)
+            check(over == list[(was + 1) % n + 1] and last() == list[was],
+                "an icon out of sight is passed over: " .. tostring(over) .. ", and back to " .. tostring(last()))
+        end
+        -- a cast click casts the one shown; in a fight the wheel turns and the click casts all the same
+        wheelTurn(wheel(), -1)
+        at = at % n + 1
+        local first, wantFirst = last(), list[at]
+        casts = #W.casts
+        press("LeftButton")
+        local castShown = W.casts[casts + 1]
+        W.combat = true
+        wheelTurn(wheel(), -1)
+        at = at % n + 1
+        local second, wantSecond = last(), list[at]
+        press("LeftButton")
+        local castFight = W.casts[casts + 2]
+        W.combat = false
+        check(first == wantFirst and castShown == "spell:" .. tostring(wantFirst) and second == wantSecond
+            and castFight == "spell:" .. tostring(wantSecond) and wantFirst ~= wantSecond,
+            ("a cast click casts the one the wheel turned to (%s), and in a fight the wheel turns and the click casts "
+            .. "the next (%s)"):format(tostring(castShown), tostring(castFight)))
+        -- this flyout's own word against the setting for every flyout; one whose key casts has no wheel
+        F.SetSets(F.At("ActionButton1"), { wheel = false })
+        for _ = 1, 2 do flushAll() end
+        local ownOff = not wheel():IsVisible() and F.Wheel() and not F.Wheel(F.At("ActionButton1"))
+        F.SetSets(F.At("ActionButton1"), { wheel = F.DEFAULT })
+        for _ = 1, 2 do flushAll() end
+        local back = wheel():IsVisible()
+        F.SetInOrder(F.At("ActionButton1"), true)
+        for _ = 1, 4 do flushAll() end
+        local casting = not wheel():IsVisible()
+        F.SetInOrder(F.At("ActionButton1"), false)
+        for _ = 1, 4 do flushAll() end
+        check(ownOff and back and casting and wheel():IsVisible(),
+            "a flyout's own word turns it off for that flyout alone; a flyout whose key casts has no wheel")
+        -- the settings: its box under the one it goes with, out of use while that one is off, saying why; its row
+        -- in a flyout's window with the clicks
+        NS.ProfileUI.Build()
+        NS.Arrange.Refresh()
+        local w = NS.ProfileUI.panel.arrange
+        local boxOn = w.wheel ~= nil and w.wheel:GetChecked() and w.wheel:IsEnabled() and w.wheel.warn == nil
+            and w.wheel.point[2] == w.last.point[2] and w.wheel.point[4] == w.last.point[4]
+            and w.wheel.point[5] < w.last.point[5]
+        NS.Icon.Open(F.At("ActionButton1"))
+        NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+        local row = NS.Icon.advanced.sets.wheel
+        local rowOn = row ~= nil and row:IsEnabled() and row.rows[1].label == "Default (Changes the ability shown)"
+            and row.rows[2].label == "Does nothing" and NS.Icon.advanced.labels.wheel.text == "Mouse wheel:"
+        W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+        F.SetShowLast(false)
+        for _ = 1, 4 do flushAll() end
+        NS.Arrange.Refresh()
+        local boxOff = not w.wheel:IsEnabled() and w.wheel.warn == 'Needs "Show the last used ability on its button".'
+        NS.Icon.Open(F.At("ActionButton1"))
+        NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+        local rowOff = not row:IsEnabled()
+        W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+        local away = not wheel():IsVisible()
+        F.SetWheel(false)
+        for _ = 1, 2 do flushAll() end
+        NS.Arrange.Refresh()
+        for i, entry in ipairs(F.At("ActionButton1").entries) do
+            if entry.id == 502 then F.Remove(F.At("ActionButton1"), i) end
+        end
+        for _ = 1, 4 do flushAll() end
+        check(boxOn and rowOn and boxOff and rowOff and away and not F.Wheel() and not w.wheel:GetChecked(),
+            ("its box stands under the box for the last one used and is out of use, saying why, while that one is off; "
+            .. "its row in a flyout's window likewise (%s %s %s %s %s)"):format(tostring(boxOn), tostring(rowOn),
+            tostring(boxOff), tostring(rowOff), tostring(away)))
+    end
     -- the settings page: a click another of the three has is grayed; a pick is every flyout's at once
     NS.ProfileUI.Build()
     local page = NS.ProfileUI.panel.arrange
@@ -12977,7 +13107,7 @@ do
     for _, spec in ipairs(Icon.SET_SPECS) do labels[#labels + 1] = adv.labels[spec.key].text end
     check(table.concat(labels, " | ") == "On mouseover: | Its key again: | Click elsewhere: | Another ability's key: | "
         .. "Left open: | Size: | Background: | Keys on icons: | Items I have none of: | Spell ranks: | Open the flyout: | "
-        .. "Cast: | Its window:",
+        .. "Cast: | Its window: | Mouse wheel:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
     local atOnce = F.Own(F.At("ActionButton9"), "away") == false

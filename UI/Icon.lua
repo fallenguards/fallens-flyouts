@@ -73,6 +73,12 @@ local TEXT = {
         .. "the button's own ability.",
     clickWinTip = "The click on a flyout's bar button that opens its window, where its icons, name, and own settings "
         .. "are set.",
+    -- the mouse wheel on its bar button (F.Wheel): its row with the clicks, and why it is out of use where it is
+    wheel = "Mouse wheel:",
+    wheelOn = "Changes the ability shown",
+    wheelOff = "Does nothing",
+    wheelNeeds = "Only for a flyout whose button shows the last used ability.",
+    wheelNot = "Not for a flyout whose key casts.",
     anyClick = "Any other click",
     noClick = "No click",
     clickHeld = { ["CTRL-"] = "Ctrl + ", ["ALT-"] = "Alt + ", ["SHIFT-"] = "Shift + " },
@@ -719,6 +725,8 @@ local SET_SPECS = {
     ClickSpec("clickOpen", 1),
     ClickSpec("clickCast", 2),
     ClickSpec("clickWin", 3),
+    { key = "wheel", part = 4, row = 4, words = TEXT.wheel, choices = Choices(TEXT.wheelOn, TEXT.wheelOff),
+        page = "wheel", every = function() return F.Wheel() end },
 }
 local SPEC = {}
 for _, spec in ipairs(SET_SPECS) do SPEC[spec.key] = spec end
@@ -831,6 +839,12 @@ local function SetTip(self, spec)
     local tip = spec.tip or words[(spec.page or "") .. "Tip"]
     if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
     if spec.key == "twice" and words.twiceWarn then GameTooltip:AddLine(words.twiceWarn, 1, 0.125, 0.125, true) end
+    -- the mouse wheel's row out of use: why
+    if spec.key == "wheel" and target and F.KeyCasts(target) then
+        GameTooltip:AddLine(TEXT.wheelNot, 1, 0.125, 0.125, true)
+    elseif spec.key == "wheel" and target and not F.ShowsLast(target) then
+        GameTooltip:AddLine(TEXT.wheelNeeds, 1, 0.125, 0.125, true)
+    end
     -- where its "Default" is set: the settings page's own name for it
     local at = spec.at or (words[spec.page] and ('"' .. words[spec.page] .. '"'))
     if at then GameTooltip:AddLine(TEXT.defaultAt:format(at), AT_GRAY, AT_GRAY, AT_GRAY, true) end
@@ -1517,6 +1531,8 @@ local function BuildParts(content)
         -- (ticked, it can always be unticked: one that no longer holds its two spells is put right that way too)
         advanced.Usable(helpHarm, not F.InOrder(target) and (F.HelpHarmSpells(target) ~= nil or F.HelpHarm(target)))
         advanced.sets.twice:SetEnabled(not F.KeyCasts(target))
+        -- the mouse wheel changes the one its button shows: for a flyout whose button shows the last one used
+        advanced.sets.wheel:SetEnabled(target ~= nil and F.ShowsLast(target) and not F.KeyCasts(target))
     end
 
     -- clicks on its bar button: what opens it, what casts, what opens this window (F.Click)
@@ -1524,6 +1540,7 @@ local function BuildParts(content)
     Set("clickOpen")
     Set("clickCast")
     Set("clickWin")
+    Set("wheel")
 
     -- closing: a click elsewhere, another ability's key, left open
     advanced.closingHead = Head(TEXT.closingHead)
