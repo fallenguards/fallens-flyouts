@@ -438,15 +438,39 @@ end
 -- for every character that was on that profile where it stood, and listed by what it holds for the class and the
 -- character the profile was of. Each profile keeps its settings, and every character stays on the one it was on; the
 -- flyouts the profiles held stay in them as they were, for an older release of the addon to read.
+-- The profile a character was on, as its next login under the release before would have found it (P.Load): a
+-- renamed one followed; one gone, the character's own, by its name (with any realm, if one profile alone has it).
+-- Taken as saved, a character whose profile was renamed or deleted while it was away had nothing placed.
+local function WasOn(record)
+    local name = record.profile
+    for _ = 1, 10 do
+        if type(name) ~= "string" or db.profiles[name] or not db.moved[name] then break end
+        name = db.moved[name]
+    end
+    if type(name) == "string" and db.profiles[name] then return name end
+    if type(record.name) ~= "string" then return nil end
+    if db.profiles[record.name] then return record.name end
+    local found
+    for profile in pairs(db.profiles) do
+        if profile:find(record.name .. " - ", 1, true) == 1 then
+            if found then return nil end
+            found = profile
+        end
+    end
+    return found
+end
+
 local function Migrate()
     db.library = {}
-    local users, names = {}, {}
+    local users, names, wasOn = {}, {}, {}
     for id, record in pairs(db.chars) do
-        if type(record) == "table" and type(record.profile) == "string" then
-            users[record.profile] = users[record.profile] or {}
-            table.insert(users[record.profile], id)
-            if record.name then names[id] = record.name end
+        local was = type(record) == "table" and WasOn(record)
+        if was then
+            wasOn[id] = was
+            users[was] = users[was] or {}
+            table.insert(users[was], id)
         end
+        if type(record) == "table" and record.name then names[id] = record.name end
     end
     local copies = {}
     for name, profile in pairs(db.profiles) do
@@ -472,8 +496,8 @@ local function Migrate()
             end
         end
     end
-    for _, record in pairs(db.chars) do
-        local mine = type(record) == "table" and copies[record.profile]
+    for id, record in pairs(db.chars) do
+        local mine = wasOn[id] and copies[wasOn[id]]
         if mine then
             record.placed = {}
             for _, copy in ipairs(mine) do

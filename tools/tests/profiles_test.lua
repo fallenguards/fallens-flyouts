@@ -164,6 +164,35 @@ lock = login("A", "Fallen Guard", "Warlock", "WARLOCK")
 check(#saved.library == 5 and saved.settings == nil and type(saved.chars.A) == "table",
     "what is damaged is dropped or made again")
 
+print("profiles from before: one renamed or gone while a character was away")
+-- As the release before showed each at its next login: a renamed profile followed, one gone the character's own.
+saved = {
+    chars = {
+        R1 = { profile = "Raid", name = "Fallen Bull", class = "Death Knight" },
+        R2 = { profile = "Raid2", name = "Fallen Frost", class = "Death Knight" },
+        R3 = { profile = "TEST gone", name = "Fallen Rune", class = "Death Knight" },
+    },
+    moved = { Raid = "Raid2" },
+    profiles = {
+        Raid2 = { flyouts = { { host = "ActionButton3", main = { kind = "spell", id = 85948 },
+            entries = { { kind = "spell", id = 85948 }, { kind = "spell", id = 55090 } } } } },
+        ["Fallen Rune - Realm"] = { flyouts = { { host = "ActionButton4", main = { kind = "spell", id = 49998 },
+            entries = { { kind = "spell", id = 49998 } } } } },
+    },
+}
+login("R1", "Fallen Bull", "Death Knight", "DEATHKNIGHT")
+local raid, rune
+for _, flyout in ipairs(saved.library) do
+    if flyout.main.id == 85948 then raid = flyout elseif flyout.main.id == 49998 then rune = flyout end
+end
+check(raid ~= nil and saved.chars.R1.placed ~= nil and saved.chars.R1.placed[raid.uid] ~= nil
+    and saved.chars.R2.placed[raid.uid] ~= nil and saved.chars.R1.placed[raid.uid].host == "ActionButton3",
+    "a character whose profile was renamed while it was away has its flyouts on its bars, as the renamed one")
+check(rune ~= nil and saved.chars.R3.placed ~= nil and saved.chars.R3.placed[rune.uid] ~= nil
+    and saved.chars.R3.placed[rune.uid].host == "ActionButton4",
+    "one whose profile is gone has its own profile's flyouts on its bars, as its login showed them before")
+check(#saved.library == 2, "each profile's flyouts listed once")
+
 print("a client that gives no realm")
 saved = { profiles = { ["Fallen Naturalist - "] = { flyouts = { { main = { kind = "item", id = 1 },
     entries = { { kind = "item", id = 1 } } } } } }, chars = { G9 = { profile = "Fallen Naturalist - ",
