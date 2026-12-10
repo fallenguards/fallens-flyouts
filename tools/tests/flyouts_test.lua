@@ -7364,6 +7364,21 @@ do
     local ride, ru = F12.At("ActionButton2")
     check(ride ~= nil and ride.main.kind == "mount" and opener("Q") == ru.index,
         "a flyout on button 2, which holds a mount: " .. tostring(ride and ride.main.kind))
+    -- A mount's spell in a flyout is cast as the journal's mounts are, by its name: cast by its number, a press did
+    -- nothing on Forever (2026-12-10, "no error message at all"), where /cast and a bar button were answered.
+    stack("ActionButton2", 23229)
+    flushAll()
+    ride, ru = F12.At("ActionButton2")
+    local at
+    for i, one in ipairs(ride and ride.entries or {}) do
+        if one.kind == "spell" and one.id == 23229 then at = i end
+    end
+    local icon = at and entry(ru.index, at)
+    check(icon ~= nil and icon.attrs.type == "macro" and icon.attrs.macrotext == "/cast Cerulean Prideclaw",
+        "a mount's spell in it is cast by the mount's name, as the journal's mounts are: "
+            .. tostring(icon and icon.attrs.type) .. " " .. tostring(icon and (icon.attrs.macrotext or icon.attrs.spell)))
+    NS.Flyouts.Remove(ride, at)
+    flushAll()
 
     -- into the form, out of a fight, and the flyouts laid out anew there (as any change to them, a reload or a
     -- switch of profile does): this one is laid asleep, with no ability noted for it

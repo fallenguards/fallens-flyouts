@@ -513,6 +513,14 @@ local function MountInfo(id)
     if not ok or type(name) ~= "string" or Secret(name) or name == "" then return nil end
     return name, spell, icon, usable
 end
+-- the mount, in the mount journal, a spell is the summoning of; nil for a spell of no mount
+function B.MountOfSpell(spell)
+    local MJ = C_MountJournal
+    if type(spell) ~= "number" or Secret(spell) or not (MJ and MJ.GetMountFromSpell) then return nil end
+    local ok, id = pcall(MJ.GetMountFromSpell, spell)
+    if not ok or type(id) ~= "number" or Secret(id) or not MountInfo(id) then return nil end
+    return id
+end
 KINDS.mount = {
     Known = function(id) return MountInfo(id) ~= nil end,
     Name = function(id) return (MountInfo(id)) end,

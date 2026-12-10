@@ -1430,7 +1430,15 @@ function F.Casting(entry)
     local own = Bars.Kinds[entry.kind]
     if own and own.Casting then return own.Casting(entry.id) end
     if own then return "macro", "macrotext", own.Macro(entry.id) end
-    if entry.kind == "spell" then return "spell", "spell", F.CastsSpell(entry.id) end
+    if entry.kind == "spell" then
+        -- A mount's spell is cast as the mount journal's mounts are, by its name. Cast by its number, a press did
+        -- nothing and the game said nothing, where /cast and the mount on a bar button were each answered by the game.
+        -- On Forever (2026-12-10, Cerulean Prideclaw 1309208 in his priest's flyout, before riding was learned),
+        -- his words: "no error message at all" from the flyout; "#1. yes. #2 yes." for /cast and a bar button.
+        local mount = Bars.MountOfSpell(entry.id)
+        if mount then return "macro", "macrotext", Bars.Kinds.mount.Macro(mount) end
+        return "spell", "spell", F.CastsSpell(entry.id)
+    end
     return entry.kind, entry.kind, entry.id
 end
 -- The number a spell is cast by. A spell that is another's form now, the game's word for its base being that other
