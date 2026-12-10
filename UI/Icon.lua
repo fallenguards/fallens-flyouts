@@ -112,6 +112,15 @@ local TEXT = {
     orderTip = "Each press of this flyout's key casts its next icon instead of opening it, as /castsequence does. "
         .. "Out of combat it skips any buff the target already has (or you have, with no friendly target). A click "
         .. "on its button still opens the flyout.",
+    -- A player's idea, passed on by him (2026-12-10): a flyout of a helpful and a harmful spell made a help/harm macro
+    -- with no macro written, "the option should be grayed out unless the conditions are met" (Core/Order.lua)
+    helpHarm = "Help a friend, harm an enemy",
+    helpHarmTip = "Each press of this flyout's key casts its helpful spell on a friend and its harmful spell on an "
+        .. "enemy, as a [help]/[harm] macro does, with no macro to write. With no target it casts the helpful one "
+        .. "on you. It goes by the game's Self Cast, Focus Cast, and Mouseover Cast keys as your bar buttons do. A "
+        .. "click on its button still opens the flyout.",
+    helpHarmNeeds = "This flyout needs exactly two spells, one helpful and one harmful.",
+    helpHarmNot = "Not with \"Its key casts its icons in turn\".",
     -- His ask (2026-12-10): with every buff up already, the one with the least time left ("as an option at least")
     soonest = "When all are up, renew the one ending first",
     soonestTip = "With every buff of this flyout already on the target (or on you, with no friendly target), each "
@@ -889,10 +898,7 @@ local function Parts()
     advanced.scope:GenerateMenu()
     advanced.opens:SetEnabled(target ~= nil and not target.kindId and F.UnitOf(target) ~= nil)
     -- its key pressed again is nothing to a flyout whose key casts its icons in turn
-    advanced.order:SetChecked(F.InOrder(target))
-    advanced.sets.twice:SetEnabled(not F.InOrder(target))
-    advanced.soonest:SetChecked(F.Soonest(target))
-    advanced.Usable(advanced.soonest, F.InOrder(target))
+    advanced.KeyBoxes()
     KeysFill()
     Lay()
 end
@@ -912,8 +918,8 @@ local function Came(flyout)
     if not flyout or flyout.kindId then return nil end
     local sets = {}
     for _, key in ipairs(F.SETS) do sets[key] = F.Own(flyout, key) end
-    return { sets = sets, order = F.InOrder(flyout), soonest = F.Soonest(flyout), side = flyout.side, run = flyout.run,
-        mid = flyout.mid,
+    return { sets = sets, order = F.InOrder(flyout), soonest = F.Soonest(flyout), helpHarm = F.HelpHarm(flyout),
+        side = flyout.side, run = flyout.run, mid = flyout.mid,
         face = flyout.face, keys = F.Keys(flyout), scope = flyout.scope }
 end
 -- At Okay: what was picked stays as it is
@@ -938,6 +944,7 @@ local function Dropped(flyout)
     end
     if any then Warned(F.SetSets(flyout, sets)) end
     if F.InOrder(flyout) ~= was.order then Warned(F.SetInOrder(flyout, was.order)) end
+    if F.HelpHarm(flyout) ~= was.helpHarm then Warned(F.SetHelpHarm(flyout, was.helpHarm)) end
     if F.Soonest(flyout) ~= was.soonest then Warned(F.SetSoonest(flyout, was.soonest)) end
     if flyout.side ~= was.side or flyout.run ~= was.run or flyout.mid ~= was.mid then
         Warned(F.SetShape(flyout, was.side, was.run, nil, was.mid))
@@ -1379,9 +1386,7 @@ local function BuildParts(content)
     orderText:SetText(TEXT.order)
     order:SetScript("OnClick", function(self)
         if target then Warned(F.SetInOrder(target, self:GetChecked() and true or false)) end
-        self:SetChecked(F.InOrder(target))
-        advanced.sets.twice:SetEnabled(not F.InOrder(target))
-        if advanced.soonest then advanced.Usable(advanced.soonest, F.InOrder(target)) end
+        if advanced.KeyBoxes then advanced.KeyBoxes() end
     end)
     order:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1422,6 +1427,48 @@ local function BuildParts(content)
     end
     advanced.soonest = soonest
     stack[#stack + 1] = { frame = soonest, x = ORDER_IN, h = ROW_H, kind = "check" }
+    -- Help a friend, harm an enemy: the game's own box, grayed unless the flyout holds exactly a helpful spell and a
+    -- harmful one, and while its key casts its icons in turn (the two never stand at once); its tip says which.
+    local helpHarm = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
+    helpHarm:SetSize(ORDER_BOX, ORDER_BOX)
+    local helpHarmText = helpHarm.Text or helpHarm.text
+    if not helpHarmText then
+        helpHarmText = helpHarm:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        helpHarmText:SetPoint("LEFT", helpHarm, "RIGHT", 2, 0)
+    end
+    if helpHarmText.SetFontObject then helpHarmText:SetFontObject("GameFontHighlightSmall") end
+    helpHarmText:SetText(TEXT.helpHarm)
+    helpHarm.label = helpHarmText
+    helpHarm:SetScript("OnClick", function(self)
+        if target then Warned(F.SetHelpHarm(target, self:GetChecked() and true or false)) end
+        advanced.KeyBoxes()
+    end)
+    -- (a box put out of use still shows its tip, which says why it is out of use)
+    if helpHarm.SetMotionScriptsWhileDisabled then helpHarm:SetMotionScriptsWhileDisabled(true) end
+    helpHarm:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(TEXT.helpHarm)
+        GameTooltip:AddLine(TEXT.helpHarmTip, 1, 1, 1, true)
+        if target and F.InOrder(target) then
+            GameTooltip:AddLine(TEXT.helpHarmNot, 1, 0.125, 0.125, true)
+        elseif target and not F.HelpHarmSpells(target) then
+            GameTooltip:AddLine(TEXT.helpHarmNeeds, 1, 0.125, 0.125, true)
+        end
+        GameTooltip:Show()
+    end)
+    helpHarm:SetScript("OnLeave", HideTip)
+    advanced.helpHarm = helpHarm
+    stack[#stack + 1] = { frame = helpHarm, h = ROW_H, kind = "check" }
+    -- the boxes of what its key does, as the flyout stands: its key pressed again is nothing to one whose key casts
+    function advanced.KeyBoxes()
+        order:SetChecked(F.InOrder(target))
+        advanced.Usable(order, not F.HelpHarmOn(target))
+        soonest:SetChecked(F.Soonest(target))
+        advanced.Usable(soonest, F.InOrder(target))
+        helpHarm:SetChecked(F.HelpHarm(target))
+        advanced.Usable(helpHarm, not F.InOrder(target) and F.HelpHarmSpells(target) ~= nil)
+        advanced.sets.twice:SetEnabled(not F.KeyCasts(target))
+    end
 
     -- clicks on its bar button: what opens it, what casts, what opens this window (F.Click)
     advanced.clicksHead = Head(TEXT.clicksHead)

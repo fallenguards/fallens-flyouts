@@ -4875,6 +4875,238 @@ do
     for _ = 1, 4 do flushAll() end
 end
 
+print("a flyout of a helpful spell and a harmful one casts help or harm, with no macro written")
+do
+    -- A player's idea, passed on by him (2026-12-10): "put a help spell on a flyout, then a harm spell. then go to
+    -- advanced settings and check option to make it a help/harm. the option should be grayed out unless the conditions
+    -- are met"; "with no target cast helpful on self"; "make sure it works alongside ... focus mods and self cast mods".
+    login("Player-1-0000000A")
+    local F = NS.Flyouts
+    W.combat, W.guard, W.target, W.friend, W.enemy = false, nil, nil, nil, nil
+    W.placed = W.placed or {}
+    W.placed[10] = 9811
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    for _ = 1, 4 do flushAll() end
+    stack("ActionButton10", 9812)
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton10")
+    W.helpful, W.harmful = { [9811] = true }, { [9812] = true }
+    -- the game's Mouseover Cast off, to begin with (the test client has every setting on)
+    W.cvars = W.cvars or {}
+    W.cvars.enableMouseoverCast = "0"
+    local function unitOf() return select(2, F.At("ActionButton10")) end
+    local function caster() return W.frames["FallensFlyoutsCaster" .. unitOf().index] end
+    local function shows() local e = F.LastEntry(unitOf()) return e and e.id end
+    local help, harm = F.HelpHarmSpells(flyout)
+    check(flyout ~= nil and help and help.id == 9811 and harm and harm.id == 9812 and not F.HelpHarm(flyout),
+        "two spells, one helpful and one harmful: they qualify, and nothing is on as shipped")
+    -- on: its key clicks the caster, whose /cast has the game's Self Cast and Focus Cast keys first, then help and
+    -- harm, then the helpful one on the player with no target
+    check(F.SetHelpHarm(flyout, true) == true and F.HelpHarmOn(F.At("ActionButton10")), "turned on")
+    for _ = 1, 2 do flushAll() end
+    local want = "[mod:SELFCAST,@player]help;[mod:FOCUSCAST,@focus,help,nodead]help;"
+        .. "[mod:FOCUSCAST,@focus,harm,nodead]harm;[help]help;[harm]harm;[@player]help"
+    -- told its two spells and the choice between them, and none of the game's own picks of a unit (they are in it)
+    local function told(button, choice)
+        local a = button and button.attrs or {}
+        return a.type == "spell" and a.ffhh == (choice or want) and a.ffhelp == "Spell 9811" and a.ffharm == "Spell 9812"
+            and a.macrotext == nil and not a.checkselfcast and not a.checkfocuscast and not a.checkmouseovercast
+    end
+    check(caster() ~= nil and root().attrs["caster" .. unitOf().index] == caster():GetName() and told(caster()),
+        "its key clicks its caster, told its two spells and the choice between them, no macro saved: "
+        .. tostring(caster() and caster().attrs.ffhh))
+    -- the button shows what a press casts now: no target the helpful one; an enemy the harmful; a friend the helpful;
+    -- the game's Self Cast key held, the helpful one whatever is targeted
+    local alone = shows()
+    W.target, W.enemy = "enemy", true
+    fire("PLAYER_TARGET_CHANGED")
+    local onEnemy = shows()
+    W.modHeld = { SELFCAST = true }
+    fire("MODIFIER_STATE_CHANGED", "LALT", 1)
+    local selfKey = shows()
+    W.modHeld = nil
+    fire("MODIFIER_STATE_CHANGED", "LALT", 0)
+    W.enemy, W.friend = nil, true
+    fire("PLAYER_TARGET_CHANGED")
+    local onFriend = shows()
+    check(alone == 9811 and onEnemy == 9812 and selfKey == 9811 and onFriend == 9811,
+        ("its button shows what a press casts now: no target %s, an enemy %s, Self Cast key held %s, a friend %s")
+        :format(tostring(alone), tostring(onEnemy), tostring(selfKey), tostring(onFriend)))
+    -- in a fight: the target changes and the button follows; its /cast stands as it is
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    W.friend, W.enemy = nil, true
+    fire("PLAYER_TARGET_CHANGED")
+    local fightShows, fightText = shows(), caster().attrs.ffhh
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    W.target, W.enemy = nil, nil
+    fire("PLAYER_TARGET_CHANGED")
+    check(fightShows == 9812 and fightText == want, "in a fight its /cast stands, and its button follows the target")
+    -- the game's Mouseover Cast on: the unit under the mouse next, with its key where one is set
+    W.cvars.enableMouseoverCast = "1"
+    fire("CVAR_UPDATE", "enableMouseoverCast")
+    local plain = caster().attrs.ffhh
+    W.modKeys = { MOUSEOVERCAST = "ALT" }
+    fire("CVAR_UPDATE", "enableMouseoverCast")
+    local keyed = caster().attrs.ffhh
+    W.cvars.enableMouseoverCast, W.modKeys = "0", nil
+    fire("CVAR_UPDATE", "enableMouseoverCast")
+    check(plain:find("[mod:FOCUSCAST,@focus,harm,nodead]harm;[@mouseover,help,nodead]help;"
+        .. "[@mouseover,harm,nodead]harm;[help]", 1, true) ~= nil
+        and keyed:find("[@mouseover,mod:alt,help,nodead]help", 1, true) ~= nil
+        and caster().attrs.ffhh == want, "with the game's Mouseover Cast on, the unit under the mouse after the "
+        .. "Focus Cast key, with Mouseover Cast's key where one is set; off again, as before")
+    -- With it on, no target: the mouse on an enemy, its button shows the harmful one; the mouse off it (the game tells
+    -- nothing of that), the helpful one again at the next drawn frame, and after that nothing more is looked at. His
+    -- words (2026-12-10): "i stop mousing over them and it doesnt go back to the help icon".
+    do
+        W.cvars.enableMouseoverCast = "1"
+        fire("CVAR_UPDATE", "enableMouseoverCast")
+        local function drawnIcon() return unitOf().face:IsShown() and unitOf().face.texture or nil end
+        local faced, face = 0, F.Face
+        F.Face = function(unit)
+            faced = faced + 1
+            return face(unit)
+        end
+        W.mouseover, W.mouseoverEnemy = "foe", true
+        fire("UPDATE_MOUSEOVER_UNIT")
+        drawn()
+        local onFoe = drawnIcon()
+        W.mouseover, W.mouseoverEnemy = nil, nil
+        drawn()
+        local offFoe = drawnIcon()
+        faced = 0
+        drawn()
+        local after = faced
+        -- a friend under the mouse with an enemy targeted: the helpful one; off it, the harmful one, in a fight too
+        W.target, W.enemy = "enemy", true
+        fire("PLAYER_TARGET_CHANGED")
+        W.combat = true
+        W.mouseover, W.mouseoverFriend = "friend", true
+        fire("UPDATE_MOUSEOVER_UNIT")
+        local onFriend = drawnIcon()
+        W.mouseover, W.mouseoverFriend = nil, nil
+        drawn()
+        local offFriend = drawnIcon()
+        W.combat = false
+        W.target, W.enemy = nil, nil
+        fire("PLAYER_TARGET_CHANGED")
+        F.Face = face
+        W.cvars.enableMouseoverCast = "0"
+        fire("CVAR_UPDATE", "enableMouseoverCast")
+        local h, x = F.Icon(help), F.Icon(harm)
+        check(h ~= x and onFoe == x and offFoe == h and after == 0 and onFriend == h and offFriend == x,
+            ("its button follows the unit under the mouse, and goes back once the mouse is off it: on an enemy %s, off "
+            .. "%s, then %d more looks; on a friend in a fight %s, off %s (help %s, harm %s)"):format(tostring(onFoe),
+            tostring(offFoe), after, tostring(onFriend), tostring(offFriend), tostring(h), tostring(x)))
+    end
+    -- the click set for casting casts the same
+    F.SetClick("clickCast", "LeftButton")
+    for _ = 1, 2 do flushAll() end
+    local clicked = told(unitOf().clicker)
+    F.SetClick("clickCast", "none")
+    check(clicked, "the click set for casting is told the same")
+    -- Its key pressed, as the game would cast: no target, the helpful one on the player; an enemy targeted, the harmful
+    -- one, and a friend the helpful one, on the target; the game's Self Cast key held, the helpful one on the player;
+    -- its Focus Cast key held with a friend as focus, the helpful one on the focus; in a fight the same. Then with
+    -- spells of longer names: a /cast naming them ran past the 255 letters the game reads of a macro line, and with no
+    -- target cast nothing. His words (2026-12-10): "trying to hit it when not targeting anyone yet isn't casting the
+    -- renew on myself. it's not doing anything." The choice itself stays short whatever the names.
+    do
+        local hadKey, hadRanks = W.base["0"], W.ranks
+        W.base["0"] = "ACTIONBUTTON10"
+        rebound()
+        for _ = 1, 2 do flushAll() end
+        local function cast()
+            local before = #W.casts
+            tap("0")
+            return #W.casts > before and W.casts[#W.casts] or "nothing"
+        end
+        local function aim(target, friend, enemy)
+            W.target, W.friend, W.enemy = target, friend, enemy
+            fire("PLAYER_TARGET_CHANGED")
+        end
+        local got = {}
+        aim(nil, nil, nil)
+        got[#got + 1] = cast()
+        aim("enemy", nil, true)
+        got[#got + 1] = cast()
+        W.modHeld = { SELFCAST = true }
+        got[#got + 1] = cast()
+        W.modHeld, W.focusUnit, W.focusFriend = { FOCUSCAST = true }, "friend", true
+        got[#got + 1] = cast()
+        W.modHeld, W.focusUnit, W.focusFriend = nil, nil, nil
+        aim("friend", true, nil)
+        got[#got + 1] = cast()
+        fire("PLAYER_REGEN_DISABLED")
+        W.combat = true
+        aim(nil, nil, nil)
+        got[#got + 1] = cast()
+        aim("enemy", nil, true)
+        got[#got + 1] = cast()
+        W.combat = false
+        fire("PLAYER_REGEN_ENABLED")
+        aim(nil, nil, nil)
+        local wanted = { "spell:Spell 9811@player", "spell:Spell 9812", "spell:Spell 9811@player",
+            "spell:Spell 9811@focus", "spell:Spell 9811", "spell:Spell 9811@player", "spell:Spell 9812" }
+        check(table.concat(got, ", ") == table.concat(wanted, ", "), "its key casts as the game would: no target, an "
+            .. "enemy, Self Cast key, Focus Cast key, a friend; in a fight no target, an enemy: " .. table.concat(got, ", "))
+        W.ranks = { [9811] = { "Renew" }, [9812] = { "Shadow Word: Pain" } }
+        F.Apply()
+        for _ = 1, 2 do flushAll() end
+        local renew = cast()
+        aim("enemy", nil, true)
+        local pain = cast()
+        aim(nil, nil, nil)
+        -- the longest its choice gets: Mouseover Cast on with a key of its own
+        W.cvars.enableMouseoverCast, W.modKeys = "1", { MOUSEOVERCAST = "SHIFT" }
+        fire("CVAR_UPDATE", "enableMouseoverCast")
+        local longest = #(caster().attrs.ffhh or "")
+        W.cvars.enableMouseoverCast, W.modKeys = "0", nil
+        fire("CVAR_UPDATE", "enableMouseoverCast")
+        W.ranks = hadRanks
+        F.Apply()
+        W.base["0"] = hadKey
+        rebound()
+        for _ = 1, 2 do flushAll() end
+        check(renew == "spell:Renew@player" and pain == "spell:Shadow Word: Pain" and longest > 0 and longest < 255,
+            ("Renew and Shadow Word: Pain: no target %s, an enemy %s; its choice at its longest %d letters")
+            :format(renew, pain, longest))
+    end
+    -- a third icon: no longer qualifies; its key opens it again, and it stays ticked for when it does
+    stack("ActionButton10", 9813)
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton10")
+    check(F.HelpHarm(flyout) and not F.HelpHarmOn(flyout) and root().attrs["caster" .. unitOf().index] == nil,
+        "a third icon: it no longer qualifies, its key opens it again, and it stays ticked")
+    -- its window: the box grayed with three; with two, ticking the other way its key casts unticks it
+    NS.Icon.Open(flyout)
+    local box = NS.Icon.advanced.helpHarm
+    local grayed = not box:IsEnabled() and box:GetChecked()
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    for i, entry in ipairs(flyout.entries) do
+        if entry.id == 9813 then F.Remove(flyout, i) end
+    end
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton10")
+    NS.Icon.Open(flyout)
+    local usable = box:IsEnabled() and box:GetChecked() and not NS.Icon.advanced.order:IsEnabled()
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    F.SetInOrder(flyout, true)
+    local unticked = not F.HelpHarm(F.At("ActionButton10")) and F.InOrder(F.At("ActionButton10"))
+    F.SetInOrder(F.At("ActionButton10"), false)
+    check(grayed and usable and unticked and F.HelpHarmOn(F.At("ActionButton10")) == false,
+        "its window: grayed with three icons; with two usable, and the in-turn box grayed; turning in turn on unticks it")
+    -- not changed in a fight
+    W.combat = true
+    local refused = F.SetHelpHarm(F.At("ActionButton10"), true)
+    W.combat = false
+    check(refused == false and not F.HelpHarm(F.At("ActionButton10")), "not changed in a fight")
+    W.helpful, W.harmful = nil, nil
+    W.cvars.enableMouseoverCast = nil
+end
+
 print("the addon alone, with the dev folder off")
 char.guid, char.class, char.name, char.swap, char.shift = "Player-1-0000000G", "MAGE", "Tester G", false, nil
 boot()

@@ -697,21 +697,46 @@ local function minimalSlider(f)
     end
 end
 
--- The game's macro conditions: the first part of the line whose conditions hold is answered, without them. Known
--- here: [cursor] (something is carried) and [combat], each with "no" before it. A client that does not know
+-- The game's macro conditions: the first part of the line whose conditions hold is answered, without them, and the
+-- unit it names (@unit), nil where it names none. Known here: [cursor] (something is carried) and [combat]; of a
+-- unit (the target where none is named): help, harm, dead and exists; and mod:X, X a modified click of the game's
+-- (SELFCAST, FOCUSCAST, MOUSEOVERCAST) or alt, shift or ctrl. Each with "no" before it. A client that does not know
 -- [cursor] (W.noCursorWord) says so in chat and takes the condition as not met, with "no" before it too.
 function SecureCmdOptionParse(text)
     W.asked = (W.asked or 0) + 1
+    local KEYS = { alt = IsAltKeyDown, shift = IsShiftKeyDown, ctrl = IsControlKeyDown }
     for part in (text .. ";"):gmatch("([^;]*);") do
-        local holds, rest = true, part
+        local holds, rest, named = true, part, nil
         local conds, after = part:match("^%s*%[([^%]]*)%]%s*(.-)%s*$")
         if conds then
             rest = after
             for cond in conds:gmatch("[^,%s]+") do
-                local no, word = cond:match("^(no)(%a+)$")
+                local at = cond:match("^@(.+)$")
+                if at then named = at end
+                local unit = named or "target"
+                local no, word = cond:match("^(no)(.+)$")
                 word = word or cond
                 local met
-                if word == "cursor" then
+                if at then
+                    met = true
+                elseif word:match("^mod:") then
+                    met = false
+                    for one in word:sub(5):gmatch("[^/]+") do
+                        if KEYS[one] then
+                            met = met or KEYS[one]()
+                        else
+                            met = met or IsModifiedClick(one)
+                        end
+                    end
+                elseif word == "help" then
+                    met = UnitExists(unit) and UnitCanAssist("player", unit)
+                elseif word == "harm" then
+                    met = UnitExists(unit) and UnitCanAttack("player", unit)
+                elseif word == "dead" then
+                    met = UnitIsDead(unit)
+                elseif word == "exists" then
+                    met = UnitExists(unit)
+                elseif word == "cursor" then
                     if W.noCursorWord then
                         W.chat[#W.chat + 1] = "Unknown macro option: " .. cond
                         holds = false
@@ -727,7 +752,7 @@ function SecureCmdOptionParse(text)
                 if not met then holds = false end
             end
         end
-        if holds then return (rest:gsub("^%s+", ""):gsub("%s+$", "")) end
+        if holds then return (rest:gsub("^%s+", ""):gsub("%s+$", "")), named end
     end
     return nil
 end
@@ -784,7 +809,17 @@ C_UnitAuras = {
 }
 function UnitCanAssist(_, unit)
     return unit == "player" or (unit == "target" and W.target ~= nil and W.friend == true)
+        or (unit == "focus" and W.focusUnit ~= nil and W.focusFriend == true)
+        or (unit == "mouseover" and W.mouseover ~= nil and W.mouseoverFriend == true)
 end
+-- An enemy: the target with W.enemy, the focus with W.focusEnemy, the unit under the mouse with W.mouseoverEnemy;
+-- a dead one by W.dead[unit].
+function UnitCanAttack(_, unit)
+    return (unit == "target" and W.target ~= nil and W.enemy == true)
+        or (unit == "focus" and W.focusUnit ~= nil and W.focusEnemy == true)
+        or (unit == "mouseover" and W.mouseover ~= nil and W.mouseoverEnemy == true)
+end
+function UnitIsDead(unit) return W.dead ~= nil and W.dead[unit] == true end
 SPELL_FAILED_AURA_BOUNCED = "A more powerful spell is already active"
 function QueryCastSequence(sequence) return (W.sequence and W.sequence[sequence]) or 1 end
 -- the game's own tie between a scroll frame and its bar (ScrollUtil.lua)
@@ -1513,6 +1548,7 @@ Settings = {
 function UnitExists(unit)
     if unit == "mouseover" and W.heldMouse then return false end
     return unit == "player" or (unit == "mouseover" and W.mouseover ~= nil) or (unit == "target" and W.target ~= nil)
+        or (unit == "focus" and W.focusUnit ~= nil)
 end
 -- A bar slot's range to the target and whether it can be used, as the game tells its own bar buttons.
 function IsActionInRange(slot)

@@ -707,12 +707,14 @@ do
             local value = F.Own(flyout, key)
             if value ~= nil then sets[#sets + 1] = key .. " " .. tostring(value) end
         end
-        return ("%s: led by %s; %d icons (%s); %s%s%s%s%s%s"):format(tostring(flyout.host ~= "" and flyout.host or "?"),
+        local where = tostring(flyout.host ~= "" and flyout.host or "?")
+        return ("%s: led by %s; %d icons (%s); %s%s%s%s%s%s%s"):format(where,
             lead, #F.Full(flyout), table.concat(kinds, ", "), shape,
             own > 0 and ("; " .. own .. " own keys") or "",
             flyout.auto and ("; fills itself (" .. tostring(flyout.auto) .. ")") or "",
             F.Sleeps(flyout) and "; on another page of its bar" or "",
             F.InOrder(flyout) and "; its key casts its icons in turn" or "",
+            F.HelpHarmOn(flyout) and "; its key casts help or harm" or "",
             #sets > 0 and ("; its own settings: " .. table.concat(sets, ", ")) or "")
     end
 

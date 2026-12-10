@@ -1,7 +1,7 @@
 local _, ns = ...
 -- luacheck: read globals CreateFrame InCombatLockdown UIParent UnitExists UnitCanAssist C_UnitAuras C_Spell C_Item
 -- luacheck: read globals C_SpellBook GetTime QueryCastSequence SPELL_FAILED_AURA_BOUNCED issecretvalue C_Timer
--- luacheck: read globals geterrorhandler
+-- luacheck: read globals geterrorhandler UnitCanAttack UnitIsDead IsModifiedClick GetModifiedClick C_CVar
 
 -- A flyout whose key casts its icons in turn: "Its key casts its icons in turn", ticked in the flyout's own
 -- Advanced settings. His ask (2026-12-09): "would it be possible to have a toggle to make a flyout into something
@@ -34,7 +34,20 @@ local CASTER = "FallensFlyoutsCaster"
 -- how long after a press of its key the game's word that a stronger buff stands is taken as that press's
 local BOUNCE_WAIT = 0.5
 -- what a caster may have been told to cast, cleared before each new one (as Lay clears an icon's)
-local ATTRS = { "spell", "item", "macro", "toy", "macrotext", "outfit-index", "action" }
+local ATTRS = { "spell", "item", "macro", "toy", "macrotext", "outfit-index", "action", "unit" }
+-- the game's own picks of a unit on a button of the kind: its Self Cast and Focus Cast keys and its Mouseover Cast
+local CHECKS = { "checkselfcast", "checkfocuscast", "checkmouseovercast" }
+-- A help or harm flyout's caster, at each press: its choice read as the game's /cast reads one (SlashCommands.lua:
+-- SecureCmdOptionParse, then CastSpellByName with the unit it names), the spell picked and that unit set for this
+-- press.
+local HH_PICK = [[
+    local when = self:GetAttribute("ffhh")
+    if when then
+        local pick, unit = SecureCmdOptionParse(when)
+        self:SetAttribute("spell", pick and self:GetAttribute("ff" .. pick) or nil)
+        self:SetAttribute("unit", unit)
+    end
+]]
 
 -- Each flyout's turn, for the session: `at` its place, `pick` the icon set on its caster, `had` icons passed over for
 -- a stronger buff the game named; in a fight `text` its /castsequence, `list` the icons of it in its order and
@@ -58,6 +71,8 @@ function F.SetInOrder(flyout, on)
     on = on and true or nil
     if flyout.order == on then return true end
     flyout.order = on
+    -- the two ways its key casts never stand at once (help or harm, below)
+    if on then flyout.helpHarm = nil end
     turns[flyout] = nil
     -- its keys are bound afresh, to its caster or to its arrow; open, it is left open (its window sets this at once)
     local unit = F.UnitOf(flyout)
@@ -66,6 +81,117 @@ function F.SetInOrder(flyout, on)
     unit = F.UnitOf(flyout)
     if shown and unit then F.Show(unit.index) end
     return true
+end
+
+-- HELP OR HARM. A flyout of two spells, one the game calls helpful and one harmful, whose key casts the helpful one on
+-- a friend and the harmful one on an enemy, as a [help]/[harm] macro does, with no macro written. A player's idea,
+-- passed on by him (2026-12-10): "making help/harm macros without having to write them ... put a help spell on a
+-- flyout, then a harm spell. then go to advanced settings and check option to make it a help/harm. the option should
+-- be grayed out unless the conditions are met ... the point is it uses our intuitive flyouts to make making and
+-- editing these thigns much easier." Then: "with no target cast helpful on self. thats normal wow behavior. should
+-- not need a setting", and "make sure it works alongside ... focus mods and self cast mods ... set through default
+-- ui". Its key clicks the flyout's caster, as one casting its icons in turn does, the two never at once.
+-- Its two spells, the helpful one first, where the flyout holds exactly those; nil otherwise.
+function F.HelpHarmSpells(flyout)
+    local entries = type(flyout) == "table" and flyout.entries
+    if type(entries) ~= "table" or #entries ~= 2 then return nil end
+    local helpful, harmful = C_Spell.IsSpellHelpful, C_Spell.IsSpellHarmful
+    if not (helpful and harmful) then return nil end
+    local help, harm
+    for _, entry in ipairs(entries) do
+        if entry.kind ~= "spell" then return nil end
+        local isHelp, isHarm = helpful(entry.id), harmful(entry.id)
+        if issecretvalue and (issecretvalue(isHelp) or issecretvalue(isHarm)) then return nil end
+        if isHelp == true and isHarm ~= true then
+            help = help == nil and entry or false
+        elseif isHarm == true and isHelp ~= true then
+            harm = harm == nil and entry or false
+        end
+    end
+    if help and harm then return help, harm end
+    return nil
+end
+-- ticked for this flyout (kept whatever it holds), and on: ticked and holding such two spells
+function F.HelpHarm(flyout) return type(flyout) == "table" and flyout.helpHarm == true end
+function F.HelpHarmOn(flyout) return F.HelpHarm(flyout) and F.HelpHarmSpells(flyout) ~= nil end
+-- its key casts rather than opens it: its icons in turn, or help or harm
+function F.KeyCasts(flyout) return F.InOrder(flyout) or F.HelpHarmOn(flyout) end
+function F.SetHelpHarm(flyout, on)
+    if InCombatLockdown() then return false, F.TEXT.fight end
+    if not flyout then return false end
+    on = on and true or nil
+    if flyout.helpHarm == on then return true end
+    flyout.helpHarm = on
+    -- the two ways its key casts never stand at once
+    if on then flyout.order = nil end
+    turns[flyout] = nil
+    local unit = F.UnitOf(flyout)
+    local shown = unit ~= nil and F.Open() == unit
+    F.Apply()
+    unit = F.UnitOf(flyout)
+    if shown and unit then F.Show(unit.index) end
+    return true
+end
+-- A spell by its name alone, as a macro's /cast takes it: the highest rank the player knows.
+local function Called(entry)
+    local name = C_Spell.GetSpellName and C_Spell.GetSpellName(entry.id)
+    if issecretvalue and issecretvalue(name) then return nil end
+    if type(name) == "string" and name ~= "" then return name end
+    return nil
+end
+-- The game's Mouseover Cast, as its bar buttons go by it: off; on with no key (""); or on with its key ("alt,").
+local function MouseCast()
+    if not (C_CVar and C_CVar.GetCVar and C_CVar.GetCVar("enableMouseoverCast") == "1") then return nil end
+    local key = GetModifiedClick and GetModifiedClick("MOUSEOVERCAST")
+    if type(key) ~= "string" or key == "NONE" or key == "" then return "" end
+    return "mod:" .. key:lower() .. ","
+end
+-- Its choice between its two, in the words of a /cast: the game's Self Cast key first and its Focus Cast key next (the
+-- keys set in the game's options), then the unit under the mouse where the game's Mouseover Cast is on, then the
+-- target; with none, the helpful one on the player, as the game casts a helpful spell with no target. With "help" and
+-- "harm" for its two spells, whose names come with it; its caster reads it at each press as the game's /cast does
+-- (HH_PICK). A /cast naming the spells is one macro line, and the game reads no more of a line than 255 letters: with
+-- Renew and Shadow Word: Pain the last part, the one with no target, was past them. His words (2026-12-10): "trying to
+-- hit it when not targeting anyone yet isn't casting the renew on myself. it's not doing anything."
+function F.HelpHarmText(flyout)
+    local help, harm = F.HelpHarmSpells(flyout)
+    local h, x = help and Called(help), harm and Called(harm)
+    if not (h and x) then return nil end
+    local parts = { "[mod:SELFCAST,@player]help", "[mod:FOCUSCAST,@focus,help,nodead]help",
+        "[mod:FOCUSCAST,@focus,harm,nodead]harm" }
+    local mouse = MouseCast()
+    if mouse then
+        parts[#parts + 1] = "[@mouseover," .. mouse .. "help,nodead]help"
+        parts[#parts + 1] = "[@mouseover," .. mouse .. "harm,nodead]harm"
+    end
+    parts[#parts + 1] = "[help]help"
+    parts[#parts + 1] = "[harm]harm"
+    parts[#parts + 1] = "[@player]help"
+    return table.concat(parts, ";"), h, x
+end
+-- Which of its two it casts now, as its /cast picks (for its bar button to show): the helpful one or the harmful one.
+local function Aimed(unit)
+    if UnitExists(unit) and not (UnitIsDead and UnitIsDead(unit)) then
+        if UnitCanAssist("player", unit) then return "help" end
+        if UnitCanAttack and UnitCanAttack("player", unit) then return "harm" end
+    end
+    return nil
+end
+function F.HelpHarmNow(flyout)
+    local help, harm = F.HelpHarmSpells(flyout)
+    if not help then return nil end
+    local function Of(way) return way == "harm" and harm or help end
+    if IsModifiedClick and IsModifiedClick("SELFCAST") then return help end
+    if IsModifiedClick and IsModifiedClick("FOCUSCAST") and Aimed("focus") then return Of(Aimed("focus")) end
+    local mouse = MouseCast()
+    if mouse and (mouse == "" or (IsModifiedClick and IsModifiedClick("MOUSEOVERCAST"))) and Aimed("mouseover") then
+        return Of(Aimed("mouseover"))
+    end
+    if UnitExists("target") then
+        if UnitCanAssist("player", "target") then return help end
+        if UnitCanAttack and UnitCanAttack("player", "target") then return harm end
+    end
+    return help
 end
 
 -- the unit a helpful icon lands on, as the game picks it with no key held: a friendly target, else the player
@@ -122,12 +248,15 @@ local function Pick(flyout)
     return turn.at
 end
 
--- the caster cast this icon (none: nothing), as an icon of the flyout casts it (Lay)
+-- the caster cast this icon (none: nothing), as an icon of the flyout casts it (Lay), the game's keys and Mouseover
+-- Cast picking its unit as on a bar button
 local function Arm(caster, entry)
     local how, attribute, casts
     if entry then how, attribute, casts = F.Casting(entry) end
     caster:SetAttribute("type", how)
     for _, name in ipairs(ATTRS) do caster:SetAttribute(name, nil) end
+    caster:SetAttribute("ffhh", nil)
+    for _, name in ipairs(CHECKS) do caster:SetAttribute(name, true) end
     if entry then caster:SetAttribute(attribute, casts) end
 end
 -- the caster and the button its bar button's click is handed to (Caster), each set the same
@@ -138,8 +267,30 @@ end
 
 -- What the key casts, worked out again out of a fight and set where it changed; `fresh`: set whatever it was.
 local function Next(unit, fresh)
-    if InCombatLockdown() or not (unit and unit.caster and F.InOrder(unit.flyout)) then return end
+    if InCombatLockdown() or not (unit and unit.caster and F.KeyCasts(unit.flyout)) then return end
     local flyout = unit.flyout
+    -- help or harm: its choice and its two spells, set again where they changed (the caster picks at each press)
+    if F.HelpHarmOn(flyout) then
+        local turn = Turn(flyout)
+        local text, h, x = F.HelpHarmText(flyout)
+        local now = text and (text .. "|" .. h .. "|" .. x)
+        if fresh or now ~= turn.hhText then
+            turn.hhText = now
+            for _, caster in ipairs({ unit.caster, unit.clicker }) do
+                for _, name in ipairs(ATTRS) do caster:SetAttribute(name, nil) end
+                -- the game's keys and Mouseover Cast are in its choice already: the caster does not pick again
+                for _, name in ipairs(CHECKS) do caster:SetAttribute(name, nil) end
+                caster:SetAttribute("ffhelp", h)
+                caster:SetAttribute("ffharm", x)
+                caster:SetAttribute("ffhh", text)
+                caster:SetAttribute("type", text and "spell" or nil)
+            end
+            ns.Log(("order: flyout %d help or harm: %s; help %s, harm %s"):format(unit.index, tostring(text),
+                tostring(h), tostring(x)))
+        end
+        F.Face(unit)
+        return
+    end
     local turn = Turn(flyout)
     local i = Pick(flyout)
     local entry = i and flyout.entries[i]
@@ -156,7 +307,7 @@ local function Each(fn)
     local units, used = F.Units()
     for f = 1, used or 0 do
         local unit = units[f]
-        if unit and unit.caster and unit.flyout and F.InOrder(unit.flyout) then fn(unit) end
+        if unit and unit.caster and unit.flyout and F.KeyCasts(unit.flyout) then fn(unit) end
     end
 end
 
@@ -187,6 +338,8 @@ end
 
 -- As a fight begins (addon code may still set the caster): the game's /castsequence, from the one next in turn on.
 local function Fight(unit)
+    -- help or harm: its /cast stands as it is, the game picking at each press
+    if F.HelpHarmOn(unit.flyout) then return end
     local flyout, turn = unit.flyout, Turn(unit.flyout)
     local entries = flyout.entries or {}
     local n, from = #entries, turn.pick or 1
@@ -230,6 +383,7 @@ end
 function F.OrderNext(unit)
     local flyout = unit and unit.flyout
     if not flyout then return nil end
+    if F.HelpHarmOn(flyout) then return F.HelpHarmNow(flyout) end
     local turn = Turn(flyout)
     local i = turn.pick
     if turn.text then i = turn.shown or (turn.list and turn.list[1]) or i end
@@ -239,6 +393,7 @@ end
 -- a cast that went off is the one set: the turn moves on past it (out of a fight)
 local function Went(spell)
     Each(function(unit)
+        if F.HelpHarmOn(unit.flyout) then return end
         local flyout, turn = unit.flyout, Turn(unit.flyout)
         local entry = turn.pick and flyout.entries[turn.pick]
         if not entry then return end
@@ -259,6 +414,34 @@ end
 -- the last press of a caster: when, and whose
 local pressedAt, pressedBy = nil, nil
 
+-- The game tells when a unit comes under the mouse (UPDATE_MOUSEOVER_UNIT), and nothing when it leaves. So while one
+-- is there that a help or harm flyout's /cast would land on (the game's Mouseover Cast on), it is read again at each
+-- drawn frame, and the flyout's button looked at again once the unit is gone or is another kind. His words
+-- (2026-12-10): "i stop mousing over them and it doesnt go back to the help icon even though it is casting the help".
+local hovered = CreateFrame("Frame")
+hovered:Hide()
+local hoveredWay
+local function FaceHelpHarm()
+    local any = false
+    Each(function(unit)
+        if F.HelpHarmOn(unit.flyout) then
+            any = true
+            F.Face(unit)
+        end
+    end)
+    return any
+end
+hovered:SetScript("OnUpdate", function(self)
+    local way = Aimed("mouseover")
+    if way == hoveredWay then return end
+    hoveredWay = way
+    if not (FaceHelpHarm() and way) then self:Hide() end
+end)
+local function Hovered(any)
+    hoveredWay = any and MouseCast() and Aimed("mouseover") or nil
+    if hoveredWay then hovered:Show() else hovered:Hide() end
+end
+
 local events = CreateFrame("Frame")
 events:SetScript("OnEvent", function(_, event, a, b, c)
     if event == "PLAYER_REGEN_DISABLED" then
@@ -271,6 +454,14 @@ events:SetScript("OnEvent", function(_, event, a, b, c)
             turn.text, turn.list, turn.shown = nil, nil, nil
             Next(unit, true)
         end)
+    elseif event == "PLAYER_FOCUS_CHANGED" or event == "UPDATE_MOUSEOVER_UNIT" or event == "MODIFIER_STATE_CHANGED"
+        or (event == "PLAYER_TARGET_CHANGED" and InCombatLockdown()) then
+        -- what a help or harm flyout's button shows follows the unit its /cast would land on, in a fight too
+        local any = FaceHelpHarm()
+        if event == "UPDATE_MOUSEOVER_UNIT" then Hovered(any) end
+    elseif event == "CVAR_UPDATE" then
+        -- the game's Mouseover Cast turned on or off: a help or harm flyout's /cast follows it
+        if a == "enableMouseoverCast" then Each(Next) end
     elseif InCombatLockdown() then
         if event == "UNIT_SPELLCAST_SUCCEEDED" and a == "player" then
             -- the game's own /castsequence moves on in this same word: read once it has
@@ -309,12 +500,14 @@ events:SetScript("OnEvent", function(_, event, a, b, c)
     end
 end)
 local EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "UNIT_AURA",
-    "UNIT_SPELLCAST_SUCCEEDED", "UI_ERROR_MESSAGE" }
+    "UNIT_SPELLCAST_SUCCEEDED", "UI_ERROR_MESSAGE", "PLAYER_FOCUS_CHANGED", "UPDATE_MOUSEOVER_UNIT",
+    "MODIFIER_STATE_CHANGED", "CVAR_UPDATE" }
 -- heard only while a flyout on the bars casts its icons in turn
 local listening = false
 local function Listen(on)
     if on == listening then return end
     listening = on
+    if not on then hovered:Hide() end
     for _, event in ipairs(EVENTS) do
         if on then pcall(events.RegisterEvent, events, event) else events:UnregisterEvent(event) end
     end
@@ -336,7 +529,7 @@ local function Caster(unit)
     caster:SetAttribute("checkfocuscast", true)
     caster:SetAttribute("checkmouseovercast", true)
     -- (the open flyout's own word on that setting, else the one for every flyout)
-    root:WrapScript(caster, "OnClick", [[
+    root:WrapScript(caster, "OnClick", HH_PICK .. [[
         local shown = owner:GetAttribute("open")
         if down and shown and owner:GetAttribute("other" .. shown) and not owner:GetAttribute("binding") then
             armed, held, picked, own = nil, nil, nil, nil
@@ -371,6 +564,7 @@ local function Caster(unit)
     clicker:SetAttribute("checkfocuscast", true)
     clicker:SetAttribute("checkmouseovercast", true)
     clicker:SetScript("PostClick", function() pressedAt, pressedBy = GetTime(), unit.flyout end)
+    root:WrapScript(clicker, "OnClick", HH_PICK)
     root:SetFrameRef("clicker" .. unit.index, clicker)
     unit.clicker = clicker
     return caster
@@ -396,7 +590,7 @@ end
 function F.OrderLay(unit)
     local root = F.root
     if not root or InCombatLockdown() then return end
-    local on = F.InOrder(unit.flyout) and Caster(unit) ~= nil
+    local on = F.KeyCasts(unit.flyout) and Caster(unit) ~= nil
     root:SetAttribute("caster" .. unit.index, on and unit.caster:GetName() or nil)
     if on then
         local turn = Turn(unit.flyout)

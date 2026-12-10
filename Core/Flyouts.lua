@@ -5110,7 +5110,7 @@ end
 function F.LastEntry(unit)
     local flyout = unit and unit.flyout
     -- a flyout whose key casts its icons in turn shows the one it casts next (Core/Order.lua)
-    if F.InOrder and F.InOrder(flyout) then return F.OrderNext(unit) end
+    if F.KeyCasts and F.KeyCasts(flyout) then return F.OrderNext(unit) end
     local last = flyout and flyout.last
     if not (type(last) == "table" and F.ShowsLast(flyout)) then return nil end
     for _, entry in ipairs(flyout.entries or {}) do
