@@ -5208,6 +5208,55 @@ do
             ("Renew and Shadow Word: Pain: no target %s, an enemy %s, each by its own number; its choice at its "
             .. "longest %d letters"):format(renew, pain, longest))
     end
+    -- With the mouse on its own bar button no unit is under the mouse to it, whatever the game says of one. The game's
+    -- Self Cast key held with the mouse on a bar button makes the player the unit under the mouse, and leaves that so
+    -- after the key is let go until the mouse moves (read on his client, /ffdev hhkeys, 2026-12-10): with an enemy
+    -- targeted the button kept the helpful one, and a press would have cast it. His words: "while im still hovering
+    -- cursor over icon, it won't update until i stop hovering, even after ive let go of my self cast key. while
+    -- targeting enemy, it keeps showing the help".
+    do
+        local bar = W.frames.ActionButton10
+        local hadKey = W.base["0"]
+        W.base["0"] = "ACTIONBUTTON10"
+        rebound()
+        W.cvars.enableMouseoverCast = "1"
+        fire("CVAR_UPDATE", "enableMouseoverCast")
+        for _ = 1, 2 do flushAll() end
+        local function press()
+            local before = #W.casts
+            tap("0")
+            return #W.casts > before and W.casts[#W.casts] or "nothing"
+        end
+        W.target, W.friend, W.enemy = "enemy", nil, true
+        fire("PLAYER_TARGET_CHANGED")
+        -- the mouse on its button, and the game calling a friend the unit under the mouse, as it leaves the player
+        W.mouseover, W.mouseoverFriend = "friend", true
+        bar.over, W.under = true, bar
+        fire("UPDATE_MOUSEOVER_UNIT")
+        drawn()
+        local onShows, onCasts = shows(), press()
+        local bare = caster().attrs.ffhhbar
+        -- the mouse off its button and that unit still under it: the helpful one on it, as before
+        bar.over, W.under = nil, nil
+        fire("UPDATE_MOUSEOVER_UNIT")
+        drawn()
+        local offShows, offCasts = shows(), press()
+        W.mouseover, W.mouseoverFriend = nil, nil
+        fire("UPDATE_MOUSEOVER_UNIT")
+        drawn()
+        W.target, W.enemy = nil, nil
+        fire("PLAYER_TARGET_CHANGED")
+        W.cvars.enableMouseoverCast = "0"
+        fire("CVAR_UPDATE", "enableMouseoverCast")
+        W.base["0"] = hadKey
+        rebound()
+        for _ = 1, 2 do flushAll() end
+        check(onShows == 9812 and onCasts == "spell:9812" and type(bare) == "string" and not bare:find("mouseover", 1, true)
+            and offShows == 9811 and offCasts == "spell:9811@mouseover",
+            ("the mouse on its own bar button, a unit the game leaves under the mouse counts for nothing: it shows %s and "
+            .. "casts %s (an enemy targeted); off its button that unit counts again: %s, %s"):format(tostring(onShows),
+            tostring(onCasts), tostring(offShows), tostring(offCasts)))
+    end
     -- Its bar button is lit while the one it shows is being cast, as the game lights a bar button for what its slot
     -- holds; lit for its slot's own ability it is not, that being another than the one shown. His snip and words
     -- (2026-12-10), of one on Z showing Wrath beside a plain Wrath on 2: "when i cast it, it doesn't glow. instead,
