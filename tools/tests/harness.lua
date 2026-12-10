@@ -1509,6 +1509,27 @@ function toldAll(name)
     if mixed then return "mixed" end
     return value
 end
+-- Whether, in each part of a stacked list of controls (from one heading to the next), each kind of control stands
+-- together: every kind's rows one run, none of another kind between them. A note or a box goes with the row before it,
+-- and a slider with the box it belongs to (`with`); a heading starts a part. False and what broke it, else true. His
+-- words (2026-12-09), of a drop down, a box and a drop down in turn: "why jump dropdown, check, dropdown? keep
+-- similiar ones grouped together..... unless you have a very strong organizational reason not to. i've said this many
+-- times. seems we need a hook or something."
+function grouped(stack)
+    local broken, part, seen, last = {}, 1, {}, nil
+    for _, item in ipairs(stack) do
+        local kind = item.kind
+        if kind == "head" then
+            part, seen, last = part + 1, {}, nil
+        elseif kind ~= "note" and kind ~= "box" and not item.with then
+            if kind ~= last and seen[kind] then
+                broken[#broken + 1] = ("part %d: a %s again, after a %s"):format(part, tostring(kind), tostring(last))
+            end
+            seen[kind], last = true, kind
+        end
+    end
+    return #broken == 0, table.concat(broken, "; ")
+end
 function driverPass(n)
     for _ = 1, n or 1 do
         local list = {}
