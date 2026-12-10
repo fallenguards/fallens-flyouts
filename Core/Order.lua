@@ -65,11 +65,14 @@ local function BuffName(entry)
     if type(name) == "string" and name ~= "" then return name end
 end
 
-local function Has(unit, name)
-    if not (name and C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return false end
+-- the buff of that name on the unit as the game gives it, nil where it has none
+local function Aura(unit, name)
+    if not (name and C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName) then return nil end
     local ok, aura = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, name, "HELPFUL")
-    return ok and type(aura) == "table"
+    if ok and type(aura) == "table" then return aura end
+    return nil
 end
+local function Has(unit, name) return Aura(unit, name) ~= nil end
 
 -- the icon its key is to cast now, out of a fight: from its place on, the first not passed over
 local function Pick(flyout)
@@ -82,7 +85,19 @@ local function Pick(flyout)
         local i = (turn.at - 1 + step) % n + 1
         if not (turn.had[i] or Has(on, BuffName(entries[i]))) then return i end
     end
-    -- every one of them there already: the one at its place, again
+    -- Every one of them there already. With "When all are up, renew the one ending first" ticked for the flyout: the
+    -- one whose buff has the least time left (one with no end, or whose end the game keeps back, is not counted).
+    -- Else, or with none counted: the one at its place, again.
+    if F.Soonest(flyout) then
+        local best, least
+        for i = 1, n do
+            local aura = not turn.had[i] and Aura(on, BuffName(entries[i])) or nil
+            local ends = aura and aura.expirationTime
+            if issecretvalue and issecretvalue(ends) then ends = nil end
+            if type(ends) == "number" and ends > 0 and (not least or ends < least) then best, least = i, ends end
+        end
+        if best then return best end
+    end
     return turn.at
 end
 
@@ -306,6 +321,19 @@ local function Caster(unit)
     end)
     unit.caster = caster
     return caster
+end
+
+-- With all its buffs up, the key renews the one with least time left (per flyout, off; out of a fight).
+function F.Soonest(flyout) return type(flyout) == "table" and flyout.soonest == true end
+function F.SetSoonest(flyout, on)
+    if InCombatLockdown() then return false, F.TEXT.fight end
+    if not flyout then return false end
+    on = on and true or nil
+    if flyout.soonest == on then return true end
+    flyout.soonest = on
+    local unit = F.UnitOf(flyout)
+    if unit and unit.flyout == flyout then Next(unit) end
+    return true
 end
 
 -- at each layout of a flyout, out of a fight (Lay): its keys go to its caster or to its arrow, and the caster is set
