@@ -11693,9 +11693,15 @@ do
         ("its key clicks a button of the addon's that casts the first icon, and the bar button shows it (%s, %s, %s)")
         :format(tostring(GetBindingAction("9", true)), tostring(next()), tostring(shows())))
     local casts = #W.casts
-    tap("9")
+    press("9")
+    local held = nine:GetButtonState()
+    release("9")
     check(#W.casts == casts + 1 and W.casts[#W.casts] == "spell:9801" and not unitOf().menu:IsShown(),
         "its key casts that one, and the flyout stays shut: " .. tostring(W.casts[#W.casts]))
+    -- "it's "dull" when clicked without any highlight etc currently" (2026-12-10)
+    check(held == "PUSHED" and nine:GetButtonState() == "NORMAL",
+        ("its bar button looks pressed while its key is down, as at the game's own press, and not after (%s, %s)")
+        :format(tostring(held), tostring(nine:GetButtonState())))
     -- the game says it went off: the next one is set
     went(9801)
     check(next() == 9802 and shows() == 9802, "cast, the next icon is set, and shown on the bar button: "

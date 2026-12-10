@@ -339,6 +339,17 @@ local function Caster(unit)
     ]])
     caster:SetScript("PostClick", function(_, _, down)
         if down then pressedAt, pressedBy = GetTime(), unit.flyout end
+        -- Its bar button looks pressed while its key is down, as at the game's own press of a bar key
+        -- (ActionButtonDown, ActionButtonUp), and as the key of another ability's bar button does (F.OTHER). His
+        -- words (2026-12-10): "it's "dull" when clicked without any highlight etc currently."
+        local bar = unit.host
+        if type(bar) ~= "table" or type(bar.SetButtonState) ~= "function" then return end
+        local state = bar:GetButtonState()
+        if down and state == "NORMAL" then
+            bar:SetButtonState("PUSHED")
+        elseif not down and state == "PUSHED" then
+            bar:SetButtonState("NORMAL")
+        end
     end)
     unit.caster = caster
     return caster
