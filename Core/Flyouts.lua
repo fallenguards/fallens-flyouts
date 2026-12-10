@@ -5069,16 +5069,16 @@ function F.Discard(flyout)
         return false
     end
     inHand[flyout] = nil
-    -- Off this character's bars, and still in Your Flyouts to be put on a bar again; one that fills itself is
-    -- made again from its kind, and goes.
-    if flyout.auto then
-        ns.Log(("the button of %s was done away with: its flyout, one that fills itself, is removed")
-            :format(Name(flyout.main)))
-        Forget(flyout)
-    else
-        ns.Log(("the button of %s was done away with: its flyout is off the bars, kept in Your Flyouts")
+    -- Off this character's bars: kept in Your Flyouts while another character has it, else deleted.
+    -- Auto kinds, one flyout for every character, follow the same rule.
+    if P.ElsewhereOnBars(flyout) then
+        ns.Log(("the button of %s was done away with: its flyout is off these bars, kept for another character's")
             :format(Name(flyout.main)))
         F.Unplace(flyout)
+    else
+        ns.Log(("the button of %s was done away with: its flyout is on no character's bars, and is deleted")
+            :format(Name(flyout.main)))
+        Forget(flyout)
     end
     F.Apply()
     return true
