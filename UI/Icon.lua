@@ -50,7 +50,10 @@ local TEXT = {
     -- His words (2026-12-09): "we DO need to make it ABUNDANTLY clear however that these are specific-to-this-flyout,
     -- and tell them where to go to change the default settings for every flyout that hasn't had its individual
     -- settings changed or whatever. concisely of course."
-    only = "For this flyout only. Each \"Default\" is the setting for every flyout, set in /ff.",
+    -- His words (2026-12-10): "so many things say default, but we should make sure ppl know how/where to change
+    -- their defaults." Said over the side, and in each drop down's tip by the name of the setting it follows.
+    only = "For this flyout only. \"Default\" follows the setting for every flyout: change those on the General "
+        .. "page (/ff).",
     default = "Default (%s)",
     opensHead = "Opening",
     -- What each click on a flyout's bar button does (F.Click). His words (2026-12-10): "a lot of ppl using this addon
@@ -75,6 +78,8 @@ local TEXT = {
     clickHeld = { ["CTRL-"] = "Ctrl + ", ["ALT-"] = "Alt + ", ["SHIFT-"] = "Shift + " },
     clickButtons = { LeftButton = "left click", RightButton = "right click", MiddleButton = "middle click" },
     opens = "Direction:",
+    -- with that icon's picture after it (I.GripMark). His snip and words (2026-12-10), of the tip's end: "put the
+    -- icon pic here for demonstration."
     opensNote = "Or drag the icon that shows past the end of the open flyout.",
     closingHead = "Closing",
     iconsHead = "Icons",
@@ -102,8 +107,13 @@ local TEXT = {
     asPlaced = "As placed",
     percent = "%d%%",
     seconds = "%d sec",
-    -- under a drop down's tip: where the setting for every flyout is
-    everyTip = "\"Default\" is the setting for every flyout, set in /ff.",
+    -- last in a drop down's tip: where the setting its "Default" follows is
+    defaultAt = "\"Default\" follows %s on the General page (/ff).",
+    defaultPad = "\"Default\" follows \"%s\" on the Controller page (/ff).",
+    defaultBar = "\"Default\" is the way its action bar opens it.",
+    clicksAt = "\"Clicks on a flyout's button\"",
+    sizeAt = "\"Flyout size\"",
+    backAt = "\"Show the flyout background\" and \"Background opacity\"",
     opensTip = "Which way this flyout opens from its button: straight out from a side, or lying along it. A way "
         .. "that would run off the screen cannot be picked.",
     -- His ask (2026-12-09): a flyout "more akin to a castsequence", its key pressed again and again going through
@@ -137,6 +147,9 @@ local TEXT = {
         LEFTDOWNmid = "Along the left side, centered",
     },
     keysHead = "Icon keys",
+    -- beside that heading while no key is waited for: what the icons under it are for. His words (2026-12-10): "why
+    -- are they even shown exactly? when those are in the icon and name base section already?"
+    keysHow = "Click an icon, then press a key for it. Right-click resets it.",
     pad = "Picks icons with:",
     padTip = "Which of a controller's crosses picks this flyout's icons while it is open.",
     faces = { dpad = "D-pad", face = "Face buttons" },
@@ -171,8 +184,14 @@ local CONTENT_W, HEAD_H, HEAD_ABOVE, ROW_H = TIP_W - 24, 18, 8, 27
 local DROP_W, DROP_H, LABEL_GAP = 240, 24, 8
 -- the game's red, for the line over the side
 local RED_R, RED_G, RED_B = 1, 0.125, 0.125
--- an icon of the keys' row, the room between two and from the heading down to them
-local KEY_SLOT, KEY_GAP, KEYS_DOWN = 32, 6, 8
+-- The keys' rows. An icon of them is the game's icon button at its own size (SelectorButtonTemplate: 36, with art of
+-- 45 across that neither the button's size nor its place changes), so: the room between two, as in the row of the
+-- other side; how far in from the edge and how much under the last row that art needs (it is cut off at what scrolls);
+-- how far the heading stands over them; and how many stand in a row of the side's width. At 32 and 6 apart the art
+-- of each lay over the next and over the edges. His snip and words (2026-12-10): "whats up with icon keys being
+-- bunched up and cut off?"
+local KEY_SLOT, KEY_GAP, KEYS_DOWN, KEY_IN, KEY_UNDER = 36, 12, 8, 5, 6
+local KEYS_ROW = math.floor((CONTENT_W - KEY_IN + KEY_GAP) / (KEY_SLOT + KEY_GAP))
 -- the box for whether its key casts its icons in turn, in a row of its own
 local ORDER_BOX = 26
 -- how far a box that works only with the one above it stands in from it
@@ -671,7 +690,8 @@ end
 I.ClickName, I.ClickChoices, I.ClickTaken = ClickName, ClickChoices, ClickTaken
 local function ClickSpec(key, row)
     return { key = key, part = 4, row = row, words = TEXT[key], choices = ClickChoices(key), click = true,
-        name = TEXT[key .. "Name"], tip = TEXT[key .. "Tip"], every = function() return F.Click(nil, key) end }
+        name = TEXT[key .. "Name"], tip = TEXT[key .. "Tip"], at = TEXT.clicksAt,
+        every = function() return F.Click(nil, key) end }
 end
 local SET_SPECS = {
     { key = "hover", part = 1, row = 1, words = TEXT.hover, choices = Choices(), page = "hover",
@@ -686,10 +706,10 @@ local SET_SPECS = {
         every = function() return F.CloseAfter() or 0 end },
     { key = "size", part = 3, row = 3, words = TEXT.size, choices = Percents(50, 200, 10),
         name = "Flyout size", tip = "How large this flyout's icons are. 100% is the size of the game's own flyouts, "
-            .. "150% that of the icons on the action bars.", every = function() return F.Size() end },
+            .. "150% that of the icons on the action bars.", at = TEXT.sizeAt, every = function() return F.Size() end },
     { key = "back", part = 3, row = 4, words = TEXT.back, choices = Percents(25, 100, 25, true),
         name = "Flyout background", tip = "How opaque the game's flyout background behind this flyout's icons is, "
-            .. "or none.", every = function() return F.Back() and F.BackAlpha() or 0 end },
+            .. "or none.", at = TEXT.backAt, every = function() return F.Back() and F.BackAlpha() or 0 end },
     { key = "keys", part = 3, row = 5, words = TEXT.keys, choices = Choices(TEXT.shown, TEXT.hidden),
         page = "keysShow", every = function() return F.ShowKeys() end },
     { key = "hide", part = 3, row = 6, words = TEXT.hide, page = "hide",
@@ -790,7 +810,20 @@ local function FillSet(spec)
         end
     end
 end
--- the tip of a setting's drop down: the settings page's name for it and its tip, and what it costs in red
+-- the gray of a tip's last line, as the hints at a tooltip's foot have it
+local AT_GRAY = 0.6
+-- The turn grip's picture, to stand in a line of text after a space: the art the grip itself wears (UI/Turn.lua), at a
+-- letter's height.
+local GRIP_MARK = 14
+function I.GripMark()
+    local kind, art = "file", nil
+    if ns.Turn and ns.Turn.GripArt then kind, art = ns.Turn.GripArt() end
+    if not art then return "" end
+    if kind == "atlas" then return (" |A:%s:%d:%d|a"):format(art, GRIP_MARK, GRIP_MARK) end
+    return (" |T%s:%d:%d|t"):format(art, GRIP_MARK, GRIP_MARK)
+end
+-- the tip of a setting's drop down: the settings page's name for it and its tip, what it costs in red, and where the
+-- setting its "Default" follows is
 local function SetTip(self, spec)
     local words = ns.Arrange and ns.Arrange.TEXT or {}
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -798,6 +831,9 @@ local function SetTip(self, spec)
     local tip = spec.tip or words[(spec.page or "") .. "Tip"]
     if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
     if spec.key == "twice" and words.twiceWarn then GameTooltip:AddLine(words.twiceWarn, 1, 0.125, 0.125, true) end
+    -- where its "Default" is set: the settings page's own name for it
+    local at = spec.at or (words[spec.page] and ('"' .. words[spec.page] .. '"'))
+    if at then GameTooltip:AddLine(TEXT.defaultAt:format(at), AT_GRAY, AT_GRAY, AT_GRAY, true) end
     GameTooltip:Show()
 end
 
@@ -809,7 +845,11 @@ local function KeysFill()
     if not (advanced and advanced.keys) then return end
     local entries = target and not target.kindId and target.entries or {}
     local waiting = ns.Keys and ns.Keys.Waiting()
-    local says = ""
+    -- what the icons are for, until a key is waited for
+    local says = #entries > 0 and TEXT.keysHow or ""
+    -- the part is as tall as its rows of icons
+    local rows = math.max(1, math.ceil(#entries / KEYS_ROW))
+    advanced.keysPart.h = HEAD_H + KEYS_DOWN + rows * KEY_SLOT + (rows - 1) * KEY_GAP + KEY_UNDER
     for i, button in ipairs(advanced.keys) do
         local entry = entries[i]
         button.entry = entry
@@ -1271,7 +1311,15 @@ local function BuildParts(content)
     local function OpensTip(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(TEXT.opensTip, 1, 1, 1, 1, true)
-        if not Pad() then GameTooltip:AddLine(TEXT.opensNote, 1, 1, 1, true) end
+        if not Pad() then GameTooltip:AddLine(TEXT.opensNote .. I.GripMark(), 1, 1, 1, true) end
+        GameTooltip:AddLine(TEXT.defaultBar, AT_GRAY, AT_GRAY, AT_GRAY, true)
+        GameTooltip:Show()
+    end
+    local function PadTip(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(TEXT.padTip, 1, 1, 1, 1, true)
+        local faces = ns.Arrange and ns.Arrange.TEXT and ns.Arrange.TEXT.faces
+        if faces then GameTooltip:AddLine(TEXT.defaultPad:format(faces), AT_GRAY, AT_GRAY, AT_GRAY, true) end
         GameTooltip:Show()
     end
     advanced.sets, advanced.labels = {}, {}
@@ -1490,11 +1538,12 @@ local function BuildParts(content)
     Set("keys")
     Set("hide")
     Set("ranks")
-    advanced.padLabel, advanced.pad = Row(TEXT.pad, FillFaces, Plain(TEXT.padTip), Pad)
+    advanced.padLabel, advanced.pad = Row(TEXT.pad, FillFaces, PadTip, Pad)
 
     -- the keys: the flyout's icons in a row, each in the game's own icon button with its key in the corner, as a
     -- bar button has its; beside the heading, what is waited for
-    advanced.keysHead = Head(TEXT.keysHead, KEYS_DOWN + KEY_SLOT)
+    advanced.keysHead = Head(TEXT.keysHead, KEYS_DOWN + KEY_SLOT + KEY_UNDER)
+    advanced.keysPart = stack[#stack]
     advanced.keysWait = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     advanced.keysWait:SetPoint("LEFT", advanced.keysHead, "RIGHT", ADV_GAP * 2, 0)
     advanced.keysWait:SetWidth(CONTENT_W - 100)
@@ -1505,7 +1554,9 @@ local function BuildParts(content)
         local button = CreateFrame("Button", nil, content, "SelectorButtonTemplate")
         button.i = i
         button:SetSize(KEY_SLOT, KEY_SLOT)
-        button:SetPoint("TOPLEFT", advanced.keysHead, "BOTTOMLEFT", (i - 1) * (KEY_SLOT + KEY_GAP), -KEYS_DOWN)
+        local column, line = (i - 1) % KEYS_ROW, math.floor((i - 1) / KEYS_ROW)
+        button:SetPoint("TOPLEFT", advanced.keysHead, "BOTTOMLEFT", KEY_IN + column * (KEY_SLOT + KEY_GAP),
+            -KEYS_DOWN - line * (KEY_SLOT + KEY_GAP))
         if not button.SetIconTexture then
             button.art = button:CreateTexture(nil, "ARTWORK")
             button.art:SetAllPoints()
