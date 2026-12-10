@@ -11943,6 +11943,74 @@ do
     if not hadPlaced then W.placed = nil end
 end
 
+print("a spell that is another's form now is cast by that one, as the bar casts it")
+do
+    -- His report (2026-12-09, Retail, an Unholy death knight): "my festering strike isnt working when pressed in this
+    -- flyout", "which is weird bc the other abilities are in the same flyout". Read on his client: Festering Strike
+    -- 85948, its base 316239; its icon, cast by 85948, sent no cast, where the flyout's others were cast at once.
+    local F = NS.Flyouts
+    local hadPlaced = W.placed
+    W.placed = W.placed or {}
+    W.base["9"] = "ACTIONBUTTON9"
+    W.spellBases, W.spellOverrides = { [85948] = 316239, [9803] = 9802 }, { [316239] = 85948 }
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    local list = F.List()
+    for i = #list, 1, -1 do table.remove(list, i) end
+    W.placed[9] = 9801
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    flushAll()
+    for _, id in ipairs({ 85948, 9803 }) do stack("ActionButton9", id) end
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    local _, unit = F.At("ActionButton9")
+    local function casts(i) return entry(unit.index, i).attrs.type .. " " .. tostring(entry(unit.index, i).attrs.spell) end
+    check(casts(1) == "spell 9801" and casts(2) == "spell 316239" and casts(3) == "spell 9803",
+        ("the spell that is its base's form now is cast by that base; one that is its own, or whose base turns into "
+        .. "another, by its own number: %s, %s, %s"):format(casts(1), casts(2), casts(3)))
+    local before = #W.casts
+    tap("9")
+    tap("2")
+    check(W.casts[before + 1] == "spell:316239", "its key casts it so: " .. tostring(W.casts[before + 1]))
+    -- laid out while the base stands in for a third spell for the moment (a proc): the game's spellbook has this one
+    -- only as the base's form, and it is still cast by the base
+    W.spellOverrides[316239], W.formsOnly = 458128, { [85948] = true }
+    F.Apply()
+    for _ = 1, 2 do flushAll() end
+    _, unit = F.At("ActionButton9")
+    check(casts(2) == "spell 316239", "laid out while its base stands in for another spell for the moment, it is "
+        .. "still cast by its base: " .. casts(2))
+    W.formsOnly = nil
+    -- A form's own spell laid out in another form: its base not named then, not known, not the spellbook's own, and its
+    -- name read as the spellbook's own spell. Read on his client (2026-12-09, a druid in caster form): bear Swipe
+    -- 213771, the name "Swipe" read as 213764. A rank of a spell he knows stays its own.
+    W.spellBases, W.spellOverrides = {}, {}
+    W.ranks = { [213771] = { "Swipe", 1 }, [213764] = { "Swipe", 2 }, [9901] = { "Mend", 1 }, [9902] = { "Mend", 2 } }
+    W.formsOnly, W.unknownSpells = { [213771] = true, [9901] = true }, { [213771] = true }
+    check(F.CastsSpell(213771) == 213764 and F.CastsSpell(9901) == 9901 and F.CastsSpell(9801) == 9801,
+        ("a form's own spell laid out in another form is cast by the spellbook's spell of its name; a rank the player "
+        .. "knows by its own number: %s, %s"):format(tostring(F.CastsSpell(213771)), tostring(F.CastsSpell(9901))))
+    W.ranks, W.formsOnly, W.unknownSpells = nil, nil, nil
+    -- laid out in Cat Form: the name read as cat Swipe 106785, whose base is the spellbook's Swipe 213764. His press in
+    -- Bear Form in a fight cast nothing with bear Swipe kept as 213771 (2026-12-09).
+    W.ranks = { [213771] = { "Swipe", 1 }, [106785] = { "Swipe", 3 }, [213764] = { "Swipe", 2 } }
+    W.formsOnly, W.unknownSpells = { [213771] = true, [106785] = true }, { [213771] = true }
+    W.spellBases = { [106785] = 213764 }
+    check(F.CastsSpell(213771) == 213764, "laid out in another form, whose own the name is read as, it is still cast "
+        .. "by the spellbook's spell of that form: " .. tostring(F.CastsSpell(213771)))
+    W.ranks, W.formsOnly, W.unknownSpells, W.spellBases = nil, nil, nil, nil
+    W.spellBases, W.spellOverrides = nil, nil
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    if not hadPlaced then W.placed = nil end
+end
+
 print("in every part of a column of settings, each kind of control stands together")
 do
     -- His words (2026-12-09), of the right-click window's Opening part going drop down, box, drop down: "why jump

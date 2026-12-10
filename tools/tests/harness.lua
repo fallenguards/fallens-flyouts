@@ -1250,6 +1250,8 @@ C_Container = {
     GetContainerItemID = function(bag, slot) return bag == 0 and (W.bags or {})[slot] or nil end,
 }
 C_Spell = {
+    -- W.spellOverrides: what a spell turns into now; else itself
+    GetOverrideSpell = function(id) return W.spellOverrides and W.spellOverrides[id] or id end,
     PickupSpell = function(id) W.cursor = { "spell", 7, "spell", id, id } end,
     -- W.helpful, W.harmful: the spells that are for friends, for foes; one in neither is for anyone
     IsSpellHelpful = function(id) return W.helpful ~= nil and W.helpful[id] == true end,
@@ -1273,6 +1275,7 @@ C_Spell = {
     -- the spell a name stands for, as a macro reads it: "Name(Rank n)" that rank, a name alone its highest rank
     GetSpellIDForSpellIdentifier = function(text)
         local plain = tonumber(tostring(text):match("^Spell (%d+)$"))
+        if plain and W.unlearned and W.unlearned[plain] then return nil end
         if plain then return plain end
         local best, top
         for spell, ranked in pairs(W.ranks or {}) do
@@ -1548,6 +1551,18 @@ function driverPass(n)
 end
 function GetCursorPosition() return W.mouseX or 0, W.mouseY or 0 end
 C_SpellBook = {
+    -- W.spellBases: a spell's base where it is another's form (a spec's own form of a class ability); else its own
+    FindBaseSpellByID = function(id) return W.spellBases and W.spellBases[id] or id end,
+    -- W.unknownSpells: spells the player does not know (a form's own, out of that form)
+    -- W.unlearned: spells the character has not got at all, by number or name (a talent not taken)
+    IsSpellKnown = function(id)
+        return not (W.unknownSpells and W.unknownSpells[id]) and not (W.unlearned and W.unlearned[id])
+    end,
+    -- W.formsOnly: spells in the spellbook only as another's form, not counted with forms left out
+    IsSpellInSpellBook = function(id, _, forms)
+        if W.unlearned and W.unlearned[id] then return false end
+        return not (forms == false and W.formsOnly and W.formsOnly[id])
+    end,
     GetNumSpellBookSkillLines = function() return 2 end,
     GetSpellBookSkillLineInfo = function(line) return { itemIndexOffset = (line - 1) * 4, numSpellBookItems = 4 } end,
     GetSpellBookItemInfo = function(slot)

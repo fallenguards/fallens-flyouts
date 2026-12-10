@@ -2,6 +2,7 @@ local _, ns = ...
 -- luacheck: read globals UIParent CreateFrame GetTime InCombatLockdown C_Timer C_Spell C_Item GetMacroInfo
 -- luacheck: read globals SetOverrideBindingClick ClearOverrideBindings GameTooltip C_GamePad GetBindingText
 -- luacheck: read globals issecretvalue C_CVar C_Container GetMacroSpell GetMacroItem IsUsableItem geterrorhandler
+-- luacheck: read globals C_SpellBook Enum
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
 -- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
@@ -1427,7 +1428,67 @@ function F.Casting(entry)
     local own = Bars.Kinds[entry.kind]
     if own and own.Casting then return own.Casting(entry.id) end
     if own then return "macro", "macrotext", own.Macro(entry.id) end
+    if entry.kind == "spell" then return "spell", "spell", F.CastsSpell(entry.id) end
     return entry.kind, entry.kind, entry.id
+end
+-- The number a spell is cast by. A spell that is another's form now, the game's word for its base being that other
+-- spell, in the spellbook, which turns into this one now (a spec's own form of a class ability), is cast by that
+-- base: the game casts it as what it is now, as a bar button's slot does. A rank of a spell is no other's form and
+-- is cast by its own number. His report (2026-12-09, Retail, an Unholy death knight): "my festering strike isnt
+-- working when pressed in this flyout", "which is weird bc the other abilities are in the same flyout". Read on his
+-- client (/ffdev spells, the presses written): Festering Strike 85948, known and usable, its base 316239; each press of
+-- its icon, cast by 85948 (SecureTemplates.lua: CastSpellByID), sent no cast and the game said nothing, where Scourge
+-- Strike and Death Strike, each its own base, were cast at once.
+function F.CastsSpell(id)
+    local book = C_SpellBook
+    if type(id) ~= "number" or not book then return id end
+    local inBook = book.IsSpellInSpellBook
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    -- whether the spellbook holds a spell as its own, the forms of others left out: true, false, or nil unknown
+    local function Own(spell)
+        if not inBook then return nil end
+        local ok, own = pcall(inBook, spell, bank, false)
+        if ok and type(own) == "boolean" then return own end
+        return nil
+    end
+    local find, over = book.FindBaseSpellByID, C_Spell.GetOverrideSpell
+    local ok, base = false, nil
+    if find then ok, base = pcall(find, id) end
+    if ok and type(base) == "number" and not (issecretvalue and issecretvalue(base)) and base ~= id
+        and (not inBook or inBook(base)) then
+        -- the base turns into this one now; or this one has no place of its own in the spellbook, its forms left out
+        -- (as when something else stands in for the base for the moment, as this is laid out)
+        local now
+        if over then ok, now = pcall(over, base) end
+        if ok and now == id then return base end
+        if Own(id) == false then return base end
+    end
+    -- Else a spell the player does not know and the spellbook does not hold as its own, whose name the game reads as a
+    -- spell the spellbook does hold as its own: cast by that one. A form's own spell laid out in another form, read on
+    -- his client (2026-12-09, a druid in caster form): bear Swipe 213771 not known, not the spellbook's own, no base
+    -- named for it then, and the game's number for its name, "Swipe", 213764, the spellbook's own; laid out in Bear
+    -- Form its base was named and it was cast so, and its key cast bear Swipe. A rank of a spell the player knows is
+    -- cast by its own number.
+    local known, read = book.IsSpellKnown, C_Spell.GetSpellIDForSpellIdentifier
+    if not (known and read and C_Spell.GetSpellName) or Own(id) ~= false then return id end
+    local knows
+    ok, knows = pcall(known, id)
+    if not ok or knows ~= false then return id end
+    local name = C_Spell.GetSpellName(id)
+    if (issecretvalue and issecretvalue(name)) or type(name) ~= "string" or name == "" then return id end
+    local other
+    ok, other = pcall(read, name)
+    if not ok or type(other) ~= "number" then return id end
+    if other ~= id and Own(other) == true then return other end
+    -- The name read as yet another form, in the form the player is in as this is laid out (cat Swipe 106785, read on
+    -- his client: laid out in Cat Form, bear Swipe kept 213771, and his press in Bear Form in a fight cast nothing):
+    -- cast by that form's base, which the game casts as the form the player is in when it is pressed.
+    local again
+    if find then ok, again = pcall(find, other) end
+    if ok and type(again) == "number" and not (issecretvalue and issecretvalue(again)) and Own(again) == true then
+        return again
+    end
+    return id
 end
 
 -- an entry's name for a chat line
