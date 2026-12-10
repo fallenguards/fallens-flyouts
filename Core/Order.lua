@@ -318,6 +318,15 @@ local function Caster(unit)
     ]])
     caster:SetScript("PostClick", function(_, _, down)
         if down then pressedAt, pressedBy = GetTime(), unit.flyout end
+        -- Bar button looks pressed while its key is down, as ActionButtonDown and ActionButtonUp do.
+        local bar = unit.host
+        if type(bar) ~= "table" or type(bar.SetButtonState) ~= "function" then return end
+        local state = bar:GetButtonState()
+        if down and state == "NORMAL" then
+            bar:SetButtonState("PUSHED")
+        elseif not down and state == "PUSHED" then
+            bar:SetButtonState("NORMAL")
+        end
     end)
     unit.caster = caster
     return caster
