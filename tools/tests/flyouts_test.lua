@@ -4729,15 +4729,16 @@ do
     casts = #W.casts
     press("LeftButton")
     local turnCast = W.casts[casts + 1]
-    -- The click is handed on by the game's own "click" action to a button of the addon's that the bar button was told
-    -- of by the addon's own code, under a name the game finds with a modifier key held too. (Named by the secure code
-    -- at the click, it was a handle, which the game's action cannot click: an error in the client, and no cast. With a
-    -- key held the game does not look under the plain name.)
+    -- The cast click reaches the clicker by the game's /click, by name, so held modifiers still find it.
+    -- Only secure code sets it on the bar button: set by addon code, the game's handler runs tainted.
     local clicker = unitOn().clicker
-    check(clicker ~= nil and host.attrs["*type-ffcast"] == "click" and host.attrs["*clickbutton-ffcast"] == clicker
-        and not (host.handles and host.handles["*clickbutton-ffcast"]) and host.attrs.clickbutton == nil
-        and host.attrs.type == "action" and root().attrs["clicks" .. unitOn().index] == true,
-        "the bar button is told, out of a fight and by the addon's own code, which button a cast click goes to")
+    check(clicker ~= nil and host.attrs["*type-ffcast"] == "macro"
+        and host.attrs["*macrotext-ffcast"] == "/click " .. clicker:GetName()
+        and host.attrs["*clickbutton-ffcast"] == nil and host.attrs.clickbutton == nil and host.attrs.type == "action"
+        and root().attrs["clickname" .. unitOn().index] == clicker:GetName(),
+        "the secure code tells the bar button, at the click, to run the game's /click of the flyout's clicker")
+    local refusedSet = not pcall(host.SetAttribute, host, "*type-ffcast", "macro")
+    check(refusedSet, "addon code setting an attribute on a bar button of the game's is refused by the harness")
     F.SetClick("clickCast", "ALT-LeftButton")
     for _ = 1, 2 do flushAll() end
     press("LeftButton", "ALT")
@@ -5002,6 +5003,50 @@ do
         check(renew == "spell:9811@player" and pain == "spell:9812" and longest > 0 and longest < 255,
             ("Renew and Shadow Word: Pain: no target %s, an enemy %s, each by its own number; its choice at its "
             .. "longest %d letters"):format(renew, pain, longest))
+    end
+    -- Its bar button lights while the icon it shows is cast, not for its slot's own ability.
+    do
+        local bar = W.frames.ActionButton10
+        local function aim(target, friend, enemy)
+            W.target, W.friend, W.enemy = target, friend, enemy
+            fire("PLAYER_TARGET_CHANGED")
+        end
+        local function told()
+            fire("ACTIONBAR_UPDATE_STATE")
+            for _ = 1, 2 do flushAll() end
+            drawn()
+        end
+        local got = {}
+        -- an enemy targeted: it shows the harmful one (its slot holds the helpful one)
+        aim("enemy", nil, true)
+        drawn()
+        local shows = F.LastEntry(unitOf())
+        -- the harmful one being cast: lit, and still lit when the game says not (for its slot's own)
+        W.going = { [9812] = true }
+        told()
+        got[#got + 1] = tostring(bar:GetChecked())
+        bar:SetChecked(false)
+        got[#got + 1] = tostring(bar:GetChecked())
+        -- the cast over: not lit
+        W.going = nil
+        told()
+        got[#got + 1] = tostring(bar:GetChecked())
+        -- its slot's own being cast while it shows the other: not lit, though the game says so
+        W.going = { [9811] = true }
+        told()
+        bar:SetChecked(true)
+        got[#got + 1] = tostring(bar:GetChecked())
+        -- no target: it shows the helpful one, which is being cast: lit
+        aim(nil, nil, nil)
+        told()
+        got[#got + 1] = tostring(bar:GetChecked())
+        W.going = nil
+        told()
+        check(shows ~= nil and shows.id == 9812 and table.concat(got, " ") == "true true false false true"
+            and bar:GetChecked() == false,
+            "its bar button is lit while the one it shows is cast, whatever the game says for its slot: the harmful "
+            .. "one cast, the game saying not, the cast over, its slot's own cast while it shows the other, then that "
+            .. "one shown and cast: " .. table.concat(got, " "))
     end
     -- Its key shows the range of the shown icon to the unit a press lands on, not its slot's.
     do
