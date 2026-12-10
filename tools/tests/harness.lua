@@ -2649,9 +2649,9 @@ local function login(guid, class, bars)
 end
 -- a pick from the Profiles page's own drop down
 local function pick(label)
-    NS.ProfileUI.Build()
+    NS.ProfileUI.BuildProfiles()
     NS.ProfileUI.Refresh()
-    for _, row in ipairs(NS.ProfileUI.panel.dropdown.rows) do
+    for _, row in ipairs(NS.ProfileUI.profiles.dropdown.rows) do
         if row.label == label then
             row.pick()
             flushAll()
@@ -2660,7 +2660,7 @@ local function pick(label)
     end
     return false
 end
-local function reads() return NS.ProfileUI.panel.dropdown.Text:GetText() end
+local function reads() return NS.ProfileUI.profiles.dropdown.Text:GetText() end
 -- the spell a key's flyout holds second
 local function second(key)
     local f = opener(key)

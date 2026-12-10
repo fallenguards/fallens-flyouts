@@ -9,9 +9,11 @@ local _, ns = ...
 -- luacheck: read globals MinimalSliderWithSteppersMixin CreateMinimalSliderFormatter
 
 -- The addon's pages in the game's options: its home page, which the game lists as the addon itself, and under it
--- General (this file and Options/Arrange.lua), Your Flyouts (Options/Auto.lua), Controller (Options/Arrange.lua)
--- and Feedback (here). His words (2026-12-10): "the top tab should be \"General\", then \"Your Flyouts\" then
--- \"Controller\" then \"Feedback\"". /ff and /flyouts open General.
+-- General (this file and Options/Arrange.lua), Your Flyouts (Options/Auto.lua), Controller (Options/Arrange.lua),
+-- Profiles and Feedback (here). His words (2026-12-10): "the top tab should be \"General\", then \"Your Flyouts\"
+-- then \"Controller\" then \"Feedback\"", and later that day, of the profiles that stood at General's top: "can we
+-- move profiles into it's own tab here above feedback? ... instead of clogging up general settings page." /ff and
+-- /flyouts open General.
 local P = ns.Profiles
 local UI = {}
 ns.ProfileUI = UI
@@ -27,10 +29,10 @@ local DROP_FLOOR, BUTTON_FLOOR, CHROME = 200, 70, 40
 local TEXT = {
     general = "General",
     -- His words (2026-12-10), of what a profile is for: "we need to make clear exactly what it's for, which as far as i
-    -- understand is just for saving default behavior???" It holds the settings on this page alone.
-    head = "Profile",
-    intro = "A profile is a set of the settings on this page. Each character uses one. Flyouts are not in profiles: "
-        .. "they are on the Your Flyouts page.",
+    -- understand is just for saving default behavior???" It holds the settings for every flyout, and no flyouts.
+    profiles = "Profiles",
+    intro = "A profile is a set of the settings on the General and Controller pages. Each character uses one. "
+        .. "Flyouts are not in profiles: they are on the Your Flyouts page.",
     own = "%s (this character)",
     class = "%s (this class)",
     all = "%s (every character)",
@@ -74,7 +76,7 @@ local ALPHA_LOW, ALPHA_HIGH, ALPHA_STEP = 0, 100, 5
 local WINDOW_LOW = 50
 local NAME_W, SLIDER_W = 170, 250
 
-local panel, category, home
+local panel, category, home, profiles
 
 local Warn = ns.Warn
 
@@ -218,25 +220,28 @@ local function HideTip() GameTooltip:Hide() end
 local function DropWidth()
     local widest = 0
     for _, entry in ipairs(P.ProfileNames()) do
-        panel.measure:SetText(UI.Label(entry))
-        widest = math.max(widest, panel.measure:GetStringWidth() or 0)
+        profiles.measure:SetText(UI.Label(entry))
+        widest = math.max(widest, profiles.measure:GetStringWidth() or 0)
     end
     return math.max(DROP_FLOOR, widest + CHROME)
 end
 
 function UI.Refresh()
-    if not (panel and panel.built) then return end
-    local active = P.Profile()
-    panel.dropdown:SetWidth(DropWidth())
-    panel.dropdown:GenerateMenu()
-    local users = P.ProfileUsers(active)
-    if #users > 1 then
-        panel.users:SetText(TEXT.users:format(table.concat(users, ", ")))
-    else
-        panel.users:SetText(TEXT.onlyMe)
+    -- the Profiles page: the one in use, who else is on it, and what may be done with it
+    if profiles and profiles.built then
+        local active = P.Profile()
+        profiles.dropdown:SetWidth(DropWidth())
+        profiles.dropdown:GenerateMenu()
+        local users = P.ProfileUsers(active)
+        if #users > 1 then
+            profiles.users:SetText(TEXT.users:format(table.concat(users, ", ")))
+        else
+            profiles.users:SetText(TEXT.onlyMe)
+        end
+        profiles.rename:SetEnabled(P.ProfileKind(active) == nil)
+        profiles.delete:SetEnabled(active ~= P.Own())
     end
-    panel.rename:SetEnabled(P.ProfileKind(active) == nil)
-    panel.delete:SetEnabled(active ~= P.Own())
+    if not (panel and panel.built) then return end
     -- the size and the background belong to the profile in use
     local F = ns.Flyouts
     local percent = math.floor(F.Size() * 100 + 0.5)
@@ -349,48 +354,59 @@ local function Slider(content, name, low, high, step, run, say)
 end
 ns.OptionsSlider = Slider
 
-function UI.Build()
-    if panel.built then return end
+-- a button of a page: its words, its tip and what a click does (spec), kept on the page by its key
+local function Make(page, content, spec)
+    local button = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    button:SetText(spec.label)
+    button:SetSize(math.max(BUTTON_FLOOR, (button:GetTextWidth() or 0) + CHROME / 2), LINE)
+    button.label, button.tip = spec.label, spec.tip
+    button:SetScript("OnClick", spec.run)
+    button:SetScript("OnEnter", ShowTip)
+    button:SetScript("OnLeave", HideTip)
+    page[spec.key] = button
+    return button
+end
+
+-- a profile changed: both pages follow, told once however many of them are built
+local listening = false
+local function Listen()
+    if listening then return end
+    listening = true
+    P.OnChange(UI.Refresh)
+end
+
+-- The Profiles page: the profile this character is on, who else is on it, and making, copying, renaming, deleting
+-- and resetting one.
+function UI.BuildProfiles()
+    if profiles.built then return end
     ns.Start()
-    -- everything the page holds hangs on this, and scrolls with it
-    local content = Scroller(panel)
+    local content = Scroller(profiles)
     local head = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     head:SetPoint("TOPLEFT", content, "TOPLEFT", EDGE, -EDGE)
-    head:SetText(TEXT.head)
+    head:SetText(TEXT.profiles)
     local intro = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     intro:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -GAP)
     intro:SetPoint("RIGHT", content, "RIGHT", -EDGE, 0)
     intro:SetJustifyH("LEFT")
     intro:SetText(TEXT.intro)
-    panel.intro = intro
-    panel.measure = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    panel.measure:Hide()
+    profiles.head, profiles.intro = head, intro
+    profiles.measure = profiles:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    profiles.measure:Hide()
 
     local dropdown = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
     dropdown:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -GAP * 2)
     dropdown:SetWidth(DropWidth())
     dropdown:SetupMenu(UI.Fill)
-    panel.dropdown = dropdown
+    profiles.dropdown = dropdown
 
     local users = content:CreateFontString(nil, "ARTWORK", "GameFontDisable")
     users:SetPoint("TOPLEFT", dropdown, "BOTTOMLEFT", 0, -GAP)
     users:SetJustifyH("LEFT")
-    panel.users = users
+    profiles.users = users
 
-    local function Make(spec)
-        local button = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-        button:SetText(spec.label)
-        button:SetSize(math.max(BUTTON_FLOOR, (button:GetTextWidth() or 0) + CHROME / 2), LINE)
-        button.label, button.tip = spec.label, spec.tip
-        button:SetScript("OnClick", spec.run)
-        button:SetScript("OnEnter", ShowTip)
-        button:SetScript("OnLeave", HideTip)
-        panel[spec.key] = button
-        return button
-    end
     local last
     for _, spec in ipairs(BUTTONS) do
-        local button = Make(spec)
+        local button = Make(profiles, content, spec)
         if last then
             button:SetPoint("LEFT", last, "RIGHT", GAP / 2, 0)
         else
@@ -398,14 +414,26 @@ function UI.Build()
         end
         last = button
     end
+    profiles.built = true
+    Listen()
+end
+-- it scrolls as far as its row of buttons
+function UI.FitProfiles() Fit(profiles, profiles.new) end
 
+function UI.Build()
+    if panel.built then return end
+    ns.Start()
+    -- everything the page holds hangs on this, and scrolls with it
+    local content = Scroller(panel)
+    -- at its top, what each click on a flyout's bar button does (Options/Arrange.lua)
+    local clicks = ns.Arrange.BuildClicks(panel, content)
     local sizeHead = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    sizeHead:SetPoint("TOPLEFT", panel.new, "BOTTOMLEFT", 0, -GAP * 3)
+    sizeHead:SetPoint("TOPLEFT", clicks, "BOTTOMLEFT", 0, -GAP * 2.5)
     sizeHead:SetText(TEXT.sizeHead)
     -- the size, and beside it a button for the bar's own icon size
     local sizeLabel
     panel.slider, sizeLabel = Slider(content, TEXT.size, SIZE_LOW, SIZE_HIGH, SIZE_STEP, UI.SetSize)
-    local match = Make({ key = "match", label = TEXT.match, tip = TEXT.matchTip,
+    local match = Make(panel, content, { key = "match", label = TEXT.match, tip = TEXT.matchTip,
         run = function() UI.SetSize(ns.Flyouts.BarSize() * 100) end })
     match:SetPoint("LEFT", panel.slider, "RIGHT", GAP * 5, 0)
     local sizeNote = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -456,13 +484,13 @@ function UI.Build()
         row.frame:SetPoint("TOPLEFT", above, "BOTTOMLEFT", row.x, row.down)
         above = row.frame
     end
-    -- under it: General and Flyout keys (Options/Arrange.lua), under the last row
+    -- under it: General and Flyout keybindings (Options/Arrange.lua), under the last row
     local foot = CreateFrame("Frame", nil, content)
     foot:SetSize(1, 1)
     foot:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -GAP)
     ns.Arrange.Build(panel, foot, content)
     panel.built = true
-    P.OnChange(UI.Refresh)
+    Listen()
 end
 
 function ns.OpenOptions()
@@ -520,6 +548,25 @@ panel:SetScript("OnShow", function()
 end)
 panel:SetScript("OnHide", ns.OptionsPageHidden)
 UI.panel = panel
+
+-- The Profiles page, listed by Options/Auto.lua after the Controller page and before Feedback.
+profiles = CreateFrame("Frame")
+profiles:Hide()
+profiles.name = TEXT.profiles
+profiles:SetScript("OnShow", function()
+    UI.BuildProfiles()
+    UI.Refresh()
+    -- measured again once the game has placed the page in its window
+    C_Timer.After(0, UI.FitProfiles)
+    ns.OptionsPageShown(profiles)
+end)
+profiles:SetScript("OnHide", ns.OptionsPageHidden)
+UI.profiles = profiles
+function UI.RegisterProfiles()
+    if Settings and Settings.RegisterCanvasLayoutSubcategory and ns.OptionsCategory then
+        UI.profilesCategory = Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, profiles, TEXT.profiles)
+    end
+end
 
 -- The home page: the addon's name, what makes and turns a flyout and what a right-click on one opens (the words
 -- of the first-install window), and where the rest is.
@@ -925,7 +972,7 @@ do
     end)
     page:SetScript("OnHide", ns.OptionsPageHidden)
 
-    -- listed by Options/Auto.lua after its own page and the Controller page
+    -- listed by Options/Auto.lua after its own page, the Controller page and the Profiles page
     function FB.Register()
         if Settings and Settings.RegisterCanvasLayoutSubcategory and ns.OptionsCategory then
             FB.category = Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, page, SAY.title)

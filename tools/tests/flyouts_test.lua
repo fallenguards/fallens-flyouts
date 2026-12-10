@@ -2450,6 +2450,16 @@ do
     check(general == 1 and W.subcategories[1].name == "General" and W.subcategories[auto].name == "Your Flyouts"
         and W.category.frame == NS.ProfileUI.home and W.category.name == "Fallen's Flyouts",
         "under the addon's home page: General first, then Your Flyouts")
+    -- His words (2026-12-10): "can we move profiles into it's own tab here above feedback?": Profiles after
+    -- Controller, and Feedback last
+    local names = {}
+    for i, one in ipairs(W.subcategories or {}) do names[i] = one.name end
+    local profilesAt
+    for i, one in ipairs(W.subcategories or {}) do
+        if one.frame == NS.ProfileUI.profiles then profilesAt = i end
+    end
+    check(table.concat(names, ", ") == "General, Your Flyouts, Controller, Profiles, Feedback" and profilesAt == 4,
+        "the pages in order: " .. table.concat(names, ", "))
     NS.ControllerUI.Build()
     local w = pad.arrange
     check(w ~= nil and w.around ~= nil and w.faces ~= nil and w.plate ~= nil and w.ranks == nil and w.hide == nil,
@@ -4577,16 +4587,26 @@ do
     check(general ~= nil, "it has General")
 end
 
-print("profiles: the settings for every flyout, on the General page")
+print("profiles: the settings for every flyout, on a page of their own")
 -- His words (2026-12-10): "i think ppl asked for profiles awhile back so maybe should keep that in then... but we need
--- to make clear exactly what it's for, which as far as i understand is just for saving default behavior???"
+-- to make clear exactly what it's for, which as far as i understand is just for saving default behavior???" And later
+-- that day: "can we move profiles into it's own tab here above feedback? ... instead of clogging up general settings
+-- page."
 login("Player-1-0000000A")
 do
+    NS.ProfileUI.BuildProfiles()
     NS.ProfileUI.Build()
     NS.ProfileUI.Refresh()
-    local panel = NS.ProfileUI.panel
-    check(panel.intro.text == "A profile is a set of the settings on this page. Each character uses one. Flyouts are "
-        .. "not in profiles: they are on the Your Flyouts page.", "the page says what a profile holds, and what not")
+    local panel = NS.ProfileUI.profiles
+    check(panel.intro.text == "A profile is a set of the settings on the General and Controller pages. Each character "
+        .. "uses one. Flyouts are not in profiles: they are on the Your Flyouts page.",
+        "the page says what a profile holds, and what not")
+    -- the Profiles page holds the profile's controls, inside what scrolls on it; the General page holds none of them
+    local general = NS.ProfileUI.panel
+    local own = panel.head.text == "Profiles" and panel.dropdown.parent == panel.content
+        and panel.new.parent == panel.content and panel.rename ~= nil and panel.delete ~= nil and panel.users ~= nil
+    check(own and general.dropdown == nil and general.new == nil and general.rename == nil and general.users == nil
+        and general.intro == nil, "its controls are on the Profiles page, and none of them on the General page")
     check(reads() == "Tester A - Realm (this character)" and panel.dropdown.rows[2].label == "MAGE (this class)"
         and panel.dropdown.rows[3].label == "Default (every character)", "a character is on its own, offered the three")
     local flyouts = #NS.Flyouts.List()
@@ -4597,13 +4617,13 @@ do
     login("Player-1-0000000B")
     check(NS.Flyouts.Size() == 1 and NS.Profiles.Profile() == "Tester B - Realm",
         "another of the class starts on its own, as shipped")
+    -- the General page up beside it: a profile picked on the one page shows on the other at once
     NS.ProfileUI.Build()
     NS.ProfileUI.Refresh()
-    check(pick("MAGE (this class)") and NS.Flyouts.Size() == 1.4, "and picked, the class's settings are shared")
+    check(pick("MAGE (this class)") and NS.Flyouts.Size() == 1.4 and NS.ProfileUI.panel.slider.Slider:GetValue() == 140,
+        "and picked, the class's settings are shared, and the General page shows them")
     pick("Tester B - Realm (this character)")
     login("Player-1-0000000A")
-    NS.ProfileUI.Build()
-    NS.ProfileUI.Refresh()
     pick("Tester A - Realm (this character)")
     NS.Profiles.DeleteProfile("MAGE")
     NS.Flyouts.SetSize(1)
@@ -6177,7 +6197,7 @@ do
     local box = W.focus
     check(box ~= nil and K.Waiting() ~= nil and K.Waiting().flyout == flyout and K.Waiting().i == 2 and text(2) == "Press a key"
         and row(2).key.waiting == true, "a click on a key waits for the next key pressed: a typing box holds the keyboard, and the key says so")
-    check(w.keysNote.text == NS.Arrange.TEXT.keysNote and under(one) == w.every and w.keysWait.h == 14
+    check(w.keysNote.text == NS.Arrange.TEXT.keysNote and under(one) == w.split and w.keysWait.h == 14
         and w.keysWait.text == "Press a key for " .. F14.Name(flyout.entries[2]) .. ". Escape leaves it as it is.",
         "the words over the list stay as they are while it waits; the line under them says what key is waited for, "
         .. "on a line as high as it always is, so nothing on the page moves: " .. tostring(w.keysWait.text))
@@ -6186,7 +6206,7 @@ do
     W.shiftKey = true
     box.scripts.OnKeyDown(box, "R")
     W.shiftKey = nil
-    check(w.keysWait.text == "" and w.keysWait.h == 14 and under(one) == w.every,
+    check(w.keysWait.text == "" and w.keysWait.h == 14 and under(one) == w.split,
         "the key set, that line is empty again and keeps its height")
     check(flyout.entries[2].key == "SHIFT-R" and K.Waiting() == nil and W.focus ~= box and text(2) == "s-R"
         and row(2).key.waiting == false,
@@ -6316,7 +6336,8 @@ do
     F14.Apply()
     flushAll()
     Arrange.Refresh()
-    check(not opens("1") and banners() == 0 and w.foot.point[2] == w.every and w.keysNote.text == "No flyout is on the bars.",
+    check(not opens("1") and banners() == 0 and w.foot.point[2] == w.every and not w.split:IsShown()
+        and w.keysNote.text == "No flyout is on the bars.",
         "none left behind for what follows, and with no flyout the page says so; every flyout's spots stay")
 end
 
@@ -8968,10 +8989,24 @@ do
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
     local every = w.every
-    check(every ~= nil and every:IsShown() and every.text.text == "Default flyout binds" and every.points[1][2] == w.keysWait
-        and w.banners[1].points[1][2] == every, "a Default flyout binds bar stands first, above each flyout's own")
+    check(every ~= nil and every:IsShown() and every.text.text == "Default flyout binds" and every.points[1][2] == w.keysWait,
+        "a Default flyout binds bar stands first, above each flyout's own")
+    -- It is told apart from the flyouts' own bars: no picture on it, its name standing where theirs do; and under it
+    -- a line of the game's across the page with a heading, the flyouts' bars under those. His snip and words
+    -- (2026-12-10): "we need some form of visual difference and/or separation btwn the dfeault binds and all the
+    -- others. right now it just looks like another flyout."
+    local split, first = w.split, w.banners[1]
+    check(not every.icon:IsShown() and every.text.point[1] == "LEFT" and first.icon.point[1] == "LEFT"
+        and every.text.point[2] == first.icon.point[2] and every.text.point[3] == first.icon.point[3]
+        and #every.text.points == 1 and first.icon:IsShown() and first.icon.texture ~= nil,
+        "it has no picture, its name where a flyout's picture stands; a flyout's bar has its picture")
+    check(split ~= nil and split:IsShown() and split.points[1][2] == every and split.points[1][5] < -8
+        and split.line.atlas == "Options_HorizontalDivider" and split.line.h == 2
+        and split.text.text == "Your flyouts" and first.points[1][2] == split,
+        "under it a line of the game's and the heading Your flyouts, and the flyouts' bars under those")
     every.scripts.OnClick(every)
-    check(NS.Arrange.KeysOpen("every"), "a press opens it")
+    check(NS.Arrange.KeysOpen("every") and split.points[1][2] == every.rows[12] and first.points[1][2] == split,
+        "a press opens it, the line and the flyouts' bars under its last row")
     local row = every.rows[1]
     check(row ~= nil and row:IsShown() and row.label.text == "Spot 1" and row.key.text == "1"
         and every.rows[12] and every.rows[12].label.text == "Spot 12" and every.rows[12].key.text == "=",
@@ -9438,8 +9473,9 @@ do
         and w.close.point[4] > 0 and w.close.point[4] < x(w.hide) and w.close.label.shown == false,
         "and under those the box for a flyout left open, its slider under it and in from it, clear of the second "
         .. "column: all that shuts a flyout is in one place")
-    -- what each click on a flyout's button does: its heading under the slider at the boxes' edge, three of the game's
-    -- drop downs in one column with their words before them; then Flyout keys under those (2026-12-10)
+    -- What each click on a flyout's button does: its heading at the page's top, three of the game's drop downs in one
+    -- column with their words before them, and Size and background under those. His words (2026-12-10): "put the
+    -- \"clicks on a flyout's button\" at the top of the general page".
     local clicksHead = w.clicks.clickOpen.point[2]
     local drops = { w.clicks.clickOpen, w.clicks.clickCast, w.clicks.clickWin }
     local lined = true
@@ -9447,21 +9483,30 @@ do
         lined = lined and drop.point[2] == clicksHead and drop.point[4] == drops[1].point[4] and drop.template
             == "WowStyle1DropdownTemplate" and (i == 1 or drop.point[5] < drops[i - 1].point[5])
     end
-    check(clicksHead.text == "Clicks on a flyout's button" and clicksHead.point[2] == w.closeOn and x(clicksHead) == 0
-        and -clicksHead.point[5] > w.close:GetHeight() and lined and w.clickLabels.clickOpen.text == "Open the flyout:"
+    local general = NS.ProfileUI.panel
+    check(clicksHead.text == "Clicks on a flyout's button" and clicksHead == w.clicksHead
+        and clicksHead.point[1] == "TOPLEFT" and clicksHead.point[2] == general.content
+        and clicksHead.point[3] == "TOPLEFT" and lined and w.clickLabels.clickOpen.text == "Open the flyout:"
         and w.clickLabels.clickCast.text == "Cast:" and w.clickLabels.clickWin.text == "Its window:",
-        "under the slider, at the boxes' edge, the clicks on a flyout's button: three drop downs in one column, each "
-        .. "with its words before it")
+        "at the General page's top, the clicks on a flyout's button: three drop downs in one column, each with its "
+        .. "words before it")
+    -- everything else of the page hangs under them: the mark under the last drop down, the sizes under that
+    local mark = general.clicksPart.foot
+    local sizes = general.stack[1].frame.point[2]
+    check(mark.point[2] == clicksHead and -mark.point[5] >= 8 + 3 * 26 and sizes.text == "Size and background"
+        and sizes.point[2] == mark and sizes.point[5] < 0, "and Size and background under those")
+    -- His words (2026-12-10): "\"Flyout keys\" header needs to be \"Flyout keybindings\""
     local keysHead = w.keysNote.points[1][2]
-    check(keysHead.point[2] == clicksHead and x(keysHead) == 0 and -keysHead.point[5] > 3 * 26,
-        "and Flyout keys under those, at the boxes' edge")
+    check(keysHead.text == "Flyout keybindings" and keysHead.point[2] == w.closeOn and x(keysHead) == 0
+        and -keysHead.point[5] > w.close:GetHeight(),
+        "and Flyout keybindings under the slider, at the boxes' edge")
     for _, name in ipairs({ "ranks", "hide", "twice", "last", "hints" }) do
         if w[name].point[2] == w.closing then check(false, "General's box " .. name .. " stands under General") end
     end
     -- the icons' keys shown or not: a box of the keys' own group, under its words and over the list's line
     check(w.keysShow ~= nil and w.keysShow.point[2] == w.keysNote and x(w.keysShow) == 0
         and w.keysWait.points[1][2] == w.keysShow,
-        "the box for the icons' keys stands in Flyout keys, under its words and over the list")
+        "the box for the icons' keys stands in Flyout keybindings, under its words and over the list")
 end
 
 print("a flyout left open closes by itself after the time set: by its key as by a click, in a fight as out of one")

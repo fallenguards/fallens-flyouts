@@ -336,8 +336,9 @@ UI.panel = panel
 if Settings and Settings.RegisterCanvasLayoutSubcategory and ns.OptionsCategory then
     UI.category = Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, panel, TEXT.page)
 end
--- the Controller page after it (Options/Arrange.lua), then Feedback (Options/Profiles.lua)
+-- the Controller page after it (Options/Arrange.lua), then Profiles and Feedback (Options/Profiles.lua)
 if ns.ControllerUI then ns.ControllerUI.Register() end
+if ns.ProfileUI and ns.ProfileUI.RegisterProfiles then ns.ProfileUI.RegisterProfiles() end
 if ns.FeedbackUI then ns.FeedbackUI.Register() end
 
 -- /ff food and the like: the kind's macro on the cursor; anything else is the settings as before
