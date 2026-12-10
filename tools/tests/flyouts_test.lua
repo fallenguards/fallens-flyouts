@@ -4236,6 +4236,61 @@ do
     check(F9.At(to.name) == theirs and P9.Placed(theirs), "put back from Your Flyouts, it is a flyout again")
     letGo(1)
     check(not opens("1") and not has(P9.Library(), mine), "one on no other character's bars, let go of, is deleted")
+    -- Deleted from the page: the x on hover, a window that asks, and a box not to ask again.
+    local function spareOne()
+        stack("ActionButton3", 602)
+        local spare = F9.At("ActionButton3")
+        NS.LibraryUI.Refresh()
+        for _, slot in ipairs(page.slots) do
+            if slot:IsShown() and slot.flyout == spare then return spare, slot end
+        end
+        return spare, nil
+    end
+    local spare, spareSlot = spareOne()
+    check(spare ~= nil and spareSlot ~= nil and not spareSlot.remove:IsShown(), "a flyout's x is hidden till the mouse is on it")
+    spareSlot.scripts.OnEnter(spareSlot)
+    check(spareSlot.remove:IsShown(), "the mouse on it shows its x, on its top right corner: "
+        .. tostring(spareSlot.remove.point and spareSlot.remove.point[3]))
+    -- Its tooltip sits right of the x, not over it.
+    local x = spareSlot.remove
+    local past = (x.w or 0) / 2 + ((x.point and x.point[4]) or 0)
+    check(GameTooltip.owner == spareSlot and GameTooltip.anchor == "ANCHOR_RIGHT" and (GameTooltip.offX or 0) >= past
+        and past > 0, ("its tooltip opens right of the x on its corner, not over it (%s past the corner, the x %s)")
+        :format(tostring(GameTooltip.offX), tostring(past)))
+    spareSlot.scripts.OnLeave(spareSlot)
+    check(not spareSlot.remove:IsShown(), "and off it, the x goes")
+    spareSlot.scripts.OnEnter(spareSlot)
+    spareSlot.remove.scripts.OnClick(spareSlot.remove)
+    local asking = NS.LibraryUI.ask
+    check(asking ~= nil and asking.template == "StaticPopupBaseTemplate" and not asking.keyboard,
+        "it asks in the game's own popup, its background art and all, and leaves the keys to the game")
+    check(asking ~= nil and asking:IsShown() and asking.text.text
+        == "Delete this flyout? It goes from Your Flyouts and from every character's bars." and not asking.box:GetChecked(),
+        "its x asks first, with a box not to be asked again, not ticked")
+    asking.no.scripts.OnClick(asking.no)
+    check(not asking:IsShown() and has(P9.Library(), spare) and F9.At("ActionButton3") == spare, "Cancel keeps it")
+    spareSlot.remove.scripts.OnClick(spareSlot.remove)
+    asking.box:SetChecked(true)
+    asking.yes.scripts.OnClick(asking.yes)
+    flushAll()
+    check(not asking:IsShown() and not has(P9.Library(), spare) and F9.At("ActionButton3") == nil
+        and not NS.LibraryUI.Asks() and page.ask == nil,
+        "Delete deletes it, from the bars too; with the box ticked it asks no more, and no other box turns it on")
+    spare, spareSlot = spareOne()
+    spareSlot.remove.scripts.OnClick(spareSlot.remove)
+    flushAll()
+    check(not asking:IsShown() and not has(P9.Library(), spare), "the next x deletes at once")
+    -- asking first on again, for the window's case below (a player has no control for it)
+    NS.LibraryUI.SetAsks(true)
+    -- Delete in its window asks in the same window, and the flyout's window shuts with it gone
+    spare = spareOne()
+    NS.Icon.Open(spare)
+    NS.Icon.advanced.delete.scripts.OnClick(NS.Icon.advanced.delete)
+    check(asking:IsShown(), "Delete in its window asks in the same window")
+    asking.yes.scripts.OnClick(asking.yes)
+    flushAll()
+    check(not has(P9.Library(), spare) and not NS.Icon.popup:IsShown(), "deleted, and its window shuts")
+
     -- listed elsewhere by choice, for every character
     check(P9.SetScope(theirs, "general") and has((P9.Views()), theirs), "listed under General by choice")
     P9.SetScope(theirs, nil)
