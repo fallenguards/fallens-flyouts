@@ -318,6 +318,9 @@ end
 function Frame:SetDefaultText(text) self.defaultText = text end
 function Frame:GetScript(k) return self.scripts[k] end
 function Frame:IsMouseOver() return self.over == true end
+-- whether it takes the keyboard (a frame that does keeps every key from the game)
+function Frame:EnableKeyboard(v) self.keyboard = v == true end
+function Frame:IsKeyboardEnabled() return self.keyboard == true end
 for _, m in ipairs({ "CreateMaskTexture", "CreateAnimationGroup", "CreateAnimation" }) do
     Frame[m] = region
 end
@@ -677,6 +680,11 @@ function CreateFrame(otype, name, parent, template)
     if template == "SearchBoxTemplate" then f.Instructions = region() end
     -- the game's flat panel: its title is a text of its own in the bar at its top
     if template == "DefaultPanelFlatTemplate" then f.TitleContainer = { TitleText = region() } end
+    -- the game's popup: its background art, and it takes the keyboard for its own keys (enableKeyboard="true")
+    if template == "StaticPopupBaseTemplate" then
+        f.keyboard = true
+        f.BG = { Top = f:CreateTexture(), Bottom = f:CreateTexture() }
+    end
     -- the game's icon button of its selector lists: an icon and a mark for the one picked
     if template == "SelectorButtonTemplate" then
         f.Icon, f.SelectedTexture = f:CreateTexture(), f:CreateTexture()
@@ -743,7 +751,8 @@ local function setAction(self, slot)
     return HasAction(slot)
 end
 GameTooltip = {
-    SetOwner = function(self, owner) self.owner = owner end,
+    -- its owner, where by it, and how far from there
+    SetOwner = function(self, owner, anchor, x, y) self.owner, self.anchor, self.offX, self.offY = owner, anchor, x, y end,
     GetOwner = function(self) return self.owner end,
     IsOwned = function(self, owner) return self.owner == owner end,
     IsShown = function(self) return self.shown == true end,

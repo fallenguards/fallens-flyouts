@@ -39,7 +39,6 @@ local TEXT = {
     general = "General",
     delete = "Delete",
     deleteTip = "Deletes this flyout. It goes from Your Flyouts and from every character's bars.",
-    askDelete = "Delete this flyout? It goes from Your Flyouts and from every character's bars.",
     tipModes = { ability = "The ability on the button", name = "Name only", text = "Text of your own" },
     tipNotes = {
         ability = "The bar button shows the tooltip of the ability on it.",
@@ -1228,14 +1227,12 @@ local function BuildParts(content)
     advanced.delete:SetScript("OnClick", function()
         local flyout = target
         if not flyout then return end
-        StaticPopup_Show("FALLENSFLYOUTS_CONFIRM", TEXT.askDelete, nil, function()
-            local ok, why = F.Delete(flyout)
-            if ok and popup and popup:IsShown() and target == flyout then
+        -- asked first in the window Your Flyouts asks with, unless the player said not to (Options/Library.lua)
+        ns.LibraryUI.AskDelete(flyout, function()
+            if popup and popup:IsShown() and target == flyout then
                 picks.was = nil
                 popup:Hide()
             end
-            if ns.LibraryUI and ns.LibraryUI.Refresh then ns.LibraryUI.Refresh() end
-            return ok, why
         end)
     end)
     advanced.delete:SetScript("OnEnter", Plain(TEXT.deleteTip))

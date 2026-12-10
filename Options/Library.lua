@@ -1,5 +1,5 @@
 local _, ns = ...
--- luacheck: read globals CreateFrame GameTooltip C_Spell C_Item issecretvalue
+-- luacheck: read globals CreateFrame GameTooltip C_Spell C_Item issecretvalue UIParent CANCEL UISpecialFrames
 
 -- Your Flyouts: every flyout made, in the game's own icon picker grid, under General, this character's class or
 -- this character, picked from a drop down. Each shows its own picture and, on it, the name given it, as its bar
@@ -26,17 +26,28 @@ local TEXT = {
     whyAuto = "Listed under General: it fills itself from what each character has.",
     hint = "Left-click or drag it onto a bar button. Right-click for its window.",
     flyout = "Flyout",
+    -- deleting one: the x on it with the mouse there, and the window that asks first. His words (2026-12-10): "like a
+    -- little x in top right corner of icon when hover over it or something? and a confirmation window abuot want to
+    -- destroy (with a checkbox for don't show this again)?"
+    deleteTip = "Delete this flyout",
+    askDelete = "Delete this flyout? It goes from Your Flyouts and from every character's bars.",
+    delete = "Delete",
+    dontAsk = "Don't show this again",
 }
 L.TEXT = TEXT
 
 -- the game's icon picker (ScrollBoxSelectorMixin): its buttons, how many to a row, the room between them and about
 -- them; the name on a flyout as its bar button has it
 local SLOT, STRIDE, SPACE, PAD = 36, 10, 10, 5
+-- the x on one, as on the player's own on the Automatic Flyouts part (Options/Auto.lua): its size, how far past the
+-- corner its middle stands; the window that asks: its width, its margins, the room between its parts
+local CLOSE, CLOSE_OUT = 18, 2
+local ASK_W, ASK_EDGE, ASK_GAP, ASK_BUTTON_W, ASK_BUTTON_H, ASK_BOX = 360, 20, 10, 110, 22, 26
 local GAP, DROP_W, NONE_H = 8, 220, 20
 local NAME_FONT, NAME_UP = "GameFontHighlightSmallOutline", 2
 local VIEWS = { "general", "class", "char" }
 
-local page
+local page, ask
 
 -- an icon's name, as the addon's windows name it
 local function EntryName(entry)
@@ -90,7 +101,9 @@ end
 local function Tip(self)
     local flyout = self.flyout
     if not flyout then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    -- to the right of the x on its corner, not over it: his snip (2026-12-10, Forever), the tooltip over the x's right
+    -- half, "??"
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT", CLOSE / 2 + CLOSE_OUT, 0)
     local lead = flyout.main or (flyout.entries and flyout.entries[1])
     GameTooltip:SetText(flyout.name or (lead and EntryName(lead)) or TEXT.flyout, 1, 1, 1)
     GameTooltip:AddLine(TEXT.holds, 1, 0.82, 0)
@@ -114,6 +127,95 @@ function L.Pick(flyout)
     local ok, why = ns.Flyouts.PutOnBar(flyout)
     if not ok and why then ns.Warn(why) end
     return ok
+end
+
+-- whether a delete asks first: on unless the player said not to
+local function Asks()
+    local data = P.Data()
+    return not (data and data.deleteAskOff)
+end
+-- Asking turned off by its own box stays off: no other control turns it on again. His words (2026-12-10): "if
+-- someone turns it off once, they dont want it again."
+function L.SetAsks(on)
+    local data = P.Data()
+    if data then data.deleteAskOff = (not on) or nil end
+end
+L.Asks = Asks
+
+local function Delete(flyout, after)
+    local ok, why = ns.Flyouts.Delete(flyout)
+    if not ok and why then ns.Warn(why) end
+    if ok and after then after() end
+    L.Refresh()
+    return ok
+end
+
+-- The window that asks, the game's own popup (StaticPopupBaseTemplate, its background art and all; its popups have
+-- no box to tick, so the window is one of ours on their template): the words, a box for not being asked again, Delete
+-- and Cancel. Escape shuts it. It was on DefaultDialogPanelTemplate, which has no art of its own: his snip and words
+-- (2026-12-10), "why is it just text right on top of the menu, with no background/window??"
+local function BuildAsk()
+    if ask then return ask end
+    local made, frame = pcall(CreateFrame, "Frame", "FallensFlyoutsDeleteAsk", UIParent, "StaticPopupBaseTemplate")
+    if not made or not frame then
+        made, frame = pcall(CreateFrame, "Frame", "FallensFlyoutsDeleteAsk", UIParent, "DefaultPanelFlatTemplate")
+    end
+    if not made or not frame then frame = CreateFrame("Frame", "FallensFlyoutsDeleteAsk", UIParent) end
+    frame:Hide()
+    -- the template takes the keyboard for its own popups' keys; this one leaves every key to the game, Escape too
+    frame:EnableKeyboard(false)
+    frame:SetFrameStrata("DIALOG")
+    frame:SetToplevel(true)
+    frame:EnableMouse(true)
+    frame:SetPoint("TOP", UIParent, "TOP", 0, -135)
+    frame.text = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    frame.text:SetPoint("TOP", frame, "TOP", 0, -ASK_EDGE)
+    frame.text:SetWidth(ASK_W - ASK_EDGE * 2)
+    frame.text:SetText(TEXT.askDelete)
+    frame.box = CreateFrame("CheckButton", nil, frame, "UICheckButtonTemplate")
+    frame.box:SetSize(ASK_BOX, ASK_BOX)
+    frame.box:SetPoint("TOPLEFT", frame.text, "BOTTOMLEFT", 0, -ASK_GAP)
+    local label = frame.box.Text or frame.box.text
+    if not label then
+        label = frame.box:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        label:SetPoint("LEFT", frame.box, "RIGHT", 2, 0)
+    end
+    label:SetText(TEXT.dontAsk)
+    frame.yes = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    frame.yes:SetSize(ASK_BUTTON_W, ASK_BUTTON_H)
+    frame.yes:SetText(TEXT.delete)
+    frame.yes:SetPoint("BOTTOMRIGHT", frame, "BOTTOM", -ASK_GAP / 2, ASK_EDGE)
+    frame.no = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    frame.no:SetSize(ASK_BUTTON_W, ASK_BUTTON_H)
+    frame.no:SetText(CANCEL)
+    frame.no:SetPoint("BOTTOMLEFT", frame, "BOTTOM", ASK_GAP / 2, ASK_EDGE)
+    frame.yes:SetScript("OnClick", function()
+        local flyout, after = frame.flyout, frame.after
+        if frame.box:GetChecked() then L.SetAsks(false) end
+        frame.flyout, frame.after = nil, nil
+        frame:Hide()
+        if flyout then Delete(flyout, after) end
+    end)
+    frame.no:SetScript("OnClick", function()
+        frame.flyout, frame.after = nil, nil
+        frame:Hide()
+    end)
+    if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "FallensFlyoutsDeleteAsk") end
+    ask = frame
+    L.ask = frame
+    return frame
+end
+
+-- Deleted, asked first unless the player said not to; `after`, once it is gone (the window that asked shuts)
+function L.AskDelete(flyout, after)
+    if not flyout then return end
+    if not Asks() then return Delete(flyout, after) end
+    local frame = BuildAsk()
+    frame.flyout, frame.after = flyout, after
+    frame.box:SetChecked(false)
+    local tall = frame.text:GetStringHeight() or 0
+    frame:SetSize(ASK_W, ASK_EDGE + tall + ASK_GAP + ASK_BOX + ASK_GAP + ASK_BUTTON_H + ASK_EDGE)
+    frame:Show()
 end
 
 local function Click(self, which)
@@ -141,8 +243,33 @@ local function Slot(parent)
     button:RegisterForDrag("LeftButton")
     button:SetScript("OnDragStart", function(self) L.Pick(self.flyout) end)
     button:SetScript("OnClick", Click)
-    button:SetScript("OnEnter", Tip)
-    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- the x, the game's small close button on its top right corner, there while the mouse is on the flyout or on it
+    local made, x = pcall(CreateFrame, "Button", nil, button, "UIPanelCloseButtonNoScripts")
+    if not made or not x then x = CreateFrame("Button", nil, button, "UIPanelCloseButton") end
+    x:SetSize(CLOSE, CLOSE)
+    x:ClearAllPoints()
+    x:SetPoint("CENTER", button, "TOPRIGHT", CLOSE_OUT, CLOSE_OUT)
+    x:SetFrameLevel(button:GetFrameLevel() + 2)
+    x:Hide()
+    x:SetScript("OnClick", function() L.AskDelete(button.flyout) end)
+    x:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(TEXT.deleteTip, 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    x:SetScript("OnLeave", function(self)
+        GameTooltip:Hide()
+        if not button:IsMouseOver() then self:Hide() end
+    end)
+    button.remove = x
+    button:SetScript("OnEnter", function(self)
+        Tip(self)
+        self.remove:Show()
+    end)
+    button:SetScript("OnLeave", function(self)
+        GameTooltip:Hide()
+        if not self.remove:IsMouseOver() then self.remove:Hide() end
+    end)
     return button
 end
 
@@ -193,6 +320,7 @@ function L.Refresh()
     end
     for i = #shown + 1, #page.slots do
         page.slots[i]:Hide()
+        page.slots[i].remove:Hide()
         page.slots[i].flyout = nil
     end
     page.none:SetShown(#shown == 0)
@@ -227,11 +355,12 @@ function L.Build(content, above)
     page.none:SetText(TEXT.none)
     page.foot = CreateFrame("Frame", nil, content)
     page.foot:SetSize(1, 1)
+    page.after = page.foot
     L.page = page
     L.Refresh()
     -- kept up as flyouts are made, put on bars or taken off them
     ns.Flyouts.Watch(function(what)
         if what == "laid" and content:IsVisible() then L.Refresh() end
     end)
-    return page.foot
+    return page.after
 end
