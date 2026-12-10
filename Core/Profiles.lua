@@ -418,15 +418,38 @@ function P.Reload()
     Fire()
 end
 
+-- One-time move of profiles' flyouts into the list; profiles keep theirs for older releases to read.
+-- WasOn: a character's profile as P.Load would find it, following renames, else its own by name.
+local function WasOn(record)
+    local name = record.profile
+    for _ = 1, 10 do
+        if type(name) ~= "string" or db.profiles[name] or not db.moved[name] then break end
+        name = db.moved[name]
+    end
+    if type(name) == "string" and db.profiles[name] then return name end
+    if type(record.name) ~= "string" then return nil end
+    if db.profiles[record.name] then return record.name end
+    local found
+    for profile in pairs(db.profiles) do
+        if profile:find(record.name .. " - ", 1, true) == 1 then
+            if found then return nil end
+            found = profile
+        end
+    end
+    return found
+end
+
 local function Migrate()
     db.library = {}
-    local users, names = {}, {}
+    local users, names, wasOn = {}, {}, {}
     for id, record in pairs(db.chars) do
-        if type(record) == "table" and type(record.profile) == "string" then
-            users[record.profile] = users[record.profile] or {}
-            table.insert(users[record.profile], id)
-            if record.name then names[id] = record.name end
+        local was = type(record) == "table" and WasOn(record)
+        if was then
+            wasOn[id] = was
+            users[was] = users[was] or {}
+            table.insert(users[was], id)
         end
+        if type(record) == "table" and record.name then names[id] = record.name end
     end
     local copies = {}
     for name, profile in pairs(db.profiles) do
@@ -452,8 +475,8 @@ local function Migrate()
             end
         end
     end
-    for _, record in pairs(db.chars) do
-        local mine = type(record) == "table" and copies[record.profile]
+    for id, record in pairs(db.chars) do
+        local mine = wasOn[id] and copies[wasOn[id]]
         if mine then
             record.placed = {}
             for _, copy in ipairs(mine) do
