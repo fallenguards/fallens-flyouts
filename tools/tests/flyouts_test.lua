@@ -6571,9 +6571,10 @@ do
         "under that line, one on how a flyout is turned: " .. tostring(up.turn.text))
     -- His words (2026-11-23): "why does our initial user popout not mention the right click to change flyout
     -- icon? ppl literally won't even know."
-    check(up.icon.text == "Right-click a flyout's bar button to give it an icon and a name of its own."
+    -- (2026-12-09) The window it opens holds the flyout's own settings too, and the line says so.
+    check(up.icon.text == "Right-click a flyout's bar button for its icon, name, and settings of its own."
         and up.icon.point[2] == up.turn and up.setup.point[2] == up.icon,
-        "under it, a line on the right-click that gives a flyout an icon and a name: " .. tostring(up.icon.text))
+        "under it, a line on the right-click that gives a flyout its icon, name and settings: " .. tostring(up.icon.text))
     check(up.auto.text:find("Each one keeps itself filled with what you have of that kind", 1, true) == 1
         and up.auto.text:find("These fill themselves", 1, true) == nil,
         "what the preset flyouts are, in words that cannot be read as part of that line: " .. tostring(up.auto.text))
@@ -6594,12 +6595,12 @@ do
     -- related to the flyouts. they almost need like diff headers."
     -- His words (2026-12-08): "closing a flyout should come first, then flyout buttons, THEN preset flyouts in the
     -- optional setup."
-    check(up.closingHead.text == "Closing a flyout" and up.closingHead.point[2] == up.optional
+    check(up.closingHead.text == "Opening and closing a flyout" and up.closingHead.point[2] == up.optional
         and up.buttonsHead.text == "Flyout buttons" and up.buttonsHead.point[2] == up.waitOn
         and up.last.point[2] == up.buttonsHead
         and up.presetsHead.text == "Preset flyouts" and up.presetsHead.point[2] == up.last
         and up.auto.point[2] == up.presetsHead,
-        "in it a heading for each part, in this order: what shuts a flyout, the flyouts' bar buttons with the box "
+        "in it a heading for each part, in this order: what opens and shuts a flyout, the flyouts' bar buttons with the box "
         .. "under its own, then the presets")
     -- His words (2026-11-26): "at bottom of preset flyouts of optional setup, before flyout buttons header, should
     -- also say that people can make custom auto-populated flyouts in the settings."
@@ -6612,7 +6613,8 @@ do
         + 22 + 12 + 22 + 14, "shut, the window holds only its three lines and the heading: " .. tostring(up.h))
     up.setup.scripts.OnClick(up.setup)
     check(up.optional:IsShown() and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-open"
-        and up.h == closed + 12 + up.closingHead:GetStringHeight() + 3 + up.away:GetHeight() + up.other:GetHeight()
+        and up.h == closed + 12 + up.closingHead:GetStringHeight() + 3 + up.hover:GetHeight() + up.away:GetHeight()
+            + up.other:GetHeight()
             + up.waitOn:GetHeight() + up.wait:GetHeight() + 12 + up.buttonsHead:GetStringHeight() + 3
             + up.last:GetHeight() + 12 + up.presetsHead:GetStringHeight() + 6 + up.auto:GetStringHeight() + 12
             + NS.Art.ICON + 16 + 6 + up.own:GetStringHeight() + 12
@@ -6634,10 +6636,14 @@ do
     -- of the initial setup." What shuts an open flyout, first in the optional setup: the settings page's boxes and
     -- its slider, with that page's words.
     local F17 = NS.Flyouts
-    check(up.away:GetParent() == up.optional and up.wait:GetParent() == up.optional
-        and up.away.point[2] == up.closingHead and up.other.point[2] == up.away and up.waitOn.point[2] == up.other
+    -- (2026-12-09) Opening a flyout on mouseover first: his yes to the setup offering it, under this heading.
+    check(up.hover:GetParent() == up.optional and up.away:GetParent() == up.optional
+        and up.wait:GetParent() == up.optional and up.hover.point[2] == up.closingHead
+        and up.hover.words.text == "Open a flyout on mouseover" and up.away.point[2] == up.hover
+        and up.other.point[2] == up.away and up.waitOn.point[2] == up.other
         and up.wait.point[2] == up.waitOn and up.wait.point[4] > 0,
-        "under its heading the three boxes for it, one under the other, and under the last, in from it, its slider")
+        "under its heading opening on mouseover first, then the three boxes for what shuts one, one under the other, "
+        .. "and under the last, in from it, its slider")
     check(up.away.words.text == "Click elsewhere to shut a flyout"
         and up.other.words.text == "Press another ability's key to shut a flyout"
         and up.waitOn.words.text == "Close a flyout left open"
@@ -8398,16 +8404,18 @@ do
     local function x(box) return box.point[4] end
     local function y(box) return box.point[5] end
     local longest = w.twice:GetWidth() + #"Press a flyout's key again for the last one used" * 7
-    check(x(w.ranks) == 0 and x(w.twice) == 0 and x(w.hints) == 0, "the first column starts at the heading's edge")
-    check(x(w.hide) == x(w.last) and x(w.hide) > longest,
+    check(x(w.ranks) == 0 and x(w.twice) == 0 and x(w.hints) == 0 and x(w.hover) == 0,
+        "the first column starts at the heading's edge")
+    check(x(w.hide) == x(w.last) and x(w.hide) == x(w.other) and x(w.hide) > longest,
         "the second column starts at one place on every row, past the widest of the first: " .. tostring(x(w.hide)))
     check(y(w.ranks) == y(w.hide) and y(w.twice) == y(w.last) and y(w.hints) < y(w.twice) and y(w.twice) < y(w.ranks),
-        "each row a pair: ranks and items, then the two of the last one used, then hints")
+        "each row a pair: ranks and items, then the two of the last one used, then the hints")
     -- His words (2026-12-08), with the boxes for what shuts a flyout spread among General's: "why don't we group
-    -- all things related to closing a flyout better though? stop maaking a mess of the settings."
-    check(w.closing ~= nil and w.closing.text == "Closing a flyout" and w.closing.point[2] == w.hints
-        and w.closing.point[4] == 0 and w.hints.point[2] ~= w.closing and w.ranks.point[2] == w.hints.point[2],
-        "what shuts an open flyout has a heading of its own, under General's last box and at the same edge: "
+    -- all things related to closing a flyout better though? stop maaking a mess of the settings." And (2026-12-09)
+    -- opening a flyout on mouseover joins them, first, the heading renamed.
+    check(w.closing ~= nil and w.closing.text == "Opening and closing a flyout" and w.closing.point[2] == w.hints
+        and w.closing.point[4] == 0 and w.hover.point[2] == w.closing and w.ranks.point[2] ~= w.closing,
+        "what opens and shuts a flyout has a heading of its own, under General's last box and at the same edge: "
         .. tostring(w.closing and w.closing.text))
     check(w.away.point[2] == w.closing and w.other.point[2] == w.closing and x(w.away) == 0
         and x(w.other) == x(w.hide) and y(w.away) == y(w.other),
@@ -8416,9 +8424,28 @@ do
         and w.close.point[2] == w.closeOn and w.close.point[4] == x(w.hide) and w.close.label.shown == false,
         "and under those the box for a flyout left open, its slider beside it where the second column starts: all "
         .. "that shuts a flyout is in one place")
+    for _, name in ipairs({ "ranks", "hide", "twice", "last", "hover", "hints" }) do
+        and x(w.other) == x(w.hide) and y(w.away) == y(w.other) and y(w.away) < y(w.hover),
+        "under it opening on mouseover first, then the two boxes for what shuts one, a click elsewhere and another "
+        .. "ability's key, in the same two columns")
+    -- His snip and words (2026-12-09), with the slider beside the box, where the second column starts: "slider looks
+    -- ilke it belongs to the checkbox above it. you need to bring these together or put the slider under the close a
+    -- flyout left open box".
+    check(w.closeOn ~= nil and w.closeOn.point[2] == w.closing and x(w.closeOn) == 0 and y(w.closeOn) < y(w.away)
+        and w.close.point[1] == "TOPLEFT" and w.close.point[2] == w.closeOn and w.close.point[3] == "BOTTOMLEFT"
+        and w.close.point[4] > 0 and w.close.point[4] < x(w.hide) and w.close.label.shown == false,
+        "and under those the box for a flyout left open, its slider under it and in from it, clear of the second "
+        .. "column: all that shuts a flyout is in one place")
+    local keysHead = w.keysNote.points[1][2]
+    check(keysHead.point[2] == w.closeOn and x(keysHead) == 0 and -keysHead.point[5] > w.close:GetHeight(),
+        "and Flyout keys under the slider, at the boxes' edge")
     for _, name in ipairs({ "ranks", "hide", "twice", "last", "hints" }) do
         if w[name].point[2] == w.closing then check(false, "General's box " .. name .. " stands under General") end
     end
+    -- the icons' keys shown or not: a box of the keys' own group, under its words and over the list's line
+    check(w.keysShow ~= nil and w.keysShow.point[2] == w.keysNote and x(w.keysShow) == 0
+        and w.keysWait.points[1][2] == w.keysShow,
+        "the box for the icons' keys stands in Flyout keys, under its words and over the list")
 end
 
 print("a flyout left open closes by itself after the time set: by its key as by a click, in a fight as out of one")
@@ -8682,6 +8709,284 @@ do
     F.Apply()
     for _ = 1, 4 do flushAll() end
     W.base["9"] = hadKey
+    if not hadPlaced then W.placed = nil end
+end
+
+print("opening on mouseover, the words on large icons, and the icons' keys hidden")
+do
+    -- Players' asks: (issue 2) "a nice to have would be to have the option to open the flyout on mouseover as
+    -- well"; (issue 3) "a way to not display the keybinds in the flyouts to gain legibility", and "when increasing
+    -- the icons's size to match action bar size, the text count on the icons (bottom right of a button) increases
+    -- as well"; (issue 4) "to be able to adjust the font size of the i.e. CD Timer", at a flyout size of 150%.
+    local F, Art = NS.Flyouts, NS.Art
+    local hadPlaced, hadNine, hadTen = W.placed, W.base["9"], W.base["0"]
+    W.placed = W.placed or {}
+    W.base["9"], W.base["0"] = "ACTIONBUTTON9", "ACTIONBUTTON10"
+    local nine, ten = W.frames.ActionButton9, W.frames.ActionButton10
+    -- two flyouts, on 9 and on 10, none open, the mouse on nothing
+    local function start()
+        W.combat = false
+        W.cursor, W.under = nil, nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+        W.placed[9], W.placed[10] = 9801, 9811
+        fire("ACTIONBAR_SLOT_CHANGED", 9)
+        fire("ACTIONBAR_SLOT_CHANGED", 10)
+        F.Apply()
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+        for _, id in ipairs({ 9812, 9813 }) do stack("ActionButton10", id) end
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        rebound()
+        for _ = 1, 4 do flushAll() end
+    end
+    local function fight(on)
+        if on then
+            W.guard = true
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+            flushAll()
+        else
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 6 do flushAll() end
+            W.guard = nil
+        end
+    end
+    local function openOn()
+        for _, unit in ipairs(F.Units()) do
+            if unit.menu:IsShown() then return unit.host and unit.host:GetName() or "no button" end
+        end
+        return "none"
+    end
+    local function watched()
+        local n = 0
+        for _ in pairs(W.watched or {}) do n = n + 1 end
+        return n
+    end
+    local function unitOn(name) return select(2, F.At(name)) end
+
+    -- as shipped: off, and the bar buttons are as the game has them
+    start()
+    mouseEnter(nine)
+    local shipped = openOn()
+    mouseEnter(nil)
+    check(not F.Hover() and root().attrs.hover == nil and shipped == "none"
+        and not (nine.wraps and nine.wraps.OnEnter),
+        "as shipped the mouse on a flyout's button opens nothing, and the game's bar buttons have nothing of the "
+        .. "addon's on the mouse coming onto them: " .. shipped)
+
+    -- turned on: told to the secure code, and nothing laid out for it
+    local lays = 0
+    F.Watch(function(what) if what == "laid" then lays = lays + 1 end end)
+    check(F.SetHover(true) == true and F.Hover() and root().attrs.hover == true and root().attrs.hoverclose == 5
+        and nine.wraps and nine.wraps.OnEnter and ten.wraps and ten.wraps.OnEnter and lays == 0,
+        ("turned on, the secure code is told, with half a second for a flyout opened so (%s half passes), and the "
+        .. "bar buttons are wrapped, with nothing laid out (%d)"):format(tostring(root().attrs.hoverclose), lays))
+
+    for _, fought in ipairs({ false, true }) do
+        local where = fought and "in a fight" or "out of a fight"
+        start()
+        if fought then fight(true) end
+        -- onto 9: it opens; onto 10: 9 shuts and 10 opens; off both: 10 closes three passes on
+        mouseEnter(nine)
+        local first = openOn()
+        mouseEnter(ten)
+        local second = openOn()
+        mouseEnter(nil)
+        driverPass(2)
+        local still = openOn()
+        driverPass(1)
+        check(first == "ActionButton9" and second == "ActionButton10" and still == "ActionButton10"
+            and openOn() == "none" and watched() == 0,
+            ("%s: the mouse onto a flyout's button opens it (%s), onto another flyout's button opens that one (%s), "
+            .. "and off them the one open closes half a second on (%s at two passes, %s at the third)"):format(where,
+            first, second, still, openOn()))
+        -- onto the flyout itself, through its icons: it stays open; off it, it closes
+        mouseEnter(nine)
+        local unit = unitOn("ActionButton9")
+        mouseEnter(unit.entries[1])
+        driverPass(20)
+        local onIcon = openOn()
+        mouseEnter(unit.entries[2])
+        driverPass(20)
+        local onNext = openOn()
+        mouseEnter(nil)
+        driverPass(3)
+        check(onIcon == "ActionButton9" and onNext == "ActionButton9" and openOn() == "none",
+            ("%s: the mouse moved on from the button onto the flyout's icons keeps it open (%s, %s); off it, it closes "
+            .. "(%s)"):format(where, onIcon, onNext, openOn()))
+        -- the mouse coming back onto its arrow or its button while it is open: it stays open, shut and opened again
+        -- by nothing
+        mouseEnter(nine)
+        local shows = 0
+        unit.menu:HookScript("OnShow", function() shows = shows + 1 end)
+        mouseEnter(unit.opener)
+        mouseEnter(nine)
+        check(openOn() == "ActionButton9" and shows == 0,
+            ("%s: the mouse onto its arrow and back onto its button leaves it open as it is (%d openings)"):format(where,
+            shows))
+        -- a click on its button keeps it open, as opened by that click: the mouse off it, it stays
+        click(nine, true)
+        click(nine, false)
+        local clicked = openOn()
+        mouseEnter(nil)
+        driverPass(20)
+        local kept = openOn()
+        click(nine, true)
+        click(nine, false)
+        check(clicked == "ActionButton9" and kept == "ActionButton9" and openOn() == "none",
+            ("%s: a click on the button of a flyout opened by the mouse keeps it open, the mouse off it too (%s, %s); "
+            .. "the next click shuts it (%s)"):format(where, clicked, kept, openOn()))
+        -- opened by its key with the mouse elsewhere, it is not one opened by the mouse: it stays
+        tap("9")
+        driverPass(20)
+        check(openOn() == "ActionButton9" and watched() == 0,
+            where .. ": a flyout opened by its key is not closed by the mouse being off it, and no pass is asked for")
+        tap("9")
+        -- the mouse onto the arrow opens it as onto the button
+        mouseEnter(unitOn("ActionButton10").opener)
+        local byArrow = openOn()
+        mouseEnter(nil)
+        driverPass(3)
+        check(byArrow == "ActionButton10" and openOn() == "none",
+            ("%s: the mouse onto a flyout's arrow opens it, and off it the flyout closes (%s)"):format(where, byArrow))
+        if fought then fight(false) end
+    end
+
+    -- with a time of its own set for a flyout left open, one opened by the mouse closes by the shorter of the two
+    start()
+    F.SetCloseAfter(3)
+    mouseEnter(nine)
+    mouseEnter(nil)
+    driverPass(2)
+    local shorter = openOn()
+    driverPass(1)
+    check(shorter == "ActionButton9" and openOn() == "none" and root().attrs.autoclose == 30,
+        "with \"Close a flyout left open\" set to three seconds, one opened by the mouse still closes half a second on")
+    tap("9")
+    driverPass(14)
+    local timed = openOn()
+    driverPass(1)
+    check(timed == "ActionButton9" and openOn() == "none",
+        "and one opened by its key closes by the three seconds set")
+    F.SetCloseAfter(0)
+
+    -- not with something carried (out of a fight the addon knows): the drop on the button is the bar's
+    start()
+    F.Carrying(true)
+    mouseEnter(nine)
+    local carried = openOn()
+    mouseEnter(nil)
+    F.Carrying(false)
+    check(carried == "none", "with something carried the mouse onto a flyout's button opens nothing: " .. carried)
+    -- not in the game's Quick Keybind Mode: its own code opens the flyout under the mouse there
+    F.Binding(true)
+    mouseEnter(nine)
+    local binding = root().attrs.open
+    mouseEnter(nil)
+    F.Binding(false)
+    check(binding == nil, "in Quick Keybind Mode the secure code opens nothing on the mouse coming onto a button")
+
+    -- turned off: the mouse opens nothing again
+    check(F.SetHover(false) == true and root().attrs.hover == nil and root().attrs.hoverclose == nil,
+        "turned off, the secure code is told so")
+    start()
+    mouseEnter(nine)
+    local off = openOn()
+    mouseEnter(nil)
+    check(off == "none", "turned off, the mouse onto a flyout's button opens nothing: " .. off)
+    W.combat = true
+    local refused = F.SetHover(true)
+    W.combat = false
+    check(refused == false and not F.Hover(), "it is not turned on in a fight")
+
+    -- The words on the icons: at the game's own size and smaller as they were; larger, the bar's size.
+    local function words(size)
+        F.SetSize(size)
+        for _ = 1, 4 do flushAll() end
+        tap("9")
+        local frame = unitOn("ActionButton9").entries[1]
+        local out = { frame.key:GetTextScale(), frame.count:GetTextScale(),
+            frame.cooldown:GetCountdownFontString():GetTextScale(), frame.key.w, frame.key.h }
+        tap("9")
+        return out
+    end
+    local at100, at150, at50 = words(1), words(1.5), words(0.5)
+    local near = function(a, b) return math.abs(a - b) < 0.001 end
+    check(at100[1] == 1 and at100[2] == 1 and at100[3] == 1 and at100[4] == Art.ICON - Art.KEY_IN
+        and at100[5] == Art.KEY_H,
+        "at 100% the key, the count and the cooldown's numbers are as they were, the key in the bar's box")
+    check(near(at150[1], 1 / 1.5) and near(at150[2], 1 / 1.5) and near(at150[3], 1 / 1.5)
+        and near(at150[4], Art.ICON - Art.KEY_IN / 1.5) and near(at150[5], Art.KEY_H / 1.5),
+        ("at 150%% the key, the count and the cooldown's numbers are drawn as large as at 100%%, the bar's size (%.3f, "
+        .. "%.3f, %.3f), the key's box the bar's too"):format(at150[1], at150[2], at150[3]))
+    check(at50[1] == 1 and at50[2] == 1 and at50[3] == 1,
+        "at 50% they are smaller with the icons, as they were")
+    F.SetSize(1)
+    for _ = 1, 4 do flushAll() end
+
+    -- The icons' keys: shown as shipped; hidden, the keys still pick; in Quick Keybind Mode shown all the same.
+    start()
+    tap("9")
+    local frame = unitOn("ActionButton9").entries[1]
+    local shownKey = frame.key:GetText()
+    lays = 0
+    check(F.ShowKeys() and shownKey == "1" and F.SetShowKeys(false) == true and not F.ShowKeys()
+        and frame.key:GetText() == "" and lays == 0,
+        ("as shipped an icon shows its key (%s); turned off, the open flyout's icons show none at once, with nothing "
+        .. "laid out (%d)"):format(tostring(shownKey), lays))
+    local casts = #W.casts
+    tap("1")
+    check(openOn() == "none" and #W.casts == casts + 1, "with the keys not shown, an icon's key still picks it")
+    tap("9")
+    local hiddenAgain = frame.key:GetText()
+    tap("9")
+    local keysOn = NS.Keys.On
+    NS.Keys.On = function() return true end
+    tap("9")
+    local quick = frame.key:GetText()
+    tap("9")
+    NS.Keys.On = keysOn
+    check(hiddenAgain == "" and quick == "1",
+        ("opened again it shows none (%q); in Quick Keybind Mode it shows its key all the same (%q)"):format(
+        tostring(hiddenAgain), tostring(quick)))
+    local status = NS.FeedbackUI.Text(false)
+    check(status:find("show keys on flyout icons: off", 1, true) ~= nil,
+        "the status report says the keys are not shown")
+    -- the settings page's two boxes
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    local w = NS.ProfileUI.panel.arrange
+    local boxShown = w.keysShow:GetChecked()
+    w.keysShow.checked = true
+    w.keysShow.scripts.OnClick(w.keysShow)
+    tap("9")
+    local backOn = frame.key:GetText()
+    tap("9")
+    w.hover.checked = true
+    lays = 0
+    w.hover.scripts.OnClick(w.hover)
+    check(boxShown == false and F.ShowKeys() and backOn == "1" and w.keysShow:GetChecked() and F.Hover()
+        and w.hover:GetChecked() and lays == 0,
+        "the settings page's boxes turn the keys back on and opening on mouseover on, with nothing laid out")
+    w.hover.checked = false
+    w.hover.scripts.OnClick(w.hover)
+
+    -- as before this
+    start()
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9], W.placed[10] = false, false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    W.base["9"], W.base["0"] = hadNine, hadTen
     if not hadPlaced then W.placed = nil end
 end
 

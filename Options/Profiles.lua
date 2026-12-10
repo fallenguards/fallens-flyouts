@@ -565,6 +565,8 @@ do
         Note(F.ShowLast(), "show the last used ability on its button: on")
         Note(F.Away(), "click elsewhere to shut a flyout: on")
         Note(F.Other(), "press another ability's key to shut a flyout: on")
+        Note(F.Hover(), "open a flyout on mouseover: on")
+        Note(not F.ShowKeys(), "show keys on flyout icons: off")
         Note(F.CloseAfter() ~= nil, "close a flyout left open: after " .. tostring(F.CloseAfter()) .. " sec")
         Note(not F.Around(), "open around the button in gamepad mode: off")
         Note(F.Cross() ~= "opposite", "new flyouts pick with: " .. F.Cross())

@@ -81,6 +81,8 @@ local SHUT = [[
             owner:GetFrameRef("menu" .. open):Hide()
             owner:SetAttribute("open", nil)
         end
+        -- none is open by the mouse moved onto its button (F.HOVER)
+        hovered = nil
         -- the two mouse buttons, taken for a press on the world in a fight (F.AwayWrap), are the game's again
         local away = owner:GetFrameRef("away")
         if away then away:ClearBindings() end
@@ -155,7 +157,9 @@ local SHOW = [[
     -- Left open, it closes by itself after the time set (F.BEAT): the game's passes are asked for from here on.
     -- Asking runs one pass at once: it is counted as the half pass that the wait for the first real one comes to.
     -- The frame's attribute is given a value first, so that the game's setting of it at each pass is a change.
-    local beat = owner:GetAttribute("autoclose") and not owner:GetAttribute("binding") and owner:GetFrameRef("beat")
+    -- Opened by the mouse moved onto its button (F.HOVER), it closes once the mouse has left it (the same passes).
+    local beat = (owner:GetAttribute("autoclose") or (hovered == mine and owner:GetAttribute("hoverclose")))
+        and not owner:GetAttribute("binding") and owner:GetFrameRef("beat")
     if beat and RegisterUnitWatch then
         beats, beatMods = -1, nil
         beat:SetAttribute("statehidden", true)
@@ -269,6 +273,12 @@ local OPENER_WRAP = [[
         end
         return false
     end
+    -- Open by the mouse moved onto it (F.HOVER): a click with the mouse on the arrow keeps it open, as one opened by
+    -- that click, and it no longer shuts for the mouse leaving it.
+    if hovered == mine and owner:GetAttribute("open") == mine and self:IsUnderMouse(true) then
+        hovered = nil
+        return false
+    end
     armed, picked = nil, nil
     local was = owner:GetAttribute("open")
 ]] .. SHUT .. [[
@@ -335,6 +345,12 @@ local HOST_WRAP = [[
     end
     if button == "RightButton" then return false end
     if down then return false end
+    -- open by the mouse moved onto the button (F.HOVER): the click keeps it open, as one opened by that click, and it
+    -- no longer shuts for the mouse leaving it
+    if hovered == mine and owner:GetAttribute("open") == mine then
+        hovered = nil
+        return false
+    end
     armed, held, picked, own = nil, nil, nil, nil
     local was = owner:GetAttribute("open")
 ]] .. SHUT .. [[
@@ -562,9 +578,12 @@ F.SENSED = [[
 -- ones: each such can bring the close up to a fifth of a second early.
 -- The time waits while the mouse is on the flyout, its arrow or its bar button, and while the key that opened it
 -- is held down. With no flyout open, or none timed, the passes are no longer asked for.
+-- One opened by the mouse moved onto its button (F.HOVER) has the shorter time of that setting ("hoverclose").
 F.BEAT = [[
     local owner = self
     local open, limit = owner:GetAttribute("open"), owner:GetAttribute("autoclose")
+    local soon = open and hovered == open and owner:GetAttribute("hoverclose")
+    if soon and (not limit or soon < limit) then limit = soon end
     if not open or not limit or owner:GetAttribute("binding") then
         beats = nil
         if UnregisterUnitWatch then UnregisterUnitWatch(owner:GetFrameRef("beat")) end
@@ -588,6 +607,26 @@ F.BEAT = [[
 ]] .. SHUT .. BIND .. [[
     end
 ]]
+-- With "Open a flyout on mouseover" on, the mouse moved onto a flyout's bar button or its arrow opens the flyout, as
+-- a click there does, and shuts any other that is open. A player's ask (issue 2): "a nice to have would be to have
+-- the option to open the flyout on mouseover as well."
+-- Opened so (`hovered`), it shuts once the mouse has been off it, its arrow and its button for the setting's short
+-- time (F.BEAT, "hoverclose"): passing over a bar leaves no flyout open over the buttons beyond it. A click on its
+-- button or its arrow keeps it open, as one opened by that click (HOST_WRAP, OPENER_WRAP).
+-- The game runs this for a movement of the mouse onto the frame, never for a frame shown or moved under a mouse at
+-- rest (SecureHandlers.lua, Wrapped_OnEnter). Not in the game's Quick Keybind Mode, where the addon's own code
+-- opens the flyout under the mouse (HostEntered), and not with something carried (known out of a fight only), whose
+-- drop on the button is the bar's.
+F.HOVER = [[
+    if not owner:GetAttribute("hover") or owner:GetAttribute("binding") or owner:GetAttribute("carrying") then
+        return
+    end
+    local mine = self:GetAttribute("ffindex") or owner:GetAttribute("host-" .. self:GetName())
+    if not mine or owner:GetAttribute("open") == mine then return end
+    armed, held, picked, own = nil, nil, nil, nil
+]] .. SHUT .. [[
+    hovered = mine
+]] .. SHOW .. BIND
 -- Action Bar 1 turned to another page: a druid's form, a stance, stealth, the bar's page arrows. His
 -- words (2026-11-23): "ours is not working on druid forms... i make the flyout then click it and it takes
 -- me out of form (casting the first ability immediately) instead of opening the flyout, and then i go back
@@ -1842,6 +1881,8 @@ local function Unit(f)
     -- never "unit": the client reads that one as a unit name
     opener:SetAttribute("ffindex", f)
     root:WrapScript(opener, "OnClick", OPENER_WRAP)
+    -- the mouse moved onto the arrow opens the flyout, with "Open a flyout on mouseover" on
+    root:WrapScript(opener, "OnEnter", F.HOVER)
     -- in a fight what is dropped on the arrow is added to the flyout
     root:WrapScript(opener, "OnReceiveDrag", [[
         if not (kind and PlayerInCombat()) then return end
@@ -2250,8 +2291,11 @@ function Labels(unit)
     if not unit.picks then return end
     local pad = PadInUse()
     local style = pad and PadStyle()
+    -- with "Show keys on flyout icons" off, none: in Quick Keybind Mode all the same (F.ShowKeys)
+    local shown = F.ShowKeys() or (ns.Keys ~= nil and ns.Keys.On())
+    local scale = F.WordScale()
     for i, frame in ipairs(unit.entries) do
-        local pick = unit.picks[i]
+        local pick = shown and unit.picks[i]
         local text, symbol = "", false
         if pick then
             text = pad and pick.pad and Glyph(pick.pad, style) or ""
@@ -2263,10 +2307,12 @@ function Labels(unit)
         -- template). A name too long for it is cut there, as on a bar. It had no box, and ran over the icons
         -- beside it. His snip and words (2026-12-03, "Mouse Button 4" across three icons): "can you just follow
         -- the game defaults?" A pad's symbol is a picture and keeps its own size.
+        -- On icons larger than the game's own the words stay the bar's size (F.Words), and so does that box: the
+        -- 8 and the 10 are the bar's, in the words' own measure.
         if symbol then
             frame.key:SetSize(0, 0)
         else
-            frame.key:SetSize(math.max(1, frame:GetWidth() - Art.KEY_IN), Art.KEY_H)
+            frame.key:SetSize(math.max(1, frame:GetWidth() - Art.KEY_IN * scale), Art.KEY_H * scale)
         end
         frame.key:SetText(text)
     end
@@ -2558,6 +2604,7 @@ local function HostWrap(host, name)
         host:HookScript("PostClick", HostClicked)
         host:HookScript("OnEnter", HostEntered)
         host:HookScript("OnSizeChanged", HostSized)
+        F.HoverHost(host, name)
     end
 end
 
@@ -2766,6 +2813,7 @@ local function Lay(unit)
     for i, frame in ipairs(unit.entries) do
         local entry = flyout.entries[i]
         frame.entry, frame.flyout = entry, flyout
+        F.Words(frame)
         F.Seat(unit, frame, i)
         Spotted(unit, frame, i)
         local how, attribute, casts
@@ -3280,6 +3328,7 @@ function F.Apply()
     F.PageWrap()
     F.AwayWrap()
     F.OtherWrap()
+    F.HoverWrap()
     F.CloseWrap(true)
     for lead in pairs(mains) do
         if not leads[lead] then root:SetAttribute("main-" .. lead, nil) end
@@ -3941,7 +3990,8 @@ do
     function F.CloseWrap(laid)
         if InCombatLockdown() or not root then return end
         local wait = F.CloseAfter()
-        if wait and not beat then
+        -- a flyout opened by the mouse (F.HOVER) is counted on it too
+        if (wait or F.Hover()) and not beat then
             beat = CreateFrame("Frame", "FallensFlyoutsBeat", UIParent, "SecureHandlerAttributeTemplate")
             beat:SetSize(1, 1)
             beat:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -8, 8)
@@ -3957,9 +4007,37 @@ do
             root.Timed = function() Tell("timed") end
         end
         root:SetAttribute("autoclose", wait and beat and wait * 10 or nil)
+        root:SetAttribute("hoverclose", F.Hover() and beat and F.HOVER_LEFT * 10 or nil)
         -- No flyout is open after a layout: no pass is asked for. With the time alone changed, a flyout that is
         -- open goes on being counted, to the new time; with none set, its next pass ends the asking (F.BEAT).
         if laid and beat then UnregisterUnitWatch(beat) end
+    end
+end
+
+-- The mouse moved onto a flyout's bar button opens it, with the setting on (F.HOVER). Every bar button's click is
+-- wrapped ahead of any fight (HostWrap); its mouse coming onto it is wrapped too, but only once the setting has been
+-- on: with it off the bar buttons stay as the game has them. Its arrow's is wrapped as the arrow is made (Unit).
+-- How long a flyout opened so stays open once the mouse is off it, its arrow and its button: half a second, counted
+-- in the game's passes of a fifth of a second (F.BEAT), so between 0.4 and 0.6 seconds.
+F.HOVER_LEFT = 0.5
+do
+    local entered = {}
+    -- one bar button, out of a fight, with the setting on
+    function F.HoverHost(host, name)
+        if entered[name] or not F.Hover() or InCombatLockdown() or not root then return end
+        entered[name] = pcall(root.WrapScript, root, host, "OnEnter", F.HOVER)
+    end
+    -- at each layout and at the setting's tick, out of a fight: the secure code is told of the setting, and with it
+    -- on every bar button wrapped for its click has its mouse coming onto it wrapped as well
+    function F.HoverWrap()
+        if InCombatLockdown() or not root then return end
+        local on = F.Hover()
+        root:SetAttribute("hover", on or nil)
+        if not on then return end
+        for name, done in pairs(wrapped) do
+            local host = done and _G[name]
+            if host then F.HoverHost(host, name) end
+        end
     end
 end
 
@@ -4176,6 +4254,24 @@ function F.Size()
     local data = P.Data()
     local size = data and tonumber(data.size) or 1
     return math.max(SIZE_MIN, math.min(SIZE_MAX, size))
+end
+
+-- The words on a flyout's icons (its key, its count and its cooldown's numbers) as large as those on the bar buttons
+-- beside it at most: a flyout larger than the game's own grows its icons, and their words stay the size they are at
+-- 100%. A flyout smaller than the game's own has them smaller with its icons, as now. Players' asks: (issue 3) "when
+-- increasing the icons's size to match action bar size, the text count on the icons (bottom right of a button)
+-- increases as well, which does not make it look coherent to wow's UI"; (issue 4) "to be able to adjust the font
+-- size of the i.e. CD Timer", both with flyouts at 150%. The whole flyout is drawn larger by its scale (Lay): its
+-- words are drawn smaller again by as much, by the game's own text scale.
+function F.WordScale() return math.min(1, 1 / F.Size()) end
+function F.Words(frame)
+    local scale = F.WordScale()
+    for _, words in ipairs({ frame.key, frame.count }) do
+        if words.SetTextScale then words:SetTextScale(scale) end
+    end
+    local cool = frame.cooldown
+    local numbers = cool and cool.GetCountdownFontString and cool:GetCountdownFontString()
+    if numbers and numbers.SetTextScale then numbers:SetTextScale(scale) end
 end
 
 function F.SetSize(size)
@@ -4550,6 +4646,38 @@ function F.SetOther(on)
     else
         F.ToldAlone()
     end
+    return true
+end
+-- Whether the mouse moved onto a flyout's bar button or its arrow opens the flyout (F.HOVER): the profile's, off
+-- unless turned on, as the game's own flyouts open only on a click.
+function F.Hover()
+    local data = P.Data()
+    return data ~= nil and data.hover == true
+end
+function F.SetHover(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.hover = on and true or nil
+    -- told to the secure code alone (F.ToldAlone tells why), with the time a flyout opened so stays open
+    F.HoverWrap()
+    F.CloseWrap()
+    return true
+end
+
+-- Whether an icon of an open flyout shows its key, or its pad button's symbol: the profile's, on unless turned
+-- off, as the game's bar buttons show theirs. A player's ask (issue 3): "a way to not display the keybinds in the
+-- flyouts to gain legibility". In the game's Quick Keybind Mode they show all the same: there a key is being set.
+function F.ShowKeys()
+    local data = P.Data()
+    return not (data and data.noKeys == true)
+end
+function F.SetShowKeys(on)
+    local data = P.Data()
+    if not data then return false end
+    data.noKeys = (not on) or nil
+    -- the words on the icons, and nothing else
+    for f = 1, used do Labels(units[f]) end
     return true
 end
 

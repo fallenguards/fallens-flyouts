@@ -40,7 +40,8 @@ local TEXT = {
     turnPad = "To turn a flyout, press \"Turn\" under \"Arrange a flyout\" on the Controller page of the settings.",
     -- His words (2026-11-23): "why does our initial user popout not mention the right click to change
     -- flyout icon? ppl literally won't even know."
-    icon = "Right-click a flyout's bar button to give it an icon and a name of its own.",
+    -- (2026-12-09) The window it opens holds the flyout's own settings too, its Advanced side.
+    icon = "Right-click a flyout's bar button for its icon, name, and settings of its own.",
     auto = "Each one keeps itself filled with what you have of that kind. Drag one onto an action bar, or click it "
         .. "and then a bar button.",
     -- His words (2026-11-25): "i feel like we should have a dropdown for the presets, and the setting about rotating
@@ -149,7 +150,8 @@ local function Build()
     optional:SetSize(row, 1)
     optional:Hide()
     frame.optional = optional
-    -- Each part under a heading of its own: what shuts a flyout, the flyouts' bar buttons, then the presets. His
+    -- Each part under a heading of its own: what opens and shuts a flyout, the flyouts' bar buttons, then the
+    -- presets. His
     -- words (2026-12-08), of the presets standing first: "closing a flyout should come first, then flyout buttons,
     -- THEN preset flyouts in the optional setup."
     local words, F = ns.Arrange.TEXT, ns.Flyouts
@@ -181,14 +183,18 @@ local function Build()
         box:SetScript("OnLeave", NoTip)
         return box
     end
-    -- What shuts an open flyout: the settings the settings page has under "Closing a flyout", the same boxes and
-    -- the same slider, with that page's words and tips (Options/Arrange.lua). His words (2026-12-08): "now that we
-    -- have multiple ways to close aflyout btw, i feel like that should be part of the initial setup."
+    -- What opens and shuts a flyout: the settings the settings page has under "Opening and closing a flyout", the
+    -- same boxes and the same slider, with that page's words and tips (Options/Arrange.lua). His words (2026-12-08):
+    -- "now that we have multiple ways to close aflyout btw, i feel like that should be part of the initial setup.";
+    -- and (2026-12-09), of the setup missing the mouse opening a flyout, a yes to it standing first here, under this
+    -- heading.
     frame.closingHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     frame.closingHead:SetPoint("TOPLEFT", optional, "TOPLEFT")
     frame.closingHead:SetText(words.closing)
+    frame.hover = Box(words.hover, words.hoverTip, F.SetHover)
+    frame.hover:SetPoint("TOPLEFT", frame.closingHead, "BOTTOMLEFT", -4, -GAP / 4)
     frame.away = Box(words.away, words.awayTip, F.SetAway)
-    frame.away:SetPoint("TOPLEFT", frame.closingHead, "BOTTOMLEFT", -4, -GAP / 4)
+    frame.away:SetPoint("TOPLEFT", frame.hover, "BOTTOMLEFT")
     frame.other = Box(words.other, words.otherTip, F.SetOther)
     frame.other:SetPoint("TOPLEFT", frame.away, "BOTTOMLEFT")
     -- A flyout left open: a box as the other two, and under it, in from it, the slider for its time, which moves
@@ -274,7 +280,8 @@ local function Fit()
     local height = TITLE + Tall(frame.make) + GAP + Tall(frame.turn) + GAP + Tall(frame.icon) + GAP
         + TOGGLE
     if frame.setupOpen then
-        height = height + GAP + Tall(frame.closingHead) + GAP / 4 + (frame.away:GetHeight() or 0)
+        height = height + GAP + Tall(frame.closingHead) + GAP / 4 + (frame.hover:GetHeight() or 0)
+            + (frame.away:GetHeight() or 0)
             + (frame.other:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0) + (frame.wait:GetHeight() or 0)
             + GAP + Tall(frame.buttonsHead) + GAP / 4 + (frame.last:GetHeight() or 0)
             + GAP + Tall(frame.presetsHead) + GAP / 2 + Tall(frame.auto) + GAP + Art.ICON + NAME_H
@@ -305,6 +312,7 @@ function W.Sync()
     if not frame then return end
     local F = ns.Flyouts
     frame.last:SetChecked(F.ShowLast())
+    frame.hover:SetChecked(F.Hover())
     frame.away:SetChecked(F.Away())
     frame.other:SetChecked(F.Other())
     -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked

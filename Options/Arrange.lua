@@ -49,11 +49,17 @@ local TEXT = {
         .. "its spot's key back.",
     keyOwn = "This is the icon's own key in this flyout.",
     keySpot = "This is the key of its spot, the same in every flyout.",
+    -- A player's ask (issue 3): "a way to not display the keybinds in the flyouts to gain legibility"
+    keysShow = "Show keys on flyout icons",
+    keysShowTip = "Each icon of an open flyout shows the key that picks it, or its controller button. Off, the "
+        .. "keys still pick the icons. Quick Keybind Mode shows them all the same.",
     general = "General",
     -- What shuts an open flyout has a heading of its own, under General: the two boxes for it and the slider.
     -- His words (2026-12-08), with those spread among General's boxes: "why don't we group all things related to
     -- closing a flyout better though? stop maaking a mess of the settings."
-    closing = "Closing a flyout",
+    -- (2026-12-09) Opening it on mouseover joins them, first: the first-install window was to offer it, and his yes to
+    -- it standing under this heading, renamed, there and here.
+    closing = "Opening and closing a flyout",
     -- the Controller page: its name in the game's list, and its first words, for nobody to take it for the
     -- way a flyout is made
     pad = "Controller",
@@ -125,6 +131,11 @@ local TEXT = {
     otherTip = "With a flyout open, pressing the key of another action bar button shuts it, and that button is "
         .. "used as its key always uses it. Keys that move you, turn the camera, or pick a target shut nothing. "
         .. "With Press and Hold Casting on, that one press does not repeat while held.",
+    -- A player's ask (issue 2): "a nice to have would be to have the option to open the flyout on mouseover as well."
+    -- Opened so, it shuts once the mouse leaves it, its arrow and its button (F.HOVER in Core/Flyouts.lua).
+    hover = "Open a flyout on mouseover",
+    hoverTip = "Moving the mouse onto a flyout's bar button or its arrow opens the flyout. Opened this way, it "
+        .. "closes when the mouse leaves it and its button. Click the button to keep it open.",
     hints = "Show hints in tooltips",
     hintsTip = "A gray line at the foot of a flyout's tooltips says what a click or a button does there: a "
         .. "right-click on its bar button to change what the button shows and its name, a drag to move an "
@@ -319,6 +330,8 @@ function A.Boxes()
     w.last:SetChecked(F.ShowLast())
     w.away:SetChecked(F.Away())
     w.other:SetChecked(F.Other())
+    w.hover:SetChecked(F.Hover())
+    w.keysShow:SetChecked(F.ShowKeys())
     w.hints:SetChecked(ns.Profiles.Hints())
     -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked
     local timed = F.CloseAfter() ~= nil
@@ -642,6 +655,19 @@ function A.Other(on)
     Shows("other", F.Other())
 end
 
+-- the mouse moved onto a flyout's bar button opens the flyout, or only a click and its key do
+function A.Hover(on)
+    local ok, why = F.SetHover(on)
+    if not ok and why then ns.Warn(why) end
+    Shows("hover", F.Hover())
+end
+
+-- the icons of an open flyout show their keys, or none
+function A.KeysShow(on)
+    F.SetShowKeys(on)
+    Shows("keysShow", F.ShowKeys())
+end
+
 -- Ticked on, it asks first, saying in red what it costs: the key that opened a flyout no longer shuts it.
 -- His words (2026-11-24): "with the double click to cast last setting, i just realized that goes against
 -- the flow of the key toggling the flyout in the first place. so i think we need a popup warning in red
@@ -763,6 +789,8 @@ function A.Build(page, above, scrolled)
             { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints } },
         } },
         { text = TEXT.closing, rows = {
+            -- what opens a flyout first, then what shuts it
+            { { "hover", TEXT.hover, TEXT.hoverTip, A.Hover } },
             { { "away", TEXT.away, TEXT.awayTip, A.Away }, { "other", TEXT.other, TEXT.otherTip, A.Other } },
             -- the box for a flyout left open; its slider stands beside it, in the second column (further down)
             { { "closeOn", TEXT.close, TEXT.closeTip, A.CloseOn } },
@@ -814,8 +842,12 @@ function A.Build(page, above, scrolled)
     w.keysNote:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)
     w.keysNote:SetJustifyH("LEFT")
     w.keysNote:SetText(TEXT.keysNote)
+    -- whether the icons show their keys: a box of the keys' own group, under its words and over the list
+    w.keysShow = Check(holder, TEXT.keysShow, TEXT.keysShowTip, A.KeysShow, nil, w.keysNote)
+    w.keysShow:ClearAllPoints()
+    w.keysShow:SetPoint("TOPLEFT", w.keysNote, "BOTTOMLEFT", 0, -GAP / 2)
     w.keysWait = holder:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    w.keysWait:SetPoint("TOPLEFT", w.keysNote, "BOTTOMLEFT", 0, -GAP)
+    w.keysWait:SetPoint("TOPLEFT", w.keysShow, "BOTTOMLEFT", 0, -GAP / 2)
     w.keysWait:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)
     w.keysWait:SetHeight(WAIT_H)
     w.keysWait:SetJustifyH("LEFT")
