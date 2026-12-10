@@ -119,6 +119,12 @@ local TEXT = {
     hover = "Open a flyout on mouseover",
     hoverTip = "Moving the mouse onto a flyout's bar button or its arrow opens the flyout. Opened this way, it "
         .. "closes when the mouse leaves it and its button. Click the button to keep it open.",
+    -- Under the box it depends on, and disabled while that one is off.
+    wheel = "Scroll on its button to change the ability shown",
+    wheelTip = "With the mouse on a flyout's bar button, the mouse wheel changes the ability the button shows to the "
+        .. "next one in the flyout, or the one before, without opening it. The click you set for casting casts that "
+        .. "one. While the mouse is on such a button the wheel does not zoom the camera.",
+    wheelNeeds = "Needs \"Show the last used ability on its button\".",
     hints = "Show hints in tooltips",
     hintsTip = "A gray line at the foot of a flyout's tooltips says what a click or a button does there: a "
         .. "right-click on its bar button to change what the button shows and its name, a drag to move an "
@@ -328,6 +334,10 @@ function A.Boxes()
     w.hide:SetChecked(F.Hiding())
     w.twice:SetChecked(F.Twice())
     w.last:SetChecked(F.ShowLast())
+    -- the wheel changes the one a button shows: out of use, saying why, while no button shows the last one used
+    w.wheel:SetChecked(F.Wheel())
+    w.wheel:SetEnabled(F.ShowLast())
+    w.wheel.warn = not F.ShowLast() and TEXT.wheelNeeds or nil
     w.away:SetChecked(F.Away())
     w.other:SetChecked(F.Other())
     w.hover:SetChecked(F.Hover())
@@ -678,6 +688,13 @@ function A.Hover(on)
     Shows("hover", F.Hover())
 end
 
+-- the mouse wheel on a flyout's bar button changes the ability it shows, or does nothing there
+function A.Wheel(on)
+    local ok, why = F.SetWheel(on)
+    if not ok and why then ns.Warn(why) end
+    A.Boxes()
+end
+
 -- the icons of an open flyout show their keys, or none
 function A.KeysShow(on)
     F.SetShowKeys(on)
@@ -825,7 +842,8 @@ function A.Build(page, above, scrolled)
         { head = general, rows = {
             { { "ranks", TEXT.ranks, TEXT.ranksTip, A.Ranks }, { "hide", TEXT.hide, TEXT.hideTip, A.Hide } },
             { { "twice", TEXT.twice, TEXT.twiceTip, A.AskTwice }, { "last", TEXT.last, TEXT.lastTip, A.Last } },
-            { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints } },
+            -- (under the box for the last one used, which it goes with)
+            { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints }, { "wheel", TEXT.wheel, TEXT.wheelTip, A.Wheel } },
         } },
         { text = TEXT.closing, rows = {
             -- what opens a flyout first, then what shuts it
@@ -858,6 +876,8 @@ function A.Build(page, above, scrolled)
     end
     w.closing = groups[2].head
     w.twice.warn = TEXT.twiceWarn
+    -- (out of use it still shows its tip, which says why)
+    if w.wheel.SetMotionScriptsWhileDisabled then w.wheel:SetMotionScriptsWhileDisabled(true) end
     -- Autoclose slider under the group's last box, indented and unnamed (the box names it).
     -- Enabled only while the box is ticked (A.Boxes); 1 to 5 seconds.
     local unnamed
