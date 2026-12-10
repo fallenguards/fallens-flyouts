@@ -234,6 +234,7 @@ function Frame:GetTexture() return self.texture end
 function Frame:SetText(v) self.text = v end
 function Frame:SetVertexColor(r, g, b) self.color = { r, g, b } end
 function Frame:SetColorTexture(r, g, b, a) self.colorTexture = { r, g, b, a } end
+function Frame:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
 -- a texture's color as it was last set, full color until then; and whether it is drawn in gray
 function Frame:GetVertexColor()
     local c = self.color
@@ -417,7 +418,7 @@ function Frame:CreateTexture() return region() end
 -- a line of words keeps the font it was made with, as the game's does
 function Frame:CreateFontString(_, _, font)
     local words = region()
-    words.font = font
+    words.font, words.parent = font, self
     return words
 end
 -- a click's wrap is run by click(); any other script's is kept under the script's name, with the body
@@ -460,10 +461,21 @@ local QUESTION_PATH = "INTERFACE\\ICONS\\INV_MISC_QUESTIONMARK"
 IconSelectorPopupFrameIconFilterTypes = { All = 1, Spell = 2, Item = 3 }
 IconDataProviderExtraType = { None = 1, Spellbook = 2, Equipment = 3 }
 IconDataProviderMixin = {}
-function IconDataProviderMixin:Init()
+-- As the game's (IconDataProvider.lua): the list of every icon is built when a list is made and none holds it, and let
+-- go when the last is, with a collection of all of Lua's garbage at once. W.iconListsBuilt and W.iconCollections count
+-- the two, W.iconHolders the lists that hold it.
+function IconDataProviderMixin:Init(_, extrasOnly)
     self.icons = { QUESTION_PATH, 600001, "INTERFACE\\ICONS\\Spell_Fire_Fireball", "INTERFACE\\ICONS\\Spell_Frost_Bolt",
         600002 }
+    self.extraIcons = {}
+    if extrasOnly then return end
+    W.iconHolders = (W.iconHolders or 0) + 1
+    if not W.iconListHeld then
+        W.iconListHeld = true
+        W.iconListsBuilt = (W.iconListsBuilt or 0) + 1
+    end
 end
+function IconDataProviderMixin:ShouldShowExtraIcons() return false end
 function IconDataProviderMixin:SetIconTypes() end
 function IconDataProviderMixin:GetNumIcons() return #self.icons end
 function IconDataProviderMixin:GetIconByIndex(i) return self.icons[i] end
@@ -473,7 +485,14 @@ function IconDataProviderMixin:GetIndexOfIcon(icon)
         if other == icon then return i end
     end
 end
-function IconDataProviderMixin:Release() W.released = (W.released or 0) + 1 end
+function IconDataProviderMixin:Release()
+    W.released = (W.released or 0) + 1
+    W.iconHolders = (W.iconHolders or 0) - 1
+    if W.iconHolders <= 0 then
+        W.iconListHeld = nil
+        W.iconCollections = (W.iconCollections or 0) + 1
+    end
+end
 function CreateAndInitFromMixin(mixin, ...)
     local made = setmetatable({}, { __index = mixin })
     made:Init(...)

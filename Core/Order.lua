@@ -59,8 +59,12 @@ function F.SetInOrder(flyout, on)
     if flyout.order == on then return true end
     flyout.order = on
     turns[flyout] = nil
-    -- its keys are bound afresh, to its caster or to its arrow
+    -- its keys are bound afresh, to its caster or to its arrow; open, it is left open (its window sets this at once)
+    local unit = F.UnitOf(flyout)
+    local shown = unit ~= nil and F.Open() == unit
     F.Apply()
+    unit = F.UnitOf(flyout)
+    if shown and unit then F.Show(unit.index) end
     return true
 end
 

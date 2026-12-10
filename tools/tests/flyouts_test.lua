@@ -3225,54 +3225,59 @@ do
     local opens, pad, keys = adv.opens, adv.pad, adv.keys
     -- His words (2026-12-09), with a snip of this side: "im not a fan of the big blank space under the tooltip part.
     -- can't we have the settings more condensed, and just make space when the option that creates a textbox is
-    -- selected?", and of what it holds: "we DO need to make it ABUNDANTLY clear however that these are
-    -- specific-to-this-flyout, and tell them where to go to change the default settings".
-    check(adv.only.text:find("For this flyout only.", 1, true) ~= nil and adv.only.text:find("in /ff.", 1, true) ~= nil
-        and adv.only.point[1] == "TOPLEFT" and (adv.only.point[5] or 0) == 0,
-        "first on the side, that it is this flyout's alone and where the setting for every flyout is: " .. adv.only.text)
-    check(adv.opensHead.text == "Opening" and adv.closingHead.text == "Closing" and adv.iconsHead.text == "Icons"
-        and adv.keysHead.text == "Icon keys" and adv.opensLabel.text == "Direction:"
+    -- selected?"; of what it holds: "we DO need to make it ABUNDANTLY clear however that these are
+    -- specific-to-this-flyout, and tell them where to go to change the default settings", then "it should be all red or
+    -- something. it's not obvious enough currently."; of two columns of parts: "you cannot mix column and row design
+    -- like this. it's not clear whether size, background, items i have none of, are a part of closing or icons.", and
+    -- "you know we can put a scroll in this right..".
+    local content = adv.content
+    check(adv.only.text == 'For this flyout only. Each "Default" is the setting for every flyout, set in /ff.'
+        and adv.only:GetParent() == adv and adv.only.textColor ~= nil and adv.only.textColor[1] == 1
+        and adv.only.textColor[2] < 0.2 and adv.only.point[1] == "TOPLEFT",
+        "first on the side, in red and over the part that scrolls: it is this flyout's alone, and where the setting for "
+        .. "every flyout is")
+    check(adv.view.scroll ~= nil and adv.view.scroll:GetScrollChild() == content and adv.head:GetParent() == content
+        and adv.opensHead:GetParent() == content and opens:GetParent() == content and keys[1]:GetParent() == content,
+        "under it the parts, on what the game's own scroll frame scrolls")
+    check(adv.head.text == "Tooltip" and adv.opensHead.text == "Opening" and adv.closingHead.text == "Closing"
+        and adv.iconsHead.text == "Icons" and adv.keysHead.text == "Icon keys" and adv.opensLabel.text == "Direction:"
         and adv.padLabel.text == "Picks icons with:" and adv.opensHead.font == adv.head.font
         and adv.closingHead.font == adv.head.font and adv.iconsHead.font == adv.head.font
         and adv.keysHead.font == adv.head.font and adv.opensLabel.font ~= adv.head.font,
-        "under the tooltip's part: Opening and Closing, Icons and Icon keys, each a heading in the look of the tooltip's")
-    -- the rows of each of the two columns: words, and the drop downs lined up past the longest of them
-    local columns = { {}, {} }
-    local function Column(label, drop)
-        local at = label.point[4] == 0 and 1 or 2
-        columns[at][#columns[at] + 1] = { label = label, drop = drop }
+        "the parts, each a heading in the look of the tooltip's: Tooltip, Opening, Closing, Icons, Icon keys")
+    -- one column: every heading and every row's words at the left edge, every drop down at one place past the
+    -- longest words, one part under another
+    local column, widest = true, 0
+    local rows = { { adv.opensLabel, opens } }
+    for key, drop in pairs(adv.sets) do rows[#rows + 1] = { adv.labels[key], drop } end
+    for _, row in ipairs(rows) do widest = math.max(widest, row[1]:GetStringWidth()) end
+    for _, row in ipairs(rows) do
+        column = column and row[1].point[4] == 0 and row[2].point[4] == adv.dropX and adv.dropX > widest
+            and math.abs(row[1].point[5] - (row[2].point[5] - 12)) < 0.01 and row[2].point[4] + row[2].w <= 446
     end
-    Column(adv.opensLabel, opens)
-    Column(adv.padLabel, pad)
-    for key, drop in pairs(adv.sets) do Column(adv.labels[key], drop) end
-    local lined = #columns[1] == 5 and #columns[2] == 7
-    for c, rows in ipairs(columns) do
-        local x, widest = rows[1].drop.point[4], 0
-        for _, row in ipairs(rows) do widest = math.max(widest, row.label:GetStringWidth()) end
-        for _, row in ipairs(rows) do
-            local right = row.drop.point[4] + row.drop.w
-            lined = lined and row.drop.point[4] == x and x > row.label.point[4] + widest
-                and math.abs(row.label.point[5] - (row.drop.point[5] - 12)) < 0.01
-                and (c == 1 and right <= adv.closingHead.point[4] - 4 or c == 2 and right <= 470)
-        end
+    for _, head in ipairs({ adv.head, adv.opensHead, adv.closingHead, adv.iconsHead, adv.keysHead }) do
+        column = column and head.point[4] == 0
     end
-    check(lined, "two columns, the second where Closing starts; in each, every row's drop down past the column's "
-        .. "longest words and level with its own, none running into the next column or past the side")
-    -- packed: each part stands right under the one before it, the box for words of one's own beside the tooltip's drop
-    -- down in its note's place, and the last part with room over Okay
-    local tipEnd = -adv.drop.point[5] + 24
-    check(-adv.opensHead.point[5] - tipEnd <= 12 and adv.closingHead.point[5] == adv.opensHead.point[5]
-        and -adv.iconsHead.point[5] - (-adv.opensHead.point[5] + 18 + 2 * 27 + 24) <= 12
-        and -adv.keysHead.point[5] - (-adv.iconsHead.point[5] + 18 + 3 * 27 + 24) <= 12
-        and -adv.keysHead.point[5] + 14 + 8 + 32 <= 379,
-        ("no room left empty: the tooltip's part ends at %d, Opening starts at %d, Icons at %d, Icon keys at %d"):format(
-            tipEnd, -adv.opensHead.point[5], -adv.iconsHead.point[5], -adv.keysHead.point[5]))
-    -- (the game's box of several lines, or the plain box of a client without it)
-    local boxBeside = (adv.box.point[2] == adv.drop and adv.box.point[3] == "RIGHT")
-        or (adv.box.point[4] > adv.drop.point[4] + adv.drop.w
-            and -adv.box.point[5] - 5 + adv.box.h + 10 <= -adv.opensHead.point[5])
-    check(adv.note.point[1] == "LEFT" and adv.note.point[2] == adv.drop and adv.note.point[3] == "RIGHT" and boxBeside,
-        "the note, and for words of one's own the box in its place, beside the tooltip's drop down, over Opening")
+    local function down(region) return -region.point[5] end
+    check(column and down(adv.head) < down(adv.opensHead) and down(adv.opensHead) < down(adv.closingHead)
+        and down(adv.closingHead) < down(adv.iconsHead) and down(adv.iconsHead) < down(adv.keysHead)
+        and down(adv.labels.ranks) < down(adv.keysHead) and down(adv.labels.other) < down(adv.iconsHead),
+        "one column: every row's words at the left, every drop down in one place past the longest words, each part "
+        .. "wholly under the one before it")
+    -- no room kept for what is not there: Opening right under the tooltip's row; with words of one's own picked, the
+    -- box for them under that row, and the rest moved down for it
+    local opening = down(adv.opensHead)
+    check(not adv.box:IsShown() and opening == down(adv.drop) + 27 + 8,
+        ("with no box for words, Opening stands right under the tooltip's row (%d, the row at %d)"):format(opening,
+        down(adv.drop)))
+    adv.drop.rows[3].pick()
+    local moved = down(adv.opensHead)
+    check(adv.box:IsShown() and down(adv.box) > down(adv.drop) and moved == opening + adv.box.h + 16
+        and down(adv.box) + adv.box.h <= moved,
+        ("words of one's own picked: the box under the tooltip's row, and Opening moved down for it (%d to %d)")
+        :format(opening, moved))
+    adv.drop.rows[1].pick()
+    check(not adv.box:IsShown() and down(adv.opensHead) == opening, "picked away again: the room is gone with it")
     -- With no controller its row is not there; and under Direction a line says what the mouse does on the flyout
     -- itself. His words (2026-12-06): "shouldn't we only show the controller part for ppl with detected controller?
     -- and shouldnt we indicate, for those not using controller, that they can just drag by the edge icon that appears
@@ -3281,8 +3286,8 @@ do
         "with no controller the Controller row is not there")
     check(adv.opensNote:IsShown() and adv.opensNote.text == "Or drag the icon that shows past the end of the open flyout."
         and adv.opensNote.font == adv.note.font and adv.opensNote.point[4] == 0
-        and -adv.opensNote.point[5] == -adv.opensLabel.point[5] + 27,
-        "under Direction, in the look of the tooltip part's note, in the row under it: " .. tostring(adv.opensNote.text))
+        and down(adv.opensNote) == down(opens) + 27,
+        "under Direction, in the look of the tooltip part's note: " .. tostring(adv.opensNote.text))
 
     -- the way it opens
     check(#opens.rows == 16 and opens.dividers == 3 and opens.rows[1].label == "Default (Up)"
@@ -3296,14 +3301,18 @@ do
         if row.off then none = false end
     end
     check(none, "with room for every shape, each can be picked")
+    -- each pick is the flyout's at once, shown on it as it is picked; Okay keeps it, Cancel puts back what was. His
+    -- words (2026-12-09): "things like "keys on icons" setting doesnt change the visual in real time.", "have to hit
+    -- "Okay" to seeit".
     opens.rows[8].pick()
-    check(opens.Text.text == "Along the right side, centered" and flyout.side == nil and unit.side == "UP",
-        "one picked reads in the drop down, and nothing is turned until Okay")
+    local turned = F.At("ActionButton1").side == "RIGHT" and select(2, F.At("ActionButton1")).side == "RIGHT"
     okay()
     flyout, unit = F.At("ActionButton1")
-    check(flyout.side == "RIGHT" and flyout.run == "DOWN" and flyout.mid == true and unit.side == "RIGHT"
-        and unit.way == "DOWN" and unit.mid == true and Turn.Key(flyout) == "RIGHTDOWNmid",
-        "Okay: the flyout lies along the right side of its button, centered, as the grip would have laid it")
+    check(turned and opens.Text.text == "Along the right side, centered" and flyout.side == "RIGHT"
+        and flyout.run == "DOWN" and flyout.mid == true and unit.side == "RIGHT" and unit.way == "DOWN"
+        and unit.mid == true and Turn.Key(flyout) == "RIGHTDOWNmid",
+        "one picked is laid out at once, along the right side of its button, centered, as the grip would have laid it; "
+        .. "Okay keeps it")
     open()
     cog()
     check(opens.Text.text == "Along the right side, centered", "opened again, Direction reads the shape it has")
@@ -3439,11 +3448,13 @@ do
     W.padOff = nil
     open()
     cog()
-    check(#pad.rows == 3 and pad.rows[1].label == "Default (D-pad)" and pad.rows[2].label == "D-pad"
-        and pad.rows[3].label == "Face buttons" and pad.Text.text == "Default (D-pad)" and flyout.face == nil,
-        "Controller lists the flyout's default by what it gives it now, and the two crosses: " .. tostring(pad.Text.text))
-    pad.rows[3].pick()
-    check(pad.Text.text == "Face buttons" and flyout.face == nil, "one picked reads in the drop down, and is not set until Okay")
+    -- His snip (2026-12-09) of "Default (Shuts it)" over "Shuts it": "why repeating? you do this everywhere"
+    check(#pad.rows == 2 and pad.rows[1].label == "Default (D-pad)" and pad.rows[2].label == "Face buttons"
+        and pad.Text.text == "Default (D-pad)" and flyout.face == nil,
+        "Controller lists the flyout's default by what it gives it now, and the other cross; the default's own is not "
+        .. "listed again: " .. tostring(pad.Text.text))
+    pad.rows[2].pick()
+    check(pad.Text.text == "Face buttons" and flyout.face == true, "one picked reads in the drop down, and is set at once")
     okay()
     flyout, unit = F.At("ActionButton1")
     check(flyout.face == true and F.Faces(flyout) == true, "Okay: this flyout picks with the face buttons, its own word on it")
@@ -3451,7 +3462,7 @@ do
     cog()
     check(pad.Text.text == "Face buttons" and pad.rows[1].label == "Default (D-pad)",
         "opened again it reads so, and the default still names what the settings' rule would give it")
-    pad.rows[2].pick()
+    pad.rows[1].pick()
     cancel()
     check(flyout.face == true, "another picked and then Cancel: as it was")
     open()
@@ -3473,7 +3484,7 @@ do
         open()
         cog()
         opens.rows[5].pick()
-        pad.rows[3].pick()
+        pad.rows[2].pick()
         keys[1].scripts.OnClick(keys[1], "LeftButton")
         local waits = K.Waiting() ~= nil
         if waits then K.Stop() end
@@ -11595,32 +11606,37 @@ do
     Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
     local adv = Icon.advanced
     local away, twice, size, close = adv.sets.away, adv.sets.twice, adv.sets.size, adv.sets.close
-    check(#away.rows == 3 and away.rows[1].label == "Default (On)" and away.rows[2].label == "On"
-        and away.rows[3].label == "Off" and away.Text.text == "Default (On)" and adv.labels.away.text
-        == "Click elsewhere:",
-        "Click elsewhere: Default first, naming the setting for every flyout as it is now, then On and Off: "
+    -- the value Default gives is not listed again by itself. His snip (2026-12-09) of "Default (Shuts it)" over
+    -- "Shuts it": "why repeating? you do this everywhere"
+    check(#away.rows == 2 and away.rows[1].label == "Default (On)" and away.rows[2].label == "Off"
+        and away.Text.text == "Default (On)" and adv.labels.away.text == "Click elsewhere:",
+        "Click elsewhere: Default first, naming the setting for every flyout as it is now, then the other one: "
         .. tostring(away.rows[1].label))
-    check(#size.rows == 17 and size.rows[1].label == "Default (100%)" and size.rows[2].label == "50%"
-        and size.rows[17].label == "200%" and #close.rows == 7 and close.rows[1].label == "Default (Off)"
-        and close.rows[2].label == "Off" and close.rows[3].label == "1 sec" and close.rows[7].label == "5 sec",
-        "a size from 50% to 200%, and a time from Off to five seconds, each after its Default")
+    local sizes = {}
+    for i, row in ipairs(size.rows) do sizes[i] = row.label end
+    check(#size.rows == 16 and size.rows[1].label == "Default (100%)" and size.rows[2].label == "50%"
+        and size.rows[16].label == "200%" and not table.concat(sizes, " "):find(" 100%", 1, true)
+        and #close.rows == 6 and close.rows[1].label == "Default (Off)" and close.rows[2].label == "1 sec"
+        and close.rows[6].label == "5 sec",
+        "a size from 50% to 200% and a time of one to five seconds, each after its Default, none listed twice")
     local labels = {}
     for _, spec in ipairs(Icon.SET_SPECS) do labels[#labels + 1] = adv.labels[spec.key].text end
     check(table.concat(labels, " | ") == "On mouseover: | Its key again: | Click elsewhere: | Another ability's key: | "
         .. "Left open: | Size: | Background: | Keys on icons: | Items I have none of: | Spell ranks:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
-    away.rows[3].pick()
+    away.rows[2].pick()
+    local atOnce = F.Own(F.At("ActionButton9"), "away") == false
     window:CancelButton_OnClick()
-    local cancelled = F.Own(F.At("ActionButton9"), "away") == nil
+    local cancelled = atOnce and F.Own(F.At("ActionButton9"), "away") == nil
     rightClick(nine)
     Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
-    away.rows[3].pick()
-    size.rows[12].pick()
+    away.rows[2].pick()
+    size.rows[11].pick()
     window:OkayButton_OnClick()
     flushAll()
     a = F.At("ActionButton9")
     check(cancelled and F.Own(a, "away") == false and not F.Away(a) and F.Away() and F.Size(a) == 1.5,
-        "Off and 150% picked: Cancel leaves it, Okay makes them this flyout's own")
+        "Off and 150% picked: each the flyout's at once; Cancel puts it back, Okay keeps them")
     rightClick(nine)
     Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
     local shows = away.Text.text == "Off" and size.Text.text == "150%"
@@ -11633,7 +11649,7 @@ do
     -- its key pressed again for the last one used asks first, saying in red what it costs, as its box does
     rightClick(nine)
     Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
-    twice.rows[3].pick()
+    twice.rows[2].pick()
     local asked = twice.Text.text == "Default (Shuts it)"
     acceptPopup()
     local took = twice.Text.text == "Casts the last used"
@@ -11652,6 +11668,28 @@ do
         tostring(F.Twice(F.At("ActionButton9"))), tostring(F.Twice())))
     check(adv.only.text:find("For this flyout only.", 1, true) ~= nil,
         "the side says first that all of it is this flyout's own: " .. adv.only.text)
+    -- At once, with the flyout open: what is picked shows on it and it stays open; Cancel puts it back. His words
+    -- (2026-12-09): "things like "keys on icons" setting doesnt change the visual in real time.", "have to hit
+    -- "Okay" to seeit".
+    start()
+    tap("9")
+    rightClick(nine)
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    ua = unitOf("ActionButton9")
+    local keysRows = adv.sets.keys.rows
+    keysRows[2].pick()
+    local hidden = keysRows[2].label == "Hidden" and entry(ua.index, 1).key.text == "" and ua.menu:IsShown()
+    adv.sets.size.rows[11].pick()
+    ua = unitOf("ActionButton9")
+    local larger = ua.menu:IsShown() and F.Size(F.At("ActionButton9")) == 1.5
+    window:CancelButton_OnClick()
+    flushAll()
+    ua = unitOf("ActionButton9")
+    check(hidden and larger and entry(ua.index, 1).key.text == "1" and F.Size(F.At("ActionButton9")) == 1
+        and F.At("ActionButton9").sets == nil and ua.menu:IsShown(),
+        ("with the flyout open, its keys hidden and its size picked show on it at once and it stays open; Cancel puts "
+        .. "both back (%s, %s)"):format(tostring(hidden), tostring(larger)))
+    tap("9")
 
     -- as before this
     start()
@@ -11829,6 +11867,58 @@ do
         "the status report names it once changed")
     slider:SetValue(95)
     check(NS.Profiles.Data().windowAlpha == nil and shade() == 0.95, "back at 95%, nothing is kept for it")
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    flushAll()
+    if not hadPlaced then W.placed = nil end
+end
+
+print("the game's list of every icon is built once and kept: a window of icons opened or shut builds or collects nothing")
+do
+    -- Read on his client (/ffdev iconwin, 2026-12-09, Retail): the right-click window opened in 93 to 103 ms and shut in
+    -- 93 to 96 ms, each in one frame; the game's list of 30376 icons was built in 51 ms at each opening and let go at
+    -- each shutting with a collection of all of Lua's garbage, 91 ms. His words: "how to stop geting stutter when the
+    -- right click menu opens and closes?"
+    local hadPlaced = W.placed
+    W.placed = W.placed or {}
+    W.placed[9] = 9801
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    flushAll()
+    stack("ActionButton9", 9802)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    local nine, window = W.frames.ActionButton9, W.frames.FallensFlyoutsIconPopup
+    rightClick(nine)
+    window:CancelButton_OnClick()
+    local built, collected = W.iconListsBuilt or 0, W.iconCollections or 0
+    for _ = 1, 3 do
+        rightClick(nine)
+        window:CancelButton_OnClick()
+    end
+    check(W.iconListsBuilt == built and (W.iconCollections or 0) == collected and W.iconHolders == 1,
+        ("opened and shut three times: the list is built no more, and no garbage is collected for it (built %d, "
+        .. "collected %d, held by %d)"):format(W.iconListsBuilt - built, (W.iconCollections or 0) - collected,
+        W.iconHolders))
+    -- and the window finds an icon where the game's own search does
+    rightClick(nine)
+    local provider, same = window.iconDataProvider, true
+    for _, icon in ipairs(provider.base.icons) do
+        same = same and provider:GetIndexOfIcon(icon) == provider.base:GetIndexOfIcon(icon)
+    end
+    window:CancelButton_OnClick()
+    check(same and provider:GetIndexOfIcon(987654) == nil, "each icon is found where the game's own search finds it")
+    -- Shut, the window still has a list to draw from: the game's list in it draws itself as the window is shown,
+    -- before the window's own code gives it this opening's. His /ffdev shiptest (2026-12-09), the window shut and
+    -- opened again at once: "attempt to index field 'iconDataProvider' (a nil value)", ten times.
+    local holders = W.iconHolders
+    check(window.iconDataProvider ~= nil and window:GetIconByIndex(2) ~= nil and window:GetNumIcons() > 1
+        and W.iconHolders == holders,
+        "shut, the window still answers for its icons, from the kept list, and holds nothing more for it")
+    rightClick(nine)
+    window:CancelButton_OnClick()
+    check(W.iconHolders == holders and (W.iconCollections or 0) == collected,
+        "opened and shut again: the resting list is never let go, and nothing is collected")
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     flushAll()

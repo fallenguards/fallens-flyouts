@@ -4351,7 +4351,12 @@ function F.SetSets(flyout, changes)
     flyout.sets = next(sets) ~= nil and sets or nil
     if not changed then return true end
     if laid then
+        -- laid out again, and left open if it was, to be seen as it changes (its window sets each at once)
+        local unit = Run(flyout).unit
+        local shown = unit ~= nil and open == unit
         F.Apply()
+        unit = Run(flyout).unit
+        if shown and unit then F.Show(unit.index) end
     else
         F.TellSets()
     end
