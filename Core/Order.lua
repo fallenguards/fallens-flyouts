@@ -86,8 +86,13 @@ end
 -- ticked for this flyout (kept whatever it holds), and on: ticked and holding such two spells
 function F.HelpHarm(flyout) return type(flyout) == "table" and flyout.helpHarm == true end
 function F.HelpHarmOn(flyout) return F.HelpHarm(flyout) and F.HelpHarmSpells(flyout) ~= nil end
--- its key casts rather than opens it: its icons in turn, or help or harm
-function F.KeyCasts(flyout) return F.InOrder(flyout) or F.HelpHarmOn(flyout) end
+-- Ticked but not holding its two spells: key and cast click do nothing, and the flyout is drawn red.
+-- Icons can still be added and removed while setting it up; the tooltip says why.
+function F.HelpHarmBroken(flyout) return F.HelpHarm(flyout) and F.HelpHarmSpells(flyout) == nil end
+F.HELP_HARM_BROKEN = "\"Help a friend, harm an enemy\" is on, and this flyout does not hold exactly two spells, one "
+    .. "helpful and one harmful. Its key casts nothing until it does."
+-- its key casts rather than opens it: its icons in turn, or help or harm (ticked, whatever it holds)
+function F.KeyCasts(flyout) return F.InOrder(flyout) or F.HelpHarm(flyout) end
 function F.SetHelpHarm(flyout, on)
     if InCombatLockdown() then return false, F.TEXT.fight end
     if not flyout then return false end
@@ -244,6 +249,21 @@ end
 local function Next(unit, fresh)
     if InCombatLockdown() or not (unit and unit.caster and F.KeyCasts(unit.flyout)) then return end
     local flyout = unit.flyout
+    -- help or harm without its two spells: the caster casts nothing (F.HelpHarmBroken)
+    if F.HelpHarmBroken(flyout) then
+        local turn = Turn(flyout)
+        if fresh or turn.hhText ~= false then
+            turn.hhText = false
+            for _, caster in ipairs({ unit.caster, unit.clicker }) do
+                caster:SetAttribute("type", nil)
+                for _, name in ipairs(ATTRS) do caster:SetAttribute(name, nil) end
+                caster:SetAttribute("ffhh", nil)
+            end
+            ns.Log(("order: flyout %d help or harm: not its two spells, its key casts nothing"):format(unit.index))
+        end
+        F.Face(unit)
+        return
+    end
     -- help or harm: its choice and its two spells, set again where they changed (the caster picks at each press)
     if F.HelpHarmOn(flyout) then
         local turn = Turn(flyout)
@@ -313,8 +333,8 @@ end
 
 -- As a fight begins (addon code may still set the caster): the game's /castsequence, from the one next in turn on.
 local function Fight(unit)
-    -- help or harm: its /cast stands as it is, the game picking at each press
-    if F.HelpHarmOn(unit.flyout) then return end
+    -- help or harm: its caster stands as it is, picking at each press
+    if F.HelpHarm(unit.flyout) then return end
     local flyout, turn = unit.flyout, Turn(unit.flyout)
     local entries = flyout.entries or {}
     local n, from = #entries, turn.pick or 1
@@ -358,7 +378,7 @@ end
 function F.OrderNext(unit)
     local flyout = unit and unit.flyout
     if not flyout then return nil end
-    if F.HelpHarmOn(flyout) then return (F.HelpHarmNow(flyout)) end
+    if F.HelpHarm(flyout) then return (F.HelpHarmNow(flyout)) end
     local turn = Turn(flyout)
     local i = turn.pick
     if turn.text then i = turn.shown or (turn.list and turn.list[1]) or i end
@@ -368,7 +388,7 @@ end
 -- a cast that went off is the one set: the turn moves on past it (out of a fight)
 local function Went(spell)
     Each(function(unit)
-        if F.HelpHarmOn(unit.flyout) then return end
+        if F.HelpHarm(unit.flyout) then return end
         local flyout, turn = unit.flyout, Turn(unit.flyout)
         local entry = turn.pick and flyout.entries[turn.pick]
         if not entry then return end
@@ -510,6 +530,8 @@ local function Caster(unit)
     ]])
     caster:SetScript("PostClick", function(_, _, down)
         if down then pressedAt, pressedBy = GetTime(), unit.flyout end
+        -- help or harm without its two spells: nothing was cast, and it says why
+        if down and F.HelpHarmBroken(unit.flyout) then ns.Warn(F.HELP_HARM_BROKEN) end
         -- Bar button looks pressed while its key is down, as ActionButtonDown and ActionButtonUp do.
         local bar = unit.host
         if type(bar) ~= "table" or type(bar.SetButtonState) ~= "function" then return end
@@ -529,7 +551,10 @@ local function Caster(unit)
     clicker:SetAttribute("checkselfcast", true)
     clicker:SetAttribute("checkfocuscast", true)
     clicker:SetAttribute("checkmouseovercast", true)
-    clicker:SetScript("PostClick", function() pressedAt, pressedBy = GetTime(), unit.flyout end)
+    clicker:SetScript("PostClick", function()
+        pressedAt, pressedBy = GetTime(), unit.flyout
+        if F.HelpHarmBroken(unit.flyout) then ns.Warn(F.HELP_HARM_BROKEN) end
+    end)
     root:WrapScript(clicker, "OnClick", HH_PICK)
     root:SetFrameRef("clicker" .. unit.index, clicker)
     unit.clicker = clicker
