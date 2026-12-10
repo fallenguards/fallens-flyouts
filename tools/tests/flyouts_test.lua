@@ -3170,15 +3170,19 @@ do
         W.tipLines = nil
         frame.scripts.OnEnter(frame)
         local said = false
+        -- With the grip's picture after the text, at a letter's height.
         for _, line in ipairs(W.tipLines or {}) do
-            if line[1] == "Or drag the icon that shows past the end of the open flyout." then said = true end
+            if line[1] == "Or drag the icon that shows past the end of the open flyout. |A:common-icon-move:14:14|a" then
+                said = true
+            end
         end
         frame.scripts.OnLeave(frame)
         return said
     end
     -- Advanced side: condensed, a red per-flyout line, one scrolling column.
     local content = adv.content
-    check(adv.only.text == 'For this flyout only. Each "Default" is the setting for every flyout, set in /ff.'
+    check(adv.only.text == 'For this flyout only. "Default" follows the setting for every flyout: change those on the '
+        .. 'General page (/ff).'
         and adv.only:GetParent() == adv and adv.only.textColor ~= nil and adv.only.textColor[1] == 1
         and adv.only.textColor[2] < 0.2 and adv.only.point[1] == "TOPLEFT",
         "first on the side, in red and over the part that scrolls: it is this flyout's alone, and where the setting for "
@@ -3237,6 +3241,29 @@ do
     adv.sets.away.scripts.OnEnter(adv.sets.away)
     check(wordsTip == "Click elsewhere to shut a flyout" and W.tipLines[1][1] == wordsTip,
         "each row's words show the same tip as its drop down: " .. tostring(wordsTip))
+    -- Each Default's tip ends with where it is set, by the settings page's own name for it.
+    local function last(frame)
+        W.tipLines = nil
+        frame.scripts.OnEnter(frame)
+        local line = W.tipLines and W.tipLines[#W.tipLines]
+        frame.scripts.OnLeave(frame)
+        return line and line[1]
+    end
+    local wheres = { last(adv.sets.away), last(adv.sets.size), last(adv.sets.back), last(adv.sets.clickCast),
+        last(adv.sets.keys), last(opens) }
+    check(wheres[1] == '"Default" follows "Click elsewhere to shut a flyout" on the General page (/ff).'
+        and wheres[2] == '"Default" follows "Flyout size" on the General page (/ff).'
+        and wheres[3] == '"Default" follows "Show the flyout background" and "Background opacity" on the General page (/ff).'
+        and wheres[4] == '"Default" follows "Clicks on a flyout\'s button" on the General page (/ff).'
+        and wheres[5] == '"Default" follows "Show keys on flyout icons" on the General page (/ff).'
+        and wheres[6] == '"Default" is the way its action bar opens it.',
+        "each drop down's tip ends with where its Default is set: " .. table.concat(wheres, " | "))
+    for _, spec in ipairs(NS.Icon.SET_SPECS) do
+        local line = last(adv.sets[spec.key])
+        if not (line and line:find('"Default" follows "', 1, true) == 1 and line:find("on the General page (/ff).", 1, true)) then
+            check(false, "the tip of " .. spec.key .. " says where its Default is set: " .. tostring(line))
+        end
+    end
 
     -- the way it opens
     check(#opens.rows == 16 and opens.dividers == 3 and opens.rows[1].label == "Default (Up)"
@@ -3296,8 +3323,18 @@ do
     for _, button in ipairs(keys) do
         if button:IsShown() then shown = shown + 1 end
     end
-    check(#keys == F.MAX and shown == #flyout.entries and keys[1].template == "SelectorButtonTemplate" and keys[1].w == 32
-        and keys[2].point[2] == adv.keysHead and keys[2].point[4] == 38 and keys[1].key.text == "1"
+    -- Key icons at 36 with 45-wide art, 48 apart, nine to a row, inset from the edges.
+    check(keys[1].w == 36 and keys[1].h == 36 and keys[1].point[4] == 5 and keys[2].point[4] - keys[1].point[4] == 48
+        and keys[9].point[4] + 36 + 5 <= 446 and keys[9].point[5] == keys[1].point[5]
+        and keys[10].point[4] == 5 and keys[10].point[5] == keys[1].point[5] - 48
+        and adv.keysPart.h == 18 + 8 + 36 + 6,
+        ("its icons at the game's size, clear of each other and of the edges, nine to a row: %s wide, %s apart, the "
+        .. "part %s high"):format(tostring(keys[1].w), tostring(keys[2].point[4] - keys[1].point[4]),
+        tostring(adv.keysPart.h)))
+    check(adv.keysWait.text == "Click an icon, then press a key for it. Right-click resets it.",
+        "beside the heading it says what the icons are for: " .. tostring(adv.keysWait.text))
+    check(#keys == F.MAX and shown == #flyout.entries and keys[1].template == "SelectorButtonTemplate"
+        and keys[2].point[2] == adv.keysHead and keys[1].key.text == "1"
         and keys[2].key.text == "2" and keys[3].key.text == "3" and keys[1].key.point[1] == "TOPRIGHT",
         "Icon keys shows each of the flyout's icons in the game's own icon button, its key in the corner as on a bar "
         .. "button: " .. shown .. " icons")
@@ -3319,7 +3356,7 @@ do
     box.scripts.OnKeyDown(box, "G")
     W.shiftKey = nil
     check(K.Waiting() == nil and flyout.entries[2].key == "SHIFT-G" and keys[2].key.text == "s-G"
-        and not keys[2].SelectedTexture:IsShown() and adv.keysWait.text == "",
+        and not keys[2].SelectedTexture:IsShown() and adv.keysWait.text == NS.Icon.TEXT.keysHow,
         "the key pressed is that icon's own in this flyout, written on it at once: " .. tostring(keys[2].key.text))
     -- Cancel puts back the keys the window came up with, as the game's Cancel does in its Quick Keybind Mode
     cancel()
