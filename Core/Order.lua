@@ -84,11 +84,20 @@ function F.HelpHarmSpells(flyout)
     return nil
 end
 -- ticked for this flyout (kept whatever it holds), and on: ticked and holding such two spells
-function F.HelpHarm(flyout) return type(flyout) == "table" and flyout.helpHarm == true end
+-- (casting in turn has the word where saved data, a code taken in, says both)
+function F.HelpHarm(flyout)
+    return type(flyout) == "table" and flyout.helpHarm == true and flyout.order ~= true
+end
 function F.HelpHarmOn(flyout) return F.HelpHarm(flyout) and F.HelpHarmSpells(flyout) ~= nil end
 -- Ticked but not holding its two spells: key and cast click do nothing, and the flyout is drawn red.
 -- Icons can still be added and removed while setting it up; the tooltip says why.
 function F.HelpHarmBroken(flyout) return F.HelpHarm(flyout) and F.HelpHarmSpells(flyout) == nil end
+-- And its caster set so (Next): what its red and its words go by. In a fight a caster stays as the fight found it, so
+-- an icon put in or taken out there changes neither what its key does nor how it looks until the fight is over.
+function F.HelpHarmDead(flyout)
+    local turn = type(flyout) == "table" and turns[flyout] or nil
+    return turn ~= nil and turn.hhText == false
+end
 F.HELP_HARM_BROKEN = "\"Help a friend, harm an enemy\" is on, and this flyout does not hold exactly two spells, one "
     .. "helpful and one harmful. Its key casts nothing until it does."
 -- its key casts rather than opens it: its icons in turn, or help or harm (ticked, whatever it holds)
@@ -127,7 +136,15 @@ end
 -- Kept short: the game reads no more than 255 letters of a macro line.
 function F.HelpHarmText(flyout)
     local help, harm = F.HelpHarmSpells(flyout)
-    local h, x = help and Called(help), harm and Called(harm)
+    if not (help and harm) then return nil end
+    -- Each is cast as its icon in the flyout casts it (F.Casting): by the spell's own number, so the rank that was put
+    -- in and no other. By its name the game casts the highest rank known.
+    local function Casts(entry)
+        local how, attribute, casts = F.Casting(entry)
+        if how == "spell" and attribute == "spell" then return casts end
+        return Called(entry)
+    end
+    local h, x = Casts(help), Casts(harm)
     if not (h and x) then return nil end
     local parts = { "[mod:SELFCAST,@player]help", "[mod:FOCUSCAST,@focus,help,nodead]help",
         "[mod:FOCUSCAST,@focus,harm,nodead]harm" }
@@ -142,10 +159,17 @@ function F.HelpHarmText(flyout)
     return table.concat(parts, ";"), h, x
 end
 -- Which of its two it casts now, as its /cast picks (for its bar button to show): the helpful one or the harmful one.
+-- (a word the game keeps back in a fight is taken as no)
+local function Says(ask, ...)
+    if not ask then return false end
+    local word = ask(...)
+    if issecretvalue and issecretvalue(word) then return false end
+    return word == true
+end
 local function Aimed(unit)
-    if UnitExists(unit) and not (UnitIsDead and UnitIsDead(unit)) then
-        if UnitCanAssist("player", unit) then return "help" end
-        if UnitCanAttack and UnitCanAttack("player", unit) then return "harm" end
+    if Says(UnitExists, unit) and not Says(UnitIsDead, unit) then
+        if Says(UnitCanAssist, "player", unit) then return "help" end
+        if Says(UnitCanAttack, "player", unit) then return "harm" end
     end
     return nil
 end
@@ -160,9 +184,9 @@ function F.HelpHarmNow(flyout)
     if mouse and (mouse == "" or (IsModifiedClick and IsModifiedClick("MOUSEOVERCAST"))) and Aimed("mouseover") then
         return Of(Aimed("mouseover")), "mouseover"
     end
-    if UnitExists("target") then
-        if UnitCanAssist("player", "target") then return help, "target" end
-        if UnitCanAttack and UnitCanAttack("player", "target") then return harm, "target" end
+    if Says(UnitExists, "target") then
+        if Says(UnitCanAssist, "player", "target") then return help, "target" end
+        if Says(UnitCanAttack, "player", "target") then return harm, "target" end
     end
     return help, "player"
 end
@@ -268,7 +292,7 @@ local function Next(unit, fresh)
     if F.HelpHarmOn(flyout) then
         local turn = Turn(flyout)
         local text, h, x = F.HelpHarmText(flyout)
-        local now = text and (text .. "|" .. h .. "|" .. x)
+        local now = text and (text .. "|" .. tostring(h) .. "|" .. tostring(x))
         if fresh or now ~= turn.hhText then
             turn.hhText = now
             for _, caster in ipairs({ unit.caster, unit.clicker }) do
@@ -452,8 +476,13 @@ events:SetScript("OnEvent", function(_, event, a, b, c)
         local any = FaceHelpHarm()
         if event == "UPDATE_MOUSEOVER_UNIT" then Hovered(any) end
     elseif event == "CVAR_UPDATE" then
-        -- the game's Mouseover Cast turned on or off: a help or harm flyout's /cast follows it
+        -- the game's Mouseover Cast turned on or off: a help or harm flyout's choice follows it
         if a == "enableMouseoverCast" then Each(Next) end
+    elseif event == "UPDATE_BINDINGS" then
+        -- the key Mouseover Cast wants held is kept with the game's key bindings: the choice follows it
+        Each(function(unit)
+            if F.HelpHarm(unit.flyout) then Next(unit) end
+        end)
     elseif InCombatLockdown() then
         if event == "UNIT_SPELLCAST_SUCCEEDED" and a == "player" then
             -- the game's own /castsequence moves on in this same word: read once it has
@@ -493,7 +522,7 @@ events:SetScript("OnEvent", function(_, event, a, b, c)
 end)
 local EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "UNIT_AURA",
     "UNIT_SPELLCAST_SUCCEEDED", "UI_ERROR_MESSAGE", "PLAYER_FOCUS_CHANGED", "UPDATE_MOUSEOVER_UNIT",
-    "MODIFIER_STATE_CHANGED", "CVAR_UPDATE" }
+    "MODIFIER_STATE_CHANGED", "CVAR_UPDATE", "UPDATE_BINDINGS" }
 -- heard only while a flyout on the bars casts its icons in turn
 local listening = false
 local function Listen(on)
@@ -503,6 +532,28 @@ local function Listen(on)
     for _, event in ipairs(EVENTS) do
         if on then pcall(events.RegisterEvent, events, event) else events:UnregisterEvent(event) end
     end
+end
+
+-- The clicker: an addon button a casting click on the bar button is handed to (HOST_WRAP), on release.
+-- A key-casting flyout sets it as its caster (Next); any other tells it at the click.
+function O.Clicker(unit)
+    if unit.clicker then return unit.clicker end
+    local root = F.root
+    if InCombatLockdown() or not root then return nil end
+    local clicker = CreateFrame("Button", CASTER .. unit.index .. "Click", UIParent, "SecureActionButtonTemplate")
+    clicker:SetSize(1, 1)
+    clicker:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -8, 8)
+    clicker:RegisterForClicks("AnyUp")
+    clicker:SetAttribute("useOnKeyDown", false)
+    for _, name in ipairs(CHECKS) do clicker:SetAttribute(name, true) end
+    clicker:SetScript("PostClick", function()
+        pressedAt, pressedBy = GetTime(), unit.flyout
+        if F.HelpHarmDead(unit.flyout) then ns.Warn(F.HELP_HARM_BROKEN) end
+    end)
+    root:WrapScript(clicker, "OnClick", HH_PICK)
+    root:SetFrameRef("clicker" .. unit.index, clicker)
+    unit.clicker = clicker
+    return clicker
 end
 
 -- The caster: a secure button of the addon's, off the screen, of the kind an icon of a flyout is, with the game's
@@ -531,7 +582,7 @@ local function Caster(unit)
     caster:SetScript("PostClick", function(_, _, down)
         if down then pressedAt, pressedBy = GetTime(), unit.flyout end
         -- help or harm without its two spells: nothing was cast, and it says why
-        if down and F.HelpHarmBroken(unit.flyout) then ns.Warn(F.HELP_HARM_BROKEN) end
+        if down and F.HelpHarmDead(unit.flyout) then ns.Warn(F.HELP_HARM_BROKEN) end
         -- Bar button looks pressed while its key is down, as ActionButtonDown and ActionButtonUp do.
         local bar = unit.host
         if type(bar) ~= "table" or type(bar.SetButtonState) ~= "function" then return end
@@ -543,21 +594,7 @@ local function Caster(unit)
         end
     end)
     unit.caster = caster
-    local clicker = CreateFrame("Button", CASTER .. unit.index .. "Click", UIParent, "SecureActionButtonTemplate")
-    clicker:SetSize(1, 1)
-    clicker:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -8, 8)
-    clicker:RegisterForClicks("AnyUp")
-    clicker:SetAttribute("useOnKeyDown", false)
-    clicker:SetAttribute("checkselfcast", true)
-    clicker:SetAttribute("checkfocuscast", true)
-    clicker:SetAttribute("checkmouseovercast", true)
-    clicker:SetScript("PostClick", function()
-        pressedAt, pressedBy = GetTime(), unit.flyout
-        if F.HelpHarmBroken(unit.flyout) then ns.Warn(F.HELP_HARM_BROKEN) end
-    end)
-    root:WrapScript(clicker, "OnClick", HH_PICK)
-    root:SetFrameRef("clicker" .. unit.index, clicker)
-    unit.clicker = clicker
+    O.Clicker(unit)
     return caster
 end
 
