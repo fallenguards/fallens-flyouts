@@ -2960,6 +2960,14 @@ do
     local grip = Turn.Grip()
     check(grip ~= nil and grip:IsShown() and grip.point[2] == unit.menu and grip.point[3] == "TOP",
         "with the mouse on the open flyout, out of a fight, a grip shows at its far end")
+    -- The grip: the game's four-arrow atlas, or the move cursor's file where the client lacks it.
+    local kind, art = Turn.GripArt()
+    W.noArt = "common-icon-move"
+    local fileKind, file = Turn.GripArt()
+    W.noArt = nil
+    check(kind == "atlas" and art == "common-icon-move" and (grip.arrow.atlas == art or grip.arrow.texture == art)
+        and fileKind == "file" and file == "Interface\\Cursor\\UI-Cursor-Move",
+        "the grip is the game's four arrows: its atlas, or where the client lacks it, its move cursor's own file")
     unit.menu.over = nil
     Turn.Poll()
     check(grip:IsShown(), "the mouse just off it, the grip stays a moment, to be reached")
