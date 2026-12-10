@@ -1284,7 +1284,12 @@ function F.Casting(entry)
     local own = Bars.Kinds[entry.kind]
     if own and own.Casting then return own.Casting(entry.id) end
     if own then return "macro", "macrotext", own.Macro(entry.id) end
-    if entry.kind == "spell" then return "spell", "spell", F.CastsSpell(entry.id) end
+    if entry.kind == "spell" then
+        -- Mount spells cast by name, as the mount journal's do; cast by ID a press does nothing.
+        local mount = Bars.MountOfSpell(entry.id)
+        if mount then return "macro", "macrotext", Bars.Kinds.mount.Macro(mount) end
+        return "spell", "spell", F.CastsSpell(entry.id)
+    end
     return entry.kind, entry.kind, entry.id
 end
 -- Spell ID to cast: a spec's override form is cast by its base, as a bar slot does; ranks by their own.
