@@ -666,6 +666,21 @@ DEFAULT_CHAT_FRAME = { AddMessage = function(_, msg) W.chat[#W.chat + 1] = msg e
 UIErrorsFrame = { AddMessage = function(_, msg) W.errors[#W.errors + 1] = msg end }
 function GetTime() return W.clock end
 function InCombatLockdown() return W.combat end
+-- A unit's buffs by name (W.buffs[unit][name] = true), as the client reads one; whether the target is a friend
+-- (W.friend); the game's red words when a stronger buff stands; and the place each of the game's /castsequence has
+-- come to (W.sequence[its text], the first when none), as its QueryCastSequence tells it.
+C_UnitAuras = {
+    GetAuraDataBySpellName = function(unit, name, filter)
+        local on = W.buffs and W.buffs[unit]
+        if filter == "HELPFUL" and on and on[name] then return { name = name } end
+        return nil
+    end,
+}
+function UnitCanAssist(_, unit)
+    return unit == "player" or (unit == "target" and W.target ~= nil and W.friend == true)
+end
+SPELL_FAILED_AURA_BOUNCED = "A more powerful spell is already active"
+function QueryCastSequence(sequence) return (W.sequence and W.sequence[sequence]) or 1 end
 -- the game's own tie between a scroll frame and its bar (ScrollUtil.lua)
 ScrollUtil = { InitScrollFrameWithScrollBar = function(scroll, bar) scroll.bar, bar.scrolls = bar, scroll end }
 C_Timer = {
@@ -1229,6 +1244,17 @@ C_Spell = {
     GetSpellSubtext = function(id)
         local ranked = W.ranks and W.ranks[id]
         return ranked and ranked[2] and ("Rank " .. ranked[2]) or ""
+    end,
+    -- the spell a name stands for, as a macro reads it: "Name(Rank n)" that rank, a name alone its highest rank
+    GetSpellIDForSpellIdentifier = function(text)
+        local plain = tonumber(tostring(text):match("^Spell (%d+)$"))
+        if plain then return plain end
+        local best, top
+        for spell, ranked in pairs(W.ranks or {}) do
+            if text == ranked[1] .. "(Rank " .. tostring(ranked[2]) .. ")" then return spell end
+            if text == ranked[1] and (not top or ranked[2] > top) then best, top = spell, ranked[2] end
+        end
+        return best
     end,
     -- a spell's own cooldown, else the global one, else none
     GetSpellCooldown = function(id)

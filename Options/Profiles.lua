@@ -594,11 +594,12 @@ do
         local unit = F.UnitOf(flyout)
         local shape = unit and (unit.radial and "around its button" or ("opens " .. tostring(unit.side) .. ", runs "
             .. tostring(unit.way))) or "not laid out"
-        return ("%s: led by %s; %d icons (%s); %s%s%s%s"):format(tostring(flyout.host ~= "" and flyout.host or "?"),
+        return ("%s: led by %s; %d icons (%s); %s%s%s%s%s"):format(tostring(flyout.host ~= "" and flyout.host or "?"),
             lead, #F.Full(flyout), table.concat(kinds, ", "), shape,
             own > 0 and ("; " .. own .. " own keys") or "",
             flyout.auto and ("; fills itself (" .. tostring(flyout.auto) .. ")") or "",
-            F.Sleeps(flyout) and "; on another page of its bar" or "")
+            F.Sleeps(flyout) and "; on another page of its bar" or "",
+            F.InOrder(flyout) and "; its key casts its icons in turn" or "")
     end
 
     -- Everything, line by line. `cut`, for a link that would be too long (FB.Link): "addons", the other addons

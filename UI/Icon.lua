@@ -46,6 +46,12 @@ local TEXT = {
     opensNote = "Or drag the icon that shows past the end of the open flyout.",
     opensTip = "Which way this flyout opens from its button: straight out from a side, or lying along it. A way "
         .. "that would run off the screen cannot be picked.",
+    -- His ask (2026-12-09): a flyout "more akin to a castsequence", its key pressed again and again going through
+    -- its buffs and passing over those the target has; this flyout's alone (Core/Order.lua)
+    order = "Its key casts its icons in turn",
+    orderTip = "Each press of this flyout's key casts its next icon instead of opening it, as /castsequence does. "
+        .. "Out of combat it skips any buff the target already has (or you have, with no friendly target). A click "
+        .. "on its button still opens the flyout.",
     shapes = {
         UPUP = "Up", RIGHTRIGHT = "Right", DOWNDOWN = "Down", LEFTLEFT = "Left",
         UPLEFT = "Along the top, to the left", UPRIGHT = "Along the top, to the right",
@@ -92,6 +98,8 @@ local OPENS_Y, KEYS_Y, PAD_Y, PART_GAP, PART_DROP = 200, 270, 332, 15, 240
 -- the words under the row of the way it opens: how far under its heading
 local NOTE_DOWN = 50
 local KEY_SLOT, KEY_GAP, KEYS_DOWN = 32, 6, 8
+-- the box for whether its key casts its icons in turn
+local ORDER_BOX = 26
 -- the shapes a flyout can take, by their names in the turn's own list (UI/Turn.lua), a side's four together; and
 -- a controller's crosses: "rule" stands for no word of the flyout's own
 local SHAPES = { "UPUP", "UPLEFT", "UPRIGHT", "UPRIGHTmid", "RIGHTRIGHT", "RIGHTUP", "RIGHTDOWN", "RIGHTDOWNmid",
@@ -111,8 +119,9 @@ local chose
 -- to be as picked in the window
 local tabs, advanced, tipBox, side, tipMode
 -- The Advanced side's parts for this flyout alone, as picked in the window: `shape`, the way it opens (a name of
--- SHAPES; nil while none is picked); `face`, a controller's cross (one of FACES; nil likewise); `keys`, its
--- icons' keys as they were when the window came up, put back at Cancel.
+-- SHAPES; nil while none is picked); `face`, a controller's cross (one of FACES; nil likewise); `order`, whether its
+-- key casts its icons in turn (nil while its box is not clicked); `keys`, its icons' keys as they were when the
+-- window came up, put back at Cancel.
 local picks = {}
 
 local function Usable(text)
@@ -561,11 +570,15 @@ end
 -- At Okay: what was picked is taken out of the window before it is put away, and set after (Set). The keys
 -- pressed stay.
 local function Taken()
-    local shape, face = picks.shape, picks.face
-    picks.shape, picks.face, picks.keys = nil, nil, nil
-    return shape, face
+    local shape, face, order = picks.shape, picks.face, picks.order
+    picks.shape, picks.face, picks.keys, picks.order = nil, nil, nil, nil
+    return shape, face, order
 end
-local function Set(flyout, shape, face)
+local function Set(flyout, shape, face, order)
+    if order ~= nil and order ~= F.InOrder(flyout) then
+        local ok, why = F.SetInOrder(flyout, order)
+        if not ok and why then ns.Warn(why) end
+    end
     if shape and ns.Turn and shape ~= ns.Turn.Key(flyout) then
         local ok, why = ns.Turn.Give(flyout, shape)
         if not ok and why then ns.Warn(why) end
@@ -582,7 +595,7 @@ end
 -- the window put away with no Okay: the keys are as they were when it came up
 local function Dropped(flyout)
     local kept = picks.keys
-    picks.shape, picks.face, picks.keys = nil, nil, nil
+    picks.shape, picks.face, picks.keys, picks.order = nil, nil, nil, nil
     if not (kept and flyout) then return end
     local now, changed = F.Keys(flyout), false
     for i, was in ipairs(kept) do
@@ -637,7 +650,8 @@ end
 
 local function OnShow(self)
     side = 1
-    picks.shape, picks.face = nil, nil
+    picks.shape, picks.face, picks.order = nil, nil, nil
+    advanced.order:SetChecked(F.InOrder(target))
     picks.keys = target.kindId == nil and F.Keys(target) or nil
     TemplateShow(self)
     self.iconDataProvider = NewProvider()
@@ -697,7 +711,7 @@ local function Okay(self)
     local flyout, icon, opened, picked, way = target, Chosen(), self.opened, pending, chose
     local name = self.BorderBox.IconSelectorEditBox:GetText()
     local words, mode = tipBox:GetText(), tipMode
-    local shape, face = Taken()
+    local shape, face, order = Taken()
     IconSelectorPopupFrameTemplateMixin.OkayButton_OnClick(self)
     if not flyout then return end
     -- a kind of the player's own (from the settings page): its name and icon, kept with the kind
@@ -713,8 +727,8 @@ local function Okay(self)
     local named, whyNot = F.SetName(flyout, name)
     if not named and whyNot then ns.Warn(whyNot) end
     F.SetTip(flyout, mode, words)
-    -- the way it opens and a controller's cross, where another was picked
-    Set(flyout, shape, face)
+    -- whether its key casts its icons in turn, the way it opens and a controller's cross, where another was picked
+    Set(flyout, shape, face, order)
     -- What the button shows, where that was picked: the last one used, one of the flyout's own, or a picture.
     -- Each is this flyout's own word on the last one used too: on for the first, off for the others, so what was
     -- picked is what shows whatever the default is.
@@ -875,6 +889,27 @@ local function BuildParts()
     local column = math.max(advanced.opensLabel:GetStringWidth(), advanced.padLabel:GetStringWidth()) + ADV_GAP
     advanced.opens = Drop(advanced.opensLabel, column, FillShapes, TEXT.opensTip)
     advanced.pad = Drop(advanced.padLabel, column, FillFaces, TEXT.padTip)
+    -- Whether its key casts its icons in turn, in place of opening it: the game's own box, on the Opens heading's line
+    -- where the drop downs' column starts (the side has no room for a row of its own). Picked here, set at Okay.
+    local order = CreateFrame("CheckButton", nil, advanced, "UICheckButtonTemplate")
+    -- a little smaller than the template's 32, to stand clear of the drop down under it
+    order:SetSize(ORDER_BOX, ORDER_BOX)
+    order:SetPoint("LEFT", advanced.opensHead, "LEFT", column, 0)
+    local orderText = order.Text or order.text
+    if not orderText then
+        orderText = order:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        orderText:SetPoint("LEFT", order, "RIGHT", 2, 0)
+    end
+    orderText:SetText(TEXT.order)
+    order:SetScript("OnClick", function(self) picks.order = self:GetChecked() and true or false end)
+    order:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(TEXT.order)
+        GameTooltip:AddLine(TEXT.orderTip, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    order:SetScript("OnLeave", HideTip)
+    advanced.order = order
     -- the keys: the flyout's icons in a row, each in the game's own icon button with its key in the corner, as a
     -- bar button has its; beside the heading, what is waited for
     advanced.keysHead = Head(TEXT.keysHead, KEYS_Y)

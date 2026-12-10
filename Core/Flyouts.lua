@@ -206,11 +206,14 @@ local BIND = [[
     end
     for f = 1, owner:GetAttribute("units") or 0 do
         local name = owner:GetAttribute("opener" .. f)
+        -- a flyout whose key casts its icons in turn: its keys click the button that casts them (Core/Order.lua)
+        local caster = owner:GetAttribute("caster" .. f)
         for i = 1, owner:GetAttribute("okeys" .. f) or 0 do
             local at = f .. "_" .. i
             local key = owner:GetAttribute("okey" .. at)
             if not (layer and layers:GetAttribute("lkey" .. layer .. "_" .. key)) then
-                owner:SetBindingClick(true, key, name, owner:GetAttribute("obtn" .. at))
+                local how = caster and "LeftButton" or owner:GetAttribute("obtn" .. at)
+                owner:SetBindingClick(true, key, caster or name, how)
             end
         end
     end
@@ -234,7 +237,9 @@ local BIND = [[
         -- With the setting on (twice), the flyout's own key pressed again, once it is let go of, casts the
         -- icon picked last from it: a player's ask (2026-11-23), "double tapping a flyout keybind hits the
         -- last used spell from it". A key that is one of its picks stays that pick's.
-        local last = owner:GetAttribute("twice") and held ~= open and owner:GetAttribute("last" .. open)
+        -- (Not for a flyout whose key casts its icons in turn: its key is that.)
+        local last = owner:GetAttribute("twice") and held ~= open and not owner:GetAttribute("caster" .. open)
+            and owner:GetAttribute("last" .. open)
         local icon = last and owner:GetFrameRef(last)
         if icon and icon:IsShown() then
             for i = 1, owner:GetAttribute("okeys" .. open) or 0 do
@@ -607,6 +612,8 @@ F.BEAT = [[
 ]] .. SHUT .. BIND .. [[
     end
 ]]
+-- the shut and the keys bound afresh, for the secure code of other files (Core/Order.lua)
+F.SHUT, F.BIND = SHUT, BIND
 -- With "Open a flyout on mouseover" on, the mouse moved onto a flyout's bar button or its arrow opens the flyout, as
 -- a click there does, and shuts any other that is open. A player's ask (issue 2): "a nice to have would be to have
 -- the option to open the flyout on mouseover as well."
@@ -2352,6 +2359,7 @@ local function Face(unit)
     face:Show()
     F.LastLook(unit)
 end
+F.Face = Face
 
 -- The flyout's name on its bar button: where the game writes a macro's name, and in its lettering. A
 -- name the game has written there itself (the button's own macro) gives way while the flyout has one.
@@ -2877,6 +2885,8 @@ local function Lay(unit)
     local still
     if unit.radial or flyout.auto then still = true end
     root:SetAttribute("still" .. unit.index, still)
+    -- a flyout whose key casts its icons in turn: its key's button, and what that casts (Core/Order.lua)
+    if F.OrderLay then F.OrderLay(unit) end
 end
 
 -- Before 1.1.4 each flyout on the bars had a heading in the game's key menu with a row for each of six
@@ -3044,7 +3054,9 @@ local function Rebind()
             local how = plain[key] and ("own" .. i) or "LeftButton"
             root:SetAttribute("okey" .. f .. "_" .. i, key)
             root:SetAttribute("obtn" .. f .. "_" .. i, how)
-            SetOverrideBindingClick(root, true, key, OPENER .. f, how)
+            -- a flyout whose key casts its icons in turn: the button that casts them (Core/Order.lua), as BIND has it
+            local caster = root:GetAttribute("caster" .. f)
+            SetOverrideBindingClick(root, true, key, caster or (OPENER .. f), caster and "LeftButton" or how)
         end
         root:SetAttribute("pkeys" .. f, listed)
         root:SetAttribute("okeys" .. f, #unit.keys)
@@ -4747,6 +4759,8 @@ end
 -- the entry a flyout's bar button shows as the last one used, while that is on and the flyout still holds it
 function F.LastEntry(unit)
     local flyout = unit and unit.flyout
+    -- a flyout whose key casts its icons in turn shows the one it casts next (Core/Order.lua)
+    if F.InOrder and F.InOrder(flyout) then return F.OrderNext(unit) end
     local last = flyout and flyout.last
     if not (type(last) == "table" and F.ShowsLast(flyout)) then return nil end
     for _, entry in ipairs(flyout.entries or {}) do

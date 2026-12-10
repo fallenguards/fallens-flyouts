@@ -16,6 +16,7 @@ Core\Bars.lua
 UI\Art.lua
 Core\Binds.lua
 Core\Flyouts.lua
+Core\Order.lua
 Core\Auto.lua
 UI\Move.lua
 UI\Turn.lua

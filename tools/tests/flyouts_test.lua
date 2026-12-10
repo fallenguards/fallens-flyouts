@@ -11085,6 +11085,215 @@ do
     T.fight(false)
 end
 
+print("a flyout whose key casts its icons in turn, passing over buffs the target has")
+do
+    -- His ask (2026-12-09): "multiple buffs on priest (say fortitude, divine spirit, shadow protection). hit flyout
+    -- keybind multiple times to cycle through them. however, if target already has one of the buffs, skip over
+    -- them." In the flyout's own Advanced settings: "since you wouldn't make this the default for everything."
+    local F, O = NS.Flyouts, NS.Order
+    local hadPlaced, hadNine = W.placed, W.base["9"]
+    W.placed = W.placed or {}
+    W.base["9"] = "ACTIONBUTTON9"
+    local nine = W.frames.ActionButton9
+    local function start()
+        W.combat, W.guard = false, nil
+        W.cursor, W.under, W.target, W.friend, W.buffs, W.sequence = nil, nil, nil, nil, nil, nil
+        -- the settings of the tests before this, as shipped
+        F.SetOther(false)
+        F.SetTwice(false)
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+        W.placed[9] = 9801
+        fire("ACTIONBAR_SLOT_CHANGED", 9)
+        F.Apply()
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        return F.At("ActionButton9")
+    end
+    local function unitOf() return select(2, F.At("ActionButton9")) end
+    local function caster() return W.frames["FallensFlyoutsCaster" .. unitOf().index] end
+    -- what its key casts now, and what its bar button shows
+    local function next() return caster() and caster().attrs.spell end
+    local function shows() return unitOf().face:IsShown() and unitOf().face.texture or nil end
+    local function went(spell) fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", spell) end
+    local function buffs(unit, list)
+        W.buffs = W.buffs or {}
+        W.buffs[unit] = {}
+        for _, id in ipairs(list) do W.buffs[unit]["Spell " .. id] = true end
+        fire("UNIT_AURA", unit, { isFullUpdate = true })
+    end
+
+    -- as shipped its key opens it
+    local flyout = start()
+    check(not F.InOrder(flyout) and caster() == nil, "as shipped a flyout's key opens it, and nothing else is made")
+    tap("9")
+    check(unitOf().menu:IsShown(), "its key opens it")
+    tap("9")
+
+    -- turned on: its key is its caster's, which casts the first icon; its bar button shows that one
+    check(F.SetInOrder(flyout, true) == true and F.InOrder(flyout), "turned on for this flyout")
+    local name = caster() and caster():GetName()
+    check(name ~= nil and root().attrs["caster" .. unitOf().index] == name
+        and GetBindingAction("9", true) == "CLICK " .. name .. ":LeftButton" and next() == 9801 and shows() == 9801,
+        ("its key clicks a button of the addon's that casts the first icon, and the bar button shows it (%s, %s, %s)")
+        :format(tostring(GetBindingAction("9", true)), tostring(next()), tostring(shows())))
+    local casts = #W.casts
+    tap("9")
+    check(#W.casts == casts + 1 and W.casts[#W.casts] == "spell:9801" and not unitOf().menu:IsShown(),
+        "its key casts that one, and the flyout stays shut: " .. tostring(W.casts[#W.casts]))
+    -- the game says it went off: the next one is set
+    went(9801)
+    check(next() == 9802 and shows() == 9802, "cast, the next icon is set, and shown on the bar button: "
+        .. tostring(next()))
+    went(9802)
+    check(next() == 9803, "and the one after it")
+    went(9803)
+    check(next() == 9801, "after the last, the first again")
+    -- a cast of something else moves nothing
+    went(5555)
+    check(next() == 9801, "a cast of another spell moves nothing on")
+
+    -- with no friendly target the buffs are the player's: one the player has is passed over
+    buffs("player", { 9801 })
+    check(next() == 9802, "a buff the player has is passed over with no friendly target: " .. tostring(next()))
+    buffs("player", { 9801, 9802, 9803 })
+    check(next() == 9801, "with every one of them there, the one at its place is cast again: " .. tostring(next()))
+    buffs("player", {})
+
+    -- a friendly target: its buffs count, and the turn starts at the first again
+    went(9801)
+    W.target, W.friend = "friend", true
+    fire("PLAYER_TARGET_CHANGED")
+    check(next() == 9801, "a new target starts the turn at the first again: " .. tostring(next()))
+    buffs("target", { 9801, 9803 })
+    check(next() == 9802, "the target's buffs are passed over, not the player's: " .. tostring(next()))
+    -- a stronger buff of the kind under another name: the game's red words at the press pass that one over
+    buffs("target", { 9801 })
+    tap("9")
+    fire("UI_ERROR_MESSAGE", 0, SPELL_FAILED_AURA_BOUNCED)
+    check(next() == 9803, "the game refusing it for a stronger buff, the next one is set: " .. tostring(next()))
+    -- the same words long after a press are not that press's
+    fire("PLAYER_TARGET_CHANGED")
+    check(next() == 9802, "a new target: the one passed over for a stronger buff is cast again")
+    tap("9")
+    W.clock = W.clock + 5
+    fire("UI_ERROR_MESSAGE", 0, SPELL_FAILED_AURA_BOUNCED)
+    check(next() == 9802, "the game's words well after a press move nothing on")
+    -- an enemy target: the buffs are the player's
+    W.friend = nil
+    fire("PLAYER_TARGET_CHANGED")
+    buffs("player", { 9801 })
+    check(next() == 9802, "with an enemy targeted, the player's buffs count: " .. tostring(next()))
+    buffs("player", {})
+    W.target = nil
+    fire("PLAYER_TARGET_CHANGED")
+
+    -- In a fight: the game's own /castsequence, from the one next in turn round to the one before it. Nothing is
+    -- passed over in it.
+    went(9801)
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    local text = "reset=combat Spell 9802, Spell 9803, Spell 9801"
+    check(caster().attrs.type == "macro" and caster().attrs.macrotext == "/castsequence " .. text
+        and caster().attrs.spell == nil and shows() == 9802,
+        ("as a fight begins its key casts the game's own /castsequence, from the one that was next: %s"):format(
+        tostring(caster().attrs.macrotext)))
+    casts = #W.casts
+    tap("9")
+    check(#W.casts == casts + 1 and W.casts[#W.casts]:find("^macro") ~= nil and not unitOf().menu:IsShown(),
+        "in a fight its key casts by it, and the flyout stays shut")
+    W.sequence = { [text] = 2 }
+    went(9802)
+    flushAll()
+    check(shows() == 9803, "the bar button shows the one the game's /castsequence is at now: " .. tostring(shows()))
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard, W.sequence = nil, nil
+    check(caster().attrs.type == "spell" and caster().attrs.macrotext == nil and next() == 9803,
+        "the fight over, its key casts the one the fight's turn had come to: " .. tostring(next()))
+
+    -- the game's own names for the /castsequence: a rank by its rank where the name alone is another's; a macro has
+    -- no place in one
+    W.ranks = { [9802] = { "Fortitude", 1 }, [9803] = { "Fortitude", 2 } }
+    check(O.Named({ kind = "spell", id = 9803 }) == "Fortitude" and O.Named({ kind = "spell", id = 9802 })
+        == "Fortitude(Rank 1)" and O.Named({ kind = "item", id = 117 }) == "item:117"
+        and O.Named({ kind = "macro", id = 3 }) == nil,
+        "a spell is named as the game reads it, its rank where the name alone gives another, an item by its number")
+    W.ranks = nil
+
+    -- "Press another ability's key to shut a flyout": its key shuts an open flyout, as another ability's does
+    click(nine, true)
+    click(nine, false)
+    local opened = unitOf().menu:IsShown()
+    tap("9")
+    local stays = unitOf().menu:IsShown()
+    F.SetOther(true)
+    tap("9")
+    local shut = not unitOf().menu:IsShown()
+    click(nine, true)
+    click(nine, false)
+    tap("9")
+    F.SetOther(false)
+    check(opened and stays and not unitOf().menu:IsShown(),
+        "a click on its bar button still opens it; its key casts and leaves it open, or shuts it with that setting on")
+    check(shut, "with that setting on, its key pressed with the flyout open shuts it")
+
+    -- the status report says so
+    check(NS.FeedbackUI.Text(false):find("its key casts its icons in turn", 1, true) ~= nil,
+        "the status report says which flyout's key casts its icons in turn")
+
+    -- its own window: the box on the Advanced side, set at Okay, and Cancel leaves it
+    NS.Icon.Open(flyout)
+    local window, box = W.frames.FallensFlyoutsIconPopup, NS.Icon.advanced.order
+    local ticked = box:GetChecked()
+    box.checked = false
+    box.scripts.OnClick(box)
+    window:CancelButton_OnClick()
+    local cancelled = F.InOrder(flyout)
+    NS.Icon.Open(flyout)
+    box.checked = false
+    box.scripts.OnClick(box)
+    window:OkayButton_OnClick()
+    flyout = F.At("ActionButton9")
+    check(ticked and cancelled and not F.InOrder(flyout) and root().attrs["caster" .. unitOf().index] == nil
+        and GetBindingAction("9", true) ~= "CLICK " .. name .. ":LeftButton",
+        "its window's box shows it ticked; unticked and Cancel leaves it; unticked and Okay, its key is its own again")
+    tap("9")
+    check(unitOf().menu:IsShown(), "and its key opens it again")
+    tap("9")
+    NS.Icon.Open(flyout)
+    box.checked = true
+    box.scripts.OnClick(box)
+    window:OkayButton_OnClick()
+    check(F.InOrder(F.At("ActionButton9")) and next() ~= nil, "ticked and Okay, its key casts in turn again")
+    -- not changed in a fight
+    W.combat = true
+    local refused, why = F.SetInOrder(F.At("ActionButton9"), false)
+    W.combat = false
+    check(refused == false and why ~= nil and F.InOrder(F.At("ActionButton9")), "it is not changed in a fight")
+
+    -- as before this
+    start()
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    W.base["9"] = hadNine
+    if not hadPlaced then W.placed = nil end
+end
+
 -- what ships names nobody else's addon and nothing of the dev folder
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")
