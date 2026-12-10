@@ -35,7 +35,7 @@ local TEXT = {
     -- With the mouse: the grip at an open flyout's far end (UI/Turn.lua); in gamepad mode, the Controller page.
     turn = "To turn a flyout, open it and drag the arrows at its far end.",
     turnPad = "To turn a flyout, press \"Turn\" under \"Arrange a flyout\" on the Controller page of the settings.",
-    icon = "Right-click a flyout's bar button to give it an icon and a name of its own.",
+    icon = "Right-click a flyout's bar button for its icon, name, and settings of its own.",
     auto = "Each one keeps itself filled with what you have of that kind. Drag one onto an action bar, or click it "
         .. "and then a bar button.",
     -- Optional setup: the presets and the cooldown setting only; the rest is in the settings.
@@ -136,6 +136,7 @@ local function Build()
     optional:SetSize(row, 1)
     optional:Hide()
     frame.optional = optional
+    -- Each part under its own heading: opening and closing, flyout buttons, then presets.
     local words, F = ns.Arrange.TEXT, ns.Flyouts
     local function Tip(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -165,11 +166,14 @@ local function Build()
         box:SetScript("OnLeave", NoTip)
         return box
     end
+    -- Opening and closing: the settings page's boxes and slider, with its text and tips (Options/Arrange.lua).
     frame.closingHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     frame.closingHead:SetPoint("TOPLEFT", optional, "TOPLEFT")
     frame.closingHead:SetText(words.closing)
+    frame.hover = Box(words.hover, words.hoverTip, F.SetHover)
+    frame.hover:SetPoint("TOPLEFT", frame.closingHead, "BOTTOMLEFT", -4, -GAP / 4)
     frame.away = Box(words.away, words.awayTip, F.SetAway)
-    frame.away:SetPoint("TOPLEFT", frame.closingHead, "BOTTOMLEFT", -4, -GAP / 4)
+    frame.away:SetPoint("TOPLEFT", frame.hover, "BOTTOMLEFT")
     frame.other = Box(words.other, words.otherTip, F.SetOther)
     frame.other:SetPoint("TOPLEFT", frame.away, "BOTTOMLEFT")
     -- Close a flyout left open: a box like the other two, its slider under it, active only while ticked (W.Sync).
@@ -251,7 +255,8 @@ local function Fit()
     local height = TITLE + Tall(frame.make) + GAP + Tall(frame.turn) + GAP + Tall(frame.icon) + GAP
         + TOGGLE
     if frame.setupOpen then
-        height = height + GAP + Tall(frame.closingHead) + GAP / 4 + (frame.away:GetHeight() or 0)
+        height = height + GAP + Tall(frame.closingHead) + GAP / 4 + (frame.hover:GetHeight() or 0)
+            + (frame.away:GetHeight() or 0)
             + (frame.other:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0) + (frame.wait:GetHeight() or 0)
             + GAP + Tall(frame.buttonsHead) + GAP / 4 + (frame.last:GetHeight() or 0)
             + GAP + Tall(frame.presetsHead) + GAP / 2 + Tall(frame.auto) + GAP + Art.ICON + NAME_H
@@ -282,6 +287,7 @@ function W.Sync()
     if not frame then return end
     local F = ns.Flyouts
     frame.last:SetChecked(F.ShowLast())
+    frame.hover:SetChecked(F.Hover())
     frame.away:SetChecked(F.Away())
     frame.other:SetChecked(F.Other())
     -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked

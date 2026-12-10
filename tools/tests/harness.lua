@@ -70,6 +70,14 @@ end
 -- a sweep's star at a cooldown's end and its line going round: kept as last set
 function Frame:SetDrawBling(on) self.bling = on end
 function Frame:SetDrawEdge(on) self.edge = on end
+-- a line of words drawn larger or smaller than its font, as the client's SetTextScale does (1 as made)
+function Frame:SetTextScale(v) self.textScale = v end
+function Frame:GetTextScale() return self.textScale or 1 end
+-- a sweep's numbers: a line of words of its own, made with the sweep (the client's GetCountdownFontString)
+function Frame:GetCountdownFontString()
+    self.countdown = self.countdown or setmetatable({ scripts = {}, attrs = {}, shown = true }, Frame)
+    return self.countdown
+end
 -- a button's look, pressed or not: kept as last set (the game's own key press sets it on its bar button)
 function Frame:SetButtonState(state) self.state = state end
 function Frame:GetButtonState() return self.state or "NORMAL" end
@@ -1716,7 +1724,7 @@ local function boot(alone)
     }
     W.env = setmetatable({}, { __index = function(t, k)
         if k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt"
-            or k == "beats" or k == "beatMods" or k == "otherkey" then
+            or k == "beats" or k == "beatMods" or k == "otherkey" or k == "hovered" then
             return rawget(t, k)
         end
         -- `pressed` is a local of the snippet run at a drag's start, and never set in any other
@@ -1790,6 +1798,35 @@ end
 -- a state handler's snippet for one of its states (the client's SecureHandler_StateOnAttributeChanged)
 function RunStateSnippet(frame, body, stateid, value)
     secureRun(frame, body, "self, stateid, newstate", frame, stateid, value)
+end
+-- The mouse moved onto a frame from off it (none: onto the world). As the client does (SecureHandlers.lua,
+-- Wrapped_OnEnter): the frame it was on is told it has gone; then a wrap of the new frame's OnEnter is run as secure
+-- code, for such a movement only and on a frame protected of itself, then the frame's own script. A frame shown or
+-- moved under a mouse at rest is told nothing (`motion` false): this is never run for that.
+function mouseEnter(frame)
+    local was = W.under
+    if was == frame then return end
+    if was and was.scripts.OnLeave then was.scripts.OnLeave(was, true) end
+    W.under = frame
+    if not (frame and frame:IsVisible()) then return end
+    local wrap = frame.wraps and frame.wraps.OnEnter
+    if wrap and frame.protected then
+        if secureRun(frame, wrap.before, "self, owner", frame, wrap.header) == false then return end
+    end
+    if frame.scripts.OnEnter then frame.scripts.OnEnter(frame, true) end
+end
+-- A wrapped mouse script reads back as a restricted closure addon code may not call.
+-- Secure code runs it as Wrapped_OnEnter does: the wrap's snippet, then the frame's own script.
+function Frame:GetScript(k)
+    local wrap = (k == "OnEnter" or k == "OnLeave") and self.wraps and self.wraps[k]
+    if not wrap then return self.scripts[k] end
+    return function(frame, motion, ...)
+        if not W.secure then error("Cannot call restricted closure from insecure code", 2) end
+        if motion and (not W.combat or frame.protected) then
+            if secureRun(frame, wrap.before, "self, owner", frame, wrap.header) == false then return end
+        end
+        if frame.scripts[k] then return frame.scripts[k](frame, motion, ...) end
+    end
 end
 -- a frame's own snippet, run by secure code (the client's RunAttribute)
 function Frame:RunAttribute(attribute)
