@@ -1649,6 +1649,11 @@ local COOL_SHADE = 0.64
 -- the most an icon's corner says in digits, and what stands for more
 local COUNT_MOST, COUNT_OVER = 999, "*"
 local READY, NO_POWER, UNUSABLE = { 1, 1, 1 }, { 0.5, 0.5, 1 }, { 0.4, 0.4, 0.4 }
+-- the red of a flyout that cannot be used as it stands (F.HelpHarmBroken, Core/Order.lua): over its bar button's
+-- picture and each of its icons
+-- (kept on F: the file's own chunk has no local variables to spare)
+F.BROKEN = { 1, 0.2, 0.2 }
+function F.Broken(flyout) return F.HelpHarmBroken ~= nil and F.HelpHarmBroken(flyout) == true end
 -- how often an open flyout asks its icons' range, as the bars asked theirs; the dot the game shows
 -- for the range of a bar button with no key
 local RANGE_EVERY, RANGE_DOT = 0.2, RANGE_INDICATOR or "\226\151\143"
@@ -1904,11 +1909,17 @@ do
         local host = unit.host
         local hot = host and host.HotKey
         if type(hot) ~= "table" or type(hot.SetVertexColor) ~= "function" then hot = nil end
-        local entry = hot and unit.hushedOn == host and unit.face:IsShown() and F.LastEntry(unit)
-        if unit.faceRanged and (not entry or unit.faceHot ~= hot) then GiveRange(unit) end
-        if not entry then return end
-        local kind, id = Casts(entry)
-        unit.faceFar = Far(kind, id, F.FaceUnit and F.FaceUnit(unit) or "target")
+        -- one that cannot be used as it stands: its key red, as a bar button's that cannot reach its target
+        local broken = hot ~= nil and unit.face:IsShown() and F.Broken(unit.flyout)
+        local entry = not broken and hot and unit.hushedOn == host and unit.face:IsShown() and F.LastEntry(unit)
+        if unit.faceRanged and (not (entry or broken) or unit.faceHot ~= hot) then GiveRange(unit) end
+        if not (entry or broken) then return end
+        if broken then
+            unit.faceFar, unit.faceClear = true, nil
+        else
+            local kind, id = Casts(entry)
+            unit.faceFar = Far(kind, id, F.FaceUnit and F.FaceUnit(unit) or "target")
+        end
         unit.faceRanged, unit.faceHost, unit.faceHot = true, host, hot
         keyOf[hot] = unit
         if not hooked[hot] then
@@ -1981,6 +1992,11 @@ local function State(unit)
             frame.cooldown:SetHideCountdownNumbers(not numbers)
             Sweep(frame.cooldown, kind, id)
             frame.clear = Dim(frame.icon, kind, id)
+            -- one that cannot be used as it stands: each icon red, over whatever the game's dimming gave it
+            if F.Broken(unit.flyout) then
+                frame.icon:SetVertexColor(F.BROKEN[1], F.BROKEN[2], F.BROKEN[3])
+                frame.clear = false
+            end
             Count(frame.count, kind, id)
         end
     end
@@ -2577,6 +2593,11 @@ local function Face(unit)
     local host, face = unit.host, unit.face
     local last = host and F.LastEntry(unit)
     local icon = host and ((last and F.Icon(last)) or (unit.flyout and unit.flyout.icon))
+    -- one that cannot be used as it stands: the button's own picture, to be drawn red over it (F.LastLook)
+    if host and not icon and F.Broken(unit.flyout) then
+        local lead = unit.flyout.main or unit.flyout.entries[1]
+        icon = lead and F.Icon(lead) or nil
+    end
     if unit.mask then
         face:RemoveMaskTexture(unit.mask)
         unit.mask = nil
@@ -5250,7 +5271,11 @@ do
             cool:Clear()
             cool:Hide()
             count:Hide()
-            unit.face:SetVertexColor(1, 1, 1)
+            if F.Broken(unit.flyout) then
+                unit.face:SetVertexColor(F.BROKEN[1], F.BROKEN[2], F.BROKEN[3])
+            else
+                unit.face:SetVertexColor(1, 1, 1)
+            end
             F.FaceRange(unit)
             return
         end

@@ -5226,30 +5226,90 @@ do
             .. "the unit it lands on: an enemy out of reach, a friend under the mouse in reach (the game coloring it "
             .. "red for its slot), that friend out of reach, no target; then not its own: " .. table.concat(got, " "))
     end
-    -- a third icon: no longer qualifies; its key opens it again, and it stays ticked for when it does
+    -- A third icon dropped in. It may be, for setting the flyout up, but the flyout cannot be used as it stands: its
+    -- key still goes to its caster, which casts nothing and says why in red; its bar button's picture and key and
+    -- each of its icons are red; and its tooltip says why. His words (2026-12-10): "make the entire flyout, including
+    -- the base button, red and brick it so it can't be used once that's done until it's rectified", "allowing dropping
+    -- in and whatnot might be better for the sake of organizing and setting up", and of a key that opened the flyout
+    -- meanwhile: "that sounds like a recipe for disaster, and people thinking the addon is bugged. a red key is much
+    -- more clear."
+    local bar = W.frames.ActionButton10
+    local hadKey = W.base["0"]
+    bar.HotKey = bar:CreateFontString()
+    bar.HotKey:SetText("0")
+    W.base["0"] = "ACTIONBUTTON10"
+    rebound()
     stack("ActionButton10", 9813)
     for _ = 1, 4 do flushAll() end
     flyout = F.At("ActionButton10")
-    check(F.HelpHarm(flyout) and not F.HelpHarmOn(flyout) and root().attrs["caster" .. unitOf().index] == nil,
-        "a third icon: it no longer qualifies, its key opens it again, and it stays ticked")
-    -- its window: the box grayed with three; with two, ticking the other way its key casts unticks it
+    local function red(region)
+        local c = region and region.color
+        return c ~= nil and c[1] == 1 and c[2] == 0.2 and c[3] == 0.2
+    end
+    local function keyRed()
+        local c = bar.HotKey.color
+        return c ~= nil and c[1] == RED_FONT_COLOR:GetRGB() and c[2] == select(2, RED_FONT_COLOR:GetRGB())
+    end
+    local function tipSays()
+        W.tipLines = nil
+        bar.scripts.OnEnter(bar)
+        local said = false
+        for _, line in ipairs(W.tipLines or {}) do
+            if line[1] == F.HELP_HARM_BROKEN and line[2] == 1 and line[3] < 0.2 then said = true end
+        end
+        bar.scripts.OnLeave(bar)
+        return said
+    end
+    local casts, errors = #W.casts, #W.errors
+    tap("0")
+    local dead = #W.casts == casts and #W.errors == errors + 1 and W.errors[#W.errors] == F.HELP_HARM_BROKEN
+    check(F.HelpHarm(flyout) and not F.HelpHarmOn(flyout) and F.HelpHarmBroken(flyout) and F.KeyCasts(flyout)
+        and root().attrs["caster" .. unitOf().index] == caster():GetName() and caster().attrs.type == nil
+        and caster().attrs.ffhh == nil and dead,
+        "a third icon: it stays ticked and its key still goes to its caster, which casts nothing and says why in red: "
+        .. tostring(W.errors[#W.errors]))
+    -- the game coloring the key for its slot leaves it red
+    bar.HotKey:SetVertexColor(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB())
+    local held = keyRed()
+    mouse(bar)
+    local shownRed, icons = unitOf().menu:IsShown(), 0
+    for _, frame in ipairs(unitOf().entries) do
+        if frame.entry and red(frame.icon) then icons = icons + 1 end
+    end
+    mouse(bar)
+    check(unitOf().face:IsShown() and red(unitOf().face) and held and shownRed and icons == 3 and tipSays(),
+        ("its bar button's picture and key are red, a click still opens it with each of its %d icons red, and its "
+        .. "tooltip says why in red"):format(icons))
+    -- its window: with three the box is ticked and can be unticked; the in-turn box is out of use beside it
     NS.Icon.Open(flyout)
     local box = NS.Icon.advanced.helpHarm
-    local grayed = not box:IsEnabled() and box:GetChecked()
+    local canUntick = box:IsEnabled() and box:GetChecked() and not NS.Icon.advanced.order:IsEnabled()
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    -- the third taken out again: as before, with nothing red
     for i, entry in ipairs(flyout.entries) do
         if entry.id == 9813 then F.Remove(flyout, i) end
     end
     for _ = 1, 4 do flushAll() end
     flyout = F.At("ActionButton10")
+    casts = #W.casts
+    tap("0")
+    local again = W.casts[#W.casts] == "spell:Spell 9811@player" and #W.casts == casts + 1
+    check(canUntick and F.HelpHarmOn(flyout) and told(caster()) and again and not red(unitOf().face) and not keyRed()
+        and not tipSays(),
+        "with three its box can be unticked; the third taken out, its key casts again and nothing is red: "
+        .. tostring(W.casts[#W.casts]))
+    bar.HotKey = nil
+    W.base["0"] = hadKey
+    rebound()
+    for _ = 1, 2 do flushAll() end
     NS.Icon.Open(flyout)
     local usable = box:IsEnabled() and box:GetChecked() and not NS.Icon.advanced.order:IsEnabled()
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
     F.SetInOrder(flyout, true)
     local unticked = not F.HelpHarm(F.At("ActionButton10")) and F.InOrder(F.At("ActionButton10"))
     F.SetInOrder(F.At("ActionButton10"), false)
-    check(grayed and usable and unticked and F.HelpHarmOn(F.At("ActionButton10")) == false,
-        "its window: grayed with three icons; with two usable, and the in-turn box grayed; turning in turn on unticks it")
+    check(usable and unticked and F.HelpHarmOn(F.At("ActionButton10")) == false,
+        "its window: with two usable, and the in-turn box grayed; turning in turn on unticks it")
     -- not changed in a fight
     W.combat = true
     local refused = F.SetHelpHarm(F.At("ActionButton10"), true)

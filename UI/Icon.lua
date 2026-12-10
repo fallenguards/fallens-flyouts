@@ -1510,11 +1510,12 @@ local function BuildParts(content)
     -- the boxes of what its key does, as the flyout stands: its key pressed again is nothing to one whose key casts
     function advanced.KeyBoxes()
         order:SetChecked(F.InOrder(target))
-        advanced.Usable(order, not F.HelpHarmOn(target))
+        advanced.Usable(order, not F.HelpHarm(target))
         soonest:SetChecked(F.Soonest(target))
         advanced.Usable(soonest, F.InOrder(target))
         helpHarm:SetChecked(F.HelpHarm(target))
-        advanced.Usable(helpHarm, not F.InOrder(target) and F.HelpHarmSpells(target) ~= nil)
+        -- (ticked, it can always be unticked: one that no longer holds its two spells is put right that way too)
+        advanced.Usable(helpHarm, not F.InOrder(target) and (F.HelpHarmSpells(target) ~= nil or F.HelpHarm(target)))
         advanced.sets.twice:SetEnabled(not F.KeyCasts(target))
     end
 
@@ -1739,10 +1740,18 @@ do
         local mode, title = F.TipMode(flyout), flyout.name
         if type(title) ~= "string" or title == "" then title = nil end
         local last = mode == "ability" and unit and F.LastEntry(unit)
+        -- A flyout that cannot be used as it stands (help or harm without its two spells: its button is red and its
+        -- key casts nothing, Core/Order.lua) says why in red, last of its tooltip's own lines and whatever the tooltip.
+        local broken = F.HelpHarmBroken ~= nil and F.HelpHarmBroken(flyout) and F.HELP_HARM_BROKEN or nil
         if mode == "name" then
             -- the name alone, as the game shows a macro that has only an icon; none, and no tooltip at all
-            if not title then return tip:Hide() end
-            tip:SetText(title)
+            if not title and not broken then return tip:Hide() end
+            if title then
+                tip:SetText(title)
+            else
+                tip:SetText(broken, 1, 0.125, 0.125, 1, true)
+                broken = nil
+            end
         elseif mode == "text" then
             if title then
                 tip:SetText(title)
@@ -1753,10 +1762,12 @@ do
         elseif last then
             F.FillTip(tip, last)
         end
+        local said = broken ~= nil or (mode == "name" and not title)
+        if broken then tip:AddLine(broken, 1, 0.125, 0.125, true) end
         -- the mouse's way is open in a fight too; the pad's (Edit Flyout) is out of one only
         local pad = F.PadInUse()
         if not (ns.Profiles and ns.Profiles.Hints()) or (pad and InCombatLockdown()) then
-            if mode ~= "ability" or last then tip:Show() end
+            if mode ~= "ability" or last or said then tip:Show() end
             return
         end
         tip:AddLine(pad and HINT.pad or HINT.mouse, GRAY, GRAY, GRAY, true)

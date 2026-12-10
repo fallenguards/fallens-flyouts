@@ -761,7 +761,8 @@ do
             flyout.auto and ("; fills itself (" .. tostring(flyout.auto) .. ")") or "",
             F.Sleeps(flyout) and "; on another page of its bar" or "",
             F.InOrder(flyout) and "; its key casts its icons in turn" or "",
-            F.HelpHarmOn(flyout) and "; its key casts help or harm" or "",
+            F.HelpHarmOn(flyout) and "; its key casts help or harm"
+                or (F.HelpHarmBroken(flyout) and "; help or harm without its two spells, its key casts nothing" or ""),
             #sets > 0 and ("; its own settings: " .. table.concat(sets, ", ")) or "")
     end
 
