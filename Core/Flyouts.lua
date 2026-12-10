@@ -2217,7 +2217,7 @@ function Labels(unit)
     local style = pad and PadStyle()
     -- with "Show keys on flyout icons" off, none: in Quick Keybind Mode all the same (F.ShowKeys)
     local shown = F.ShowKeys(unit.flyout) or (ns.Keys ~= nil and ns.Keys.On())
-    local scale = F.WordScale(unit.flyout)
+    local scale = F.WordScale(unit.flyout, unit.entries[1], unit.host)
     for i, frame in ipairs(unit.entries) do
         local pick = shown and unit.picks[i]
         local text, symbol = "", false
@@ -4133,16 +4133,30 @@ function F.Size(flyout)
     return math.max(SIZE_MIN, math.min(SIZE_MAX, size))
 end
 
--- The words on a flyout's icons (its key, its count and its cooldown's numbers) as large as those on the bar buttons
--- beside it at most: a flyout larger than the game's own grows its icons, and their words stay the size they are at
--- 100%. A flyout smaller than the game's own has them smaller with its icons, as now. Players' asks: (issue 3) "when
--- increasing the icons's size to match action bar size, the text count on the icons (bottom right of a button)
--- increases as well, which does not make it look coherent to wow's UI"; (issue 4) "to be able to adjust the font
--- size of the i.e. CD Timer", both with flyouts at 150%. The whole flyout is drawn larger by its scale (Lay): its
--- words are drawn smaller again by as much, by the game's own text scale.
-function F.WordScale(flyout) return math.min(1, 1 / F.Size(flyout)) end
+-- Icon text scale, as the bar button draws its own scaled to the icon; never larger than the button's.
+-- With no button to go by (asleep off view), no larger than at the game's own flyout size.
+function F.WordScale(flyout, frame, host)
+    local iw, hw = frame and frame:GetWidth(), host and host:GetWidth()
+    local ie, he = frame and frame:GetEffectiveScale(), host and host:GetEffectiveScale()
+    if iw and hw and ie and he and iw > 0 and hw > 0 and ie > 0 and he > 0 then return math.min(he / ie, iw / hw) end
+    return math.min(1, 1 / F.Size(flyout))
+end
+-- Copies the bar button's font for a text line it has: bar addons or the client may draw it larger.
+function F.Lettering(words, theirs)
+    if not (words and words.SetFont and theirs and theirs.GetFont) then return end
+    local ok, file, size, flags = pcall(theirs.GetFont, theirs)
+    if ok and type(file) == "string" and type(size) == "number" and size > 0 then
+        words:SetFont(file, size, flags or "")
+    end
+end
 function F.Words(frame)
-    local scale = F.WordScale(frame.flyout)
+    local unit = frame.flyout and Run(frame.flyout).unit
+    local host = unit and unit.host
+    local scale = F.WordScale(frame.flyout, frame, host)
+    if host then
+        F.Lettering(frame.key, host.HotKey)
+        F.Lettering(frame.count, host.Count)
+    end
     for _, words in ipairs({ frame.key, frame.count }) do
         if words.SetTextScale then words:SetTextScale(scale) end
     end
