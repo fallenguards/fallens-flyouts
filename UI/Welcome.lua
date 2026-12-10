@@ -649,6 +649,39 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.5.0", date = "2026-12-10", parts = {
+        { name = "Added", items = {
+            "\"Your Flyouts\", a new page of the settings, lists every flyout you have made, under General, " ..
+                "your class, or your character. Drag one from there onto any character's bars, or hover it for " ..
+                "the x that deletes it.",
+            "Export and Import on \"Your Flyouts\" turn the flyouts you pick into a code, to take to another " ..
+                "computer or give to someone.",
+            "A new setting, \"Open a flyout on mouseover\". A flyout opened this way closes when the mouse " ..
+                "leaves, and a click on its button keeps it open.",
+            "A new setting, \"Show keys on flyout icons\", hides the keys on flyout icons.",
+            "A new setting, \"Right-click window opacity\".",
+            "A flyout's \"Advanced settings\" tab now has its own choice for every setting, each starting on " ..
+                "\"Default\".",
+            "A new setting, \"Its key casts its icons in turn\", in a flyout's \"Advanced settings\" tab, skips " ..
+                "buffs you already have.",
+        } },
+        { name = "Changed", items = {
+            "Profiles now hold only the settings, under \"Profile\" on the General page. Flyouts are no longer " ..
+                "in profiles: every one is on \"Your Flyouts\", and each character keeps its own on its bars.",
+            "A flyout no longer moves to another button that holds the same ability.",
+            "The key, count, and cooldown timer on flyout icons now match the bar button's, scaled to the " ..
+                "icon.",
+            "The right-click window is now nearly opaque.",
+            "The turn grip shows the game's four arrows on Forever too.",
+        } },
+        { name = "Fixed", items = {
+            "Festering Strike (Retail), and any other spell that turns into another, now casts from a flyout.",
+            "A mount in a flyout now summons.",
+            "Items in a flyout no longer show gray with no count when opened soon after logging in.",
+            "The right-click window now opens and closes without a hitch.",
+            "Pressing a flyout's turn grip no longer shuts it when \"Click elsewhere to shut a flyout\" is on.",
+        } },
+    } },
     { version = "1.4.0", date = "2026-12-08", parts = {
         { name = "Added", items = {
             "A new setting, \"Press another ability's key to shut a flyout\", shuts an open flyout when you " ..
