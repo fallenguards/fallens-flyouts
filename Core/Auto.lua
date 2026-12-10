@@ -455,7 +455,7 @@ local function Make(kind)
     return nil
 end
 
--- The flyout of a kind in the profile in use, made if it is not there. It
+-- The flyout of a kind on this character's bars, made if it is not there. It
 -- sits wherever its macro is on the bars, as any flyout sits with its ability.
 local function Flyout(kind, name)
     local list = F.List()
@@ -463,6 +463,16 @@ local function Flyout(kind, name)
     for _, flyout in ipairs(list) do
         if flyout.auto == kind.id then
             flyout.main = { kind = "macro", id = name }
+            return flyout
+        end
+    end
+    -- One of the kind in Your Flyouts already, of another character's bars: that one, on these bars too, so that a kind
+    -- is one flyout there and not one for each character.
+    for _, flyout in ipairs(ns.Profiles.Library()) do
+        if flyout.auto == kind.id then
+            flyout.main = { kind = "macro", id = name }
+            flyout.host, flyout.slot, flyout.at = "", nil, nil
+            list[#list + 1] = flyout
             return flyout
         end
     end

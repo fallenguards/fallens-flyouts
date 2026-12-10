@@ -1,15 +1,29 @@
 local _, ns = ...
--- luacheck: read globals geterrorhandler
+-- luacheck: read globals geterrorhandler LOCALIZED_CLASS_NAMES_MALE LOCALIZED_CLASS_NAMES_FEMALE
+-- luacheck: read globals MAX_ACCOUNT_MACROS time
 
--- Named sets of flyouts. Each character picks one.
+-- Every flyout the player has made, in one list for the whole account (Your Flyouts), and where each character
+-- has put them on its bars. A flyout is listed under General, its class or its character by what it holds, never
+-- asked: an equipment set, an outfit or a macro of the character's own is the character's; a spell is the class's;
+-- the rest (items, toys, mounts, pets) every character's. A flyout can be listed elsewhere by choice. Being listed
+-- puts it on no bars: a character has a flyout on its bars only where it put it.
+-- His words (2026-12-10): "what i really meant was like a grid of all your flyouts. and ability to have both
+-- general, and char specific, class specific", "would be cumbersome to make ppl decide this every time they make a
+-- flyout", and of the profiles this replaces: "im genuinely confused what our profiles even do".
+-- The settings are the account's (each flyout keeps settings of its own besides).
 local P = {}
 ns.Profiles = P
 
-local ALL = "Default"
-local NAME_MAX = 32
-local FIGHT = "Profiles change only out of a fight."
 local db, me
 local listeners = {}
+-- this character's flyouts on its bars (what the rest of the addon calls the list), and the view of the settings
+-- it reads them through
+local list, view = {}, nil
+-- the flyouts known to be in the library already
+local listed = {}
+local SCOPES = { general = true, class = true, char = true }
+-- what only one character can use: its equipment sets, its outfits, its macros
+local CHAR_KINDS = { equipmentset = true, outfit = true, macro = true }
 
 -- the addon sets it: true while changes must wait
 P.Busy = function() return false end
@@ -20,21 +34,16 @@ local function Copy(v)
     for k, item in pairs(v) do out[k] = Copy(item) end
     return out
 end
-
-local function Fresh() return { flyouts = {} } end
-
-local function Sound(profile)
-    return type(profile) == "table" and type(profile.flyouts) == "table"
-end
+P.Copy = Copy
 
 local function Record() return db.chars[me.id] end
 
 -- a listener that fails is reported; the rest are still told
 local function Fire()
-    for _, fn in ipairs(listeners) do xpcall(fn, geterrorhandler(), P.Data(), P.Active()) end
+    for _, fn in ipairs(listeners) do xpcall(fn, geterrorhandler(), view) end
 end
 
--- fn(data, name) after the profile in use changes
+-- fn(data) after this character's flyouts are laid out anew from the saved data (an import, a test's swap)
 function P.OnChange(fn) listeners[#listeners + 1] = fn end
 
 -- the client may give no realm: then the name alone
@@ -43,14 +52,15 @@ function P.Own()
     return me.name
 end
 function P.Class() return me.class end
-function P.Everyone() return ALL end
-function P.Active() return Record().profile end
+function P.ClassToken() return me.classToken end
+function P.Me() return me end
 -- this character's own saved record: what is true of it alone
 function P.Mine() return Record() end
-function P.Data() return db.profiles[P.Active()] end
+-- this character's flyouts and the account's settings, read and written as one table
+function P.Data() return view end
 
 -- Whether the addon's tooltips end with a hint in gray of what a click or a button does there: for the
--- whole account, as what a player knows does not change with the profile. On unless turned off.
+-- whole account, as what a player knows does not change with the settings. On unless turned off.
 function P.Hints() return not (db and db.hintsOff) end
 function P.SetHints(on)
     if not db then return false end
@@ -58,161 +68,282 @@ function P.SetHints(on)
     return true
 end
 
--- the three every character is offered
-local function Standard()
-    return { { name = P.Own(), kind = "own" }, { name = P.Class(), kind = "class" }, { name = ALL, kind = "all" } }
+-- a class's own word for it ("DRUID"), from its name in the client's language; nil for a word no class goes by
+local TOKENS = { WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true, DEATHKNIGHT = true,
+    SHAMAN = true, MAGE = true, WARLOCK = true, MONK = true, DRUID = true, DEMONHUNTER = true, EVOKER = true }
+local function Token(name)
+    if type(name) ~= "string" then return nil end
+    for _, names in ipairs({ LOCALIZED_CLASS_NAMES_MALE, LOCALIZED_CLASS_NAMES_FEMALE }) do
+        if type(names) == "table" then
+            for token, shown in pairs(names) do
+                if shown == name then return token end
+            end
+        end
+    end
+    local word = name:upper():gsub("%s", "")
+    return TOKENS[word] and word or nil
+end
+P.Token = Token
+
+-- a name no other flyout has, kept with it for good: what each character's placing of it goes by
+local made = 0
+local function NewId()
+    made = made + 1
+    local now = type(time) == "function" and time() or 0
+    return ("%x-%x-%x"):format(now, made, math.random(0, 0xFFFFFF))
 end
 
--- "own", "class" or "all" for this character's three
-function P.Kind(name)
-    for _, entry in ipairs(Standard()) do
-        if entry.name == name then return entry.kind end
+local function Sound(flyout)
+    return type(flyout) == "table" and type(flyout.entries) == "table"
+end
+
+-- in the library, with a name of its own and whose it is: one made on this character's bars is taken in so
+local function Adopt(flyout)
+    if listed[flyout] then return end
+    if type(flyout.uid) ~= "string" then flyout.uid = NewId() end
+    flyout.class = flyout.class or me.classToken
+    flyout.owner = flyout.owner or me.id
+    db.library[#db.library + 1] = flyout
+    listed[flyout] = true
+end
+
+P.Adopt = Adopt
+
+-- every flyout, those made on the bars since the last look included
+function P.Library()
+    if not db then return {} end
+    for _, flyout in ipairs(list) do Adopt(flyout) end
+    return db.library
+end
+
+-- whether this character has it on its bars
+function P.Placed(flyout)
+    for _, own in ipairs(list) do
+        if own == flyout then return true end
+    end
+    return false
+end
+
+-- Where it is listed by what it holds. A macro of the account's own (in the game's General Macros) is any
+-- character's; one of the character's own, or one this character cannot find, is the character's.
+local function AccountMacro(entry)
+    local find = ns.Macros and ns.Macros.Find
+    local place = find and find(entry)
+    local most = tonumber(MAX_ACCOUNT_MACROS) or 120
+    return type(place) == "number" and place <= most
+end
+function P.ScopeBy(flyout)
+    if flyout.auto then return "general" end
+    local scope = "general"
+    local function Look(entry)
+        if type(entry) ~= "table" then return end
+        if CHAR_KINDS[entry.kind] and not (entry.kind == "macro" and AccountMacro(entry)) then scope = "char" end
+        if entry.kind == "spell" and scope == "general" then scope = "class" end
+    end
+    Look(flyout.main)
+    for _, entry in ipairs(flyout.entries or {}) do Look(entry) end
+    return scope
+end
+-- where it is listed: its own choice, else by what it holds
+function P.Scope(flyout)
+    if SCOPES[flyout.scope] then return flyout.scope end
+    return P.ScopeBy(flyout)
+end
+-- listed elsewhere by choice; nil lists it by what it holds again
+function P.SetScope(flyout, scope)
+    if scope ~= nil and not SCOPES[scope] then return false end
+    Adopt(flyout)
+    flyout.scope = scope
+    -- the class or the character it is listed for is the one choosing
+    if scope == "class" then flyout.class = me.classToken end
+    if scope == "char" then flyout.owner = me.id end
+    return true
+end
+
+-- The flyouts this character can see, by where they are listed: General, its class's, its own. One on this
+-- character's bars is in its list whatever character or class it was made on.
+function P.Views()
+    local general, class, char = {}, {}, {}
+    local here = {}
+    for _, flyout in ipairs(list) do here[flyout] = true end
+    for _, flyout in ipairs(P.Library()) do
+        local scope = P.Scope(flyout)
+        if scope == "general" then
+            general[#general + 1] = flyout
+        elseif scope == "class" then
+            if here[flyout] or flyout.class == me.classToken then class[#class + 1] = flyout end
+        elseif here[flyout] or flyout.owner == me.id then
+            char[#char + 1] = flyout
+        end
+    end
+    return general, class, char
+end
+
+-- gone from the library, and so from every character's bars
+function P.Remove(flyout)
+    if type(flyout) ~= "table" then return end
+    for i = #db.library, 1, -1 do
+        if db.library[i] == flyout then table.remove(db.library, i) end
+    end
+    listed[flyout] = nil
+    for i = #list, 1, -1 do
+        if list[i] == flyout then table.remove(list, i) end
     end
 end
 
--- the three first, then the rest by name
-function P.Names()
-    local out, seen, rest = Standard(), {}, {}
-    for _, entry in ipairs(out) do
-        entry.made = db.profiles[entry.name] ~= nil
-        seen[entry.name] = true
+-- Where this character has each of its flyouts, kept for its next login; one taken off its bars is no longer
+-- kept as placed. Read at the logout, before the game keeps the saved data.
+function P.Sync()
+    if not db then return end
+    P.Library()
+    local placed = {}
+    for _, flyout in ipairs(list) do
+        if flyout.uid then placed[flyout.uid] = { host = flyout.host, slot = flyout.slot, at = flyout.at } end
     end
-    for name in pairs(db.profiles) do
-        if not seen[name] then rest[#rest + 1] = name end
-    end
-    table.sort(rest, function(a, b) return a:lower() < b:lower() end)
-    for _, name in ipairs(rest) do out[#out + 1] = { name = name, made = true } end
-    return out
+    Record().placed = placed
 end
 
--- the characters on a profile, by name
-function P.Users(name)
+-- this character's list, laid out from the library and where it put each
+local function Build()
+    listed = {}
+    for i = #db.library, 1, -1 do
+        if not Sound(db.library[i]) then table.remove(db.library, i) end
+    end
+    list = {}
+    local placed = type(Record().placed) == "table" and Record().placed or {}
+    for _, flyout in ipairs(db.library) do
+        listed[flyout] = true
+        local spot = type(flyout.uid) == "string" and placed[flyout.uid]
+        if type(spot) == "table" then
+            flyout.host, flyout.slot, flyout.at = spot.host, spot.slot, spot.at
+            list[#list + 1] = flyout
+        end
+    end
+    view = setmetatable({ flyouts = list }, {
+        __index = function(_, key) return db.settings[key] end,
+        __newindex = function(_, key, value) db.settings[key] = value end,
+    })
+end
+
+-- What a player can have made of a flyout of their own: its name, picture, tooltip, shape, controller's cross and
+-- each setting of its own, as one line to tell two apart by
+local OWN_FIELDS = { "name", "icon", "tip", "tipMode", "face", "side", "run", "mid", "scope", "showLast" }
+local function Made(flyout)
     local out = {}
+    for _, key in ipairs(OWN_FIELDS) do out[#out + 1] = tostring(flyout[key]) end
+    local sets = {}
+    for key, value in pairs(type(flyout.sets) == "table" and flyout.sets or {}) do
+        sets[#sets + 1] = tostring(key) .. "=" .. tostring(value)
+    end
+    table.sort(sets)
+    out[#out + 1] = table.concat(sets, ",")
+    return table.concat(out, "|")
+end
+
+-- A kind that fills itself is one flyout for every character. Two of a kind (each profile had its own before the
+-- list, 2026-12-10, and his account came out of it with two Food flyouts) become the first, placed wherever either was,
+-- when nothing was made of either that the other lacks; one with a name, a picture or a setting of its own that the
+-- first has not stays as it is, so that nothing a player made is lost by the change. His words (2026-12-10): "we arent
+-- gonna be deleting stuff ppl have when they update right? on bars or otherwise?"
+local function OneOfEachKind()
+    local first = {}
+    for i = 1, #db.library do
+        local flyout = db.library[i]
+        local kind = type(flyout) == "table" and flyout.auto
+        if kind and first[kind] == nil then first[kind] = flyout end
+    end
+    for i = #db.library, 1, -1 do
+        local flyout = db.library[i]
+        local keep = type(flyout) == "table" and flyout.auto and first[flyout.auto]
+        if keep and keep ~= flyout and Made(keep) == Made(flyout) then
+            for _, record in pairs(db.chars) do
+                local placed = type(record) == "table" and record.placed
+                if type(placed) == "table" and flyout.uid and placed[flyout.uid] then
+                    if keep.uid and not placed[keep.uid] then placed[keep.uid] = placed[flyout.uid] end
+                    placed[flyout.uid] = nil
+                end
+            end
+            table.remove(db.library, i)
+        end
+    end
+end
+
+-- laid out anew from the saved data, and everything told
+function P.Reload()
+    Build()
+    Fire()
+end
+
+-- Profiles became the library (2026-12-10), once: each profile's flyouts are each a flyout of the library,
+-- placed for every character that was on that profile where it stood, and listed by what it holds for the class
+-- and the character the profile was of. The settings are those of the profile this character was on. The
+-- profiles stay in the saved data as they were, for an older release of the addon to read.
+local function Migrate()
+    db.library, db.settings = {}, {}
+    local users, names = {}, {}
+    for id, record in pairs(db.chars) do
+        if type(record) == "table" and type(record.profile) == "string" then
+            users[record.profile] = users[record.profile] or {}
+            table.insert(users[record.profile], id)
+            if record.name then names[id] = record.name end
+        end
+    end
+    local copies = {}
+    for name, profile in pairs(db.profiles) do
+        local on = users[name] or {}
+        table.sort(on)
+        -- the profile's own character, if it was one's own; else the first on it; else this one
+        local owner
+        for id, char in pairs(names) do
+            if name == char or name:find(char .. " - ", 1, true) == 1 then owner = id end
+        end
+        owner = owner or on[1] or me.id
+        local record = db.chars[owner]
+        local class = record and Token(record.class) or Token(name) or me.classToken
+        if record and record.classToken then class = record.classToken end
+        copies[name] = {}
+        for _, flyout in ipairs(profile.flyouts) do
+            if Sound(flyout) then
+                local copy = Copy(flyout)
+                copy.uid, copy.class, copy.owner = NewId(), class, owner
+                copy.lost = nil
+                db.library[#db.library + 1] = copy
+                table.insert(copies[name], copy)
+            end
+        end
+    end
     for _, record in pairs(db.chars) do
-        if record.profile == name and record.name then out[#out + 1] = record.name end
+        local mine = type(record) == "table" and copies[record.profile]
+        if mine then
+            record.placed = {}
+            for _, copy in ipairs(mine) do
+                record.placed[copy.uid] = { host = copy.host, slot = copy.slot, at = copy.at }
+            end
+        end
     end
-    table.sort(out)
-    return out
-end
-
--- a trimmed name, or nil and why not
-function P.Check(text, except)
-    local name = type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
-    if name == "" then return nil, "Type a name." end
-    if #name > NAME_MAX then return nil, ("Names are at most %d letters."):format(NAME_MAX) end
-    local low = name:lower()
-    for _, entry in ipairs(P.Names()) do
-        if entry.name ~= except and entry.name:lower() == low then return nil, "A profile has that name already." end
+    local from = db.profiles[Record().profile] or db.profiles[P.Own()]
+    for key, value in pairs(type(from) == "table" and from or {}) do
+        if key ~= "flyouts" then db.settings[key] = Copy(value) end
     end
-    return name
 end
 
-function P.Use(name)
-    if type(name) ~= "string" then return false end
-    if name == P.Active() then return true end
-    if P.Busy() then return false, FIGHT end
-    if not db.profiles[name] then
-        -- one of the three, first picked: starts as the one in use
-        if not P.Kind(name) then return false end
-        db.profiles[name] = Copy(P.Data())
-        db.moved[name] = nil
-    end
-    Record().profile = name
-    Fire()
-    return true
-end
-
--- copy: from the one in use, else empty. Switches to it.
-function P.New(text, copy)
-    if P.Busy() then return nil, FIGHT end
-    local name, why = P.Check(text)
-    if not name then return nil, why end
-    if copy then
-        db.profiles[name] = Copy(P.Data())
-    else
-        db.profiles[name] = Fresh()
-    end
-    db.moved[name] = nil
-    P.Use(name)
-    return name
-end
-
-function P.Rename(old, text)
-    if P.Busy() then return nil, FIGHT end
-    if not db.profiles[old] then return nil, "No such profile." end
-    if P.Kind(old) then return nil, "That profile keeps its name." end
-    local name, why = P.Check(text, old)
-    if not name then return nil, why end
-    if name == old then return name end
-    db.profiles[name] = db.profiles[old]
-    db.profiles[old] = nil
-    -- characters on it follow at their next login
-    db.moved[old] = name
-    db.moved[name] = nil
-    if Record().profile == old then Record().profile = name end
-    Fire()
-    return name
-end
-
--- a character falls back to its own, so that one stays
-function P.Delete(name)
-    if P.Busy() then return false, FIGHT end
-    if not db.profiles[name] then return false, "No such profile." end
-    if name == P.Own() then return false, "This character's own profile stays. Reset empties it." end
-    if name == P.Active() then
-        db.profiles[P.Own()] = db.profiles[P.Own()] or Fresh()
-        Record().profile = P.Own()
-    end
-    db.profiles[name] = nil
-    db.moved[name] = nil
-    Fire()
-    return true
-end
-
--- the one in use becomes a copy of another
-function P.CopyFrom(name)
-    if P.Busy() then return false, FIGHT end
-    if not db.profiles[name] or name == P.Active() then return false, "No such profile." end
-    db.profiles[P.Active()] = Copy(db.profiles[name])
-    Fire()
-    return true
-end
-
-function P.Reset()
-    if P.Busy() then return false, FIGHT end
-    db.profiles[P.Active()] = Fresh()
-    Fire()
-    return true
-end
-
--- who: id (never repeats), name, realm, class
+-- who: id (never repeats), name, realm, class, classToken
 function P.Load(saved, who)
     db, me = saved, who
     if type(db.profiles) ~= "table" then db.profiles = {} end
     if type(db.chars) ~= "table" then db.chars = {} end
-    if type(db.moved) ~= "table" then db.moved = {} end
-    -- a damaged profile is dropped, not patched
-    for name, profile in pairs(db.profiles) do
-        if type(name) ~= "string" or not Sound(profile) then db.profiles[name] = nil end
-    end
     if type(db.chars[who.id]) ~= "table" then db.chars[who.id] = {} end
-    -- one saved with an empty realm: the name alone
-    local dashed = who.name .. " - "
-    if not who.realm and db.profiles[dashed] and not db.profiles[who.name] then
-        db.profiles[who.name], db.profiles[dashed] = db.profiles[dashed], nil
-        db.moved[dashed] = who.name
-    end
     local record = Record()
-    record.name, record.class = who.name, who.class
-    local name = record.profile
-    -- a renamed profile is followed
-    for _ = 1, 10 do
-        if name == nil or db.profiles[name] or not db.moved[name] then break end
-        name = db.moved[name]
+    record.name, record.class, record.classToken = who.name, who.class, who.classToken
+    -- a damaged profile is passed over
+    for name, profile in pairs(db.profiles) do
+        if type(name) ~= "string" or type(profile) ~= "table" or type(profile.flyouts) ~= "table" then
+            db.profiles[name] = nil
+        end
     end
-    -- a new character, or one whose profile is gone: its own
-    if type(name) ~= "string" or not db.profiles[name] then name = P.Own() end
-    db.profiles[name] = db.profiles[name] or Fresh()
-    record.profile = name
-    return db.profiles[name]
+    if type(db.library) ~= "table" then Migrate() end
+    if type(db.settings) ~= "table" then db.settings = {} end
+    OneOfEachKind()
+    Build()
+    return view
 end

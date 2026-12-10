@@ -8,7 +8,10 @@ local _, ns = ...
 -- luacheck: read globals date UIParent
 -- luacheck: read globals MinimalSliderWithSteppersMixin CreateMinimalSliderFormatter
 
--- The Profiles page in the game's options; /ff and /flyouts open it.
+-- The addon's pages in the game's options: its home page, which the game lists as the addon itself, and under it
+-- General (this file and Options/Arrange.lua), Your Flyouts (Options/Auto.lua), Controller (Options/Arrange.lua)
+-- and Feedback (here). His words (2026-12-10): "the top tab should be \"General\", then \"Your Flyouts\" then
+-- \"Controller\" then \"Feedback\"". /ff and /flyouts open General.
 local P = ns.Profiles
 local UI = {}
 ns.ProfileUI = UI
@@ -19,23 +22,13 @@ local EDGE, GAP, LINE = 16, 8, 22
 -- from the page's top and bottom; and how far a turn of the wheel goes where the game's bar is missing
 local BAR_ROOM, BAR_GAP, BAR_INSET, WHEEL = 24, 8, 4, 30
 -- floors: each grows to the text it holds
-local DROP_FLOOR, BUTTON_FLOOR, CHROME = 200, 70, 40
+local BUTTON_FLOOR, CHROME = 70, 40
 
 local TEXT = {
-    head = "Profiles",
-    intro = "A profile is a set of flyouts. Each character uses one.",
-    own = "%s (this character)",
-    class = "%s (this class)",
-    all = "%s (every character)",
-    onlyMe = "Only this character uses it.",
-    users = "Used by %s.",
-    askNew = "Name the new profile. It starts empty.",
-    askCopy = "Name the new profile. It starts as a copy of this one.",
-    askRename = "A new name for the profile %s.",
-    askDelete = "Delete the profile %s? Characters on it go back to their own.",
-    askReset = "Remove every flyout from the profile %s?",
-    askCopyFrom = "Replace the flyouts of %s with those of %s?",
-    noOthers = "There is no other profile to copy from.",
+    general = "General",
+    -- the home page: what a flyout is made and kept with, and where the rest is
+    homeIntro = "General holds the settings for every flyout. Your Flyouts lists each flyout you have made, to put "
+        .. "on a bar from there.",
     fight = "The options open out of a fight.",
     sizeHead = "Size and background",
     size = "Flyout size",
@@ -64,49 +57,9 @@ local ALPHA_LOW, ALPHA_HIGH, ALPHA_STEP = 0, 100, 5
 local WINDOW_LOW = 50
 local NAME_W, SLIDER_W = 170, 250
 
-local panel, category
+local panel, category, home
 
 local Warn = ns.Warn
-
--- a name popup's box, under whichever name this client gives it
-local function Box(dialog)
-    if dialog.GetEditBox then return dialog:GetEditBox() end
-    local name = dialog.GetName and dialog:GetName()
-    return dialog.EditBox or dialog.editBox or (name and _G[name .. "EditBox"])
-end
-
--- a refused name keeps the box open
-local function Named(dialog, data)
-    local box = Box(dialog)
-    local name, why = data.run(box and box:GetText())
-    if name then return false end
-    Warn(why)
-    return true
-end
-
-StaticPopupDialogs.FALLENSFLYOUTS_NAME = {
-    text = "%s",
-    button1 = OKAY,
-    button2 = CANCEL,
-    hasEditBox = 1,
-    maxLetters = 32,
-    timeout = 0,
-    whileDead = 1,
-    hideOnEscape = 1,
-    preferredIndex = 3,
-    OnShow = function(self, data)
-        local box = Box(self)
-        if not box then return end
-        box:SetText(data and data.start or "")
-        box:HighlightText()
-    end,
-    OnAccept = Named,
-    EditBoxOnEnterPressed = function(self, data)
-        local dialog = self:GetParent()
-        if not Named(dialog, data) then dialog:Hide() end
-    end,
-    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
-}
 
 StaticPopupDialogs.FALLENSFLYOUTS_CONFIRM = {
     text = "%s",
@@ -122,77 +75,6 @@ StaticPopupDialogs.FALLENSFLYOUTS_CONFIRM = {
     end,
 }
 
-local function AskName(text, start, run)
-    StaticPopup_Show("FALLENSFLYOUTS_NAME", text, nil, { start = start, run = run })
-end
-
-local function Confirm(text, run)
-    StaticPopup_Show("FALLENSFLYOUTS_CONFIRM", text, nil, run)
-end
-
-function UI.Label(entry)
-    if entry.kind == "own" then return TEXT.own:format(entry.name) end
-    if entry.kind == "class" then return TEXT.class:format(entry.name) end
-    if entry.kind == "all" then return TEXT.all:format(entry.name) end
-    return entry.name
-end
-
-local function IsOn(name) return name == P.Active() end
-
-function UI.Pick(name)
-    local ok, why = P.Use(name)
-    if not ok then Warn(why) end
-end
-
--- the rows: every character's three, then the rest
-function UI.Fill(_, root)
-    for _, entry in ipairs(P.Names()) do
-        root:CreateRadio(UI.Label(entry), IsOn, UI.Pick, entry.name)
-    end
-end
-
--- every made profile but the one in use
-local function Others()
-    local out = {}
-    for _, entry in ipairs(P.Names()) do
-        if entry.made and entry.name ~= P.Active() then out[#out + 1] = entry end
-    end
-    return out
-end
-
-local function CopyFromMenu(owner)
-    local others = Others()
-    if #others == 0 then return Warn(TEXT.noOthers) end
-    MenuUtil.CreateContextMenu(owner, function(_, root)
-        for _, entry in ipairs(others) do
-            root:CreateButton(UI.Label(entry), function()
-                Confirm(TEXT.askCopyFrom:format(P.Active(), entry.name), function() return P.CopyFrom(entry.name) end)
-            end)
-        end
-    end)
-end
-
-local BUTTONS = {
-    { key = "new", label = "New", tip = "A new, empty profile for this character.",
-        run = function() AskName(TEXT.askNew, "", function(text) return P.New(text, false) end) end },
-    { key = "copy", label = "Copy", tip = "A new profile that starts as a copy of this one.",
-        run = function() AskName(TEXT.askCopy, "", function(text) return P.New(text, true) end) end },
-    { key = "from", label = "Copy From", tip = "Replaces this profile's flyouts with another profile's.",
-        run = CopyFromMenu },
-    { key = "rename", label = "Rename", tip = "Renames the profile in use.",
-        run = function()
-            local old = P.Active()
-            AskName(TEXT.askRename:format(old), old, function(text) return P.Rename(old, text) end)
-        end },
-    { key = "delete", label = "Delete", tip = "Deletes the profile in use.",
-        run = function()
-            local old = P.Active()
-            Confirm(TEXT.askDelete:format(old), function() return P.Delete(old) end)
-        end },
-    { key = "reset", label = "Reset", tip = "Removes every flyout from the profile in use.",
-        run = function() Confirm(TEXT.askReset:format(P.Active()), function() return P.Reset() end) end },
-}
-
 local function ShowTip(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(self.label)
@@ -202,30 +84,8 @@ end
 
 local function HideTip() GameTooltip:Hide() end
 
--- wide enough for the longest row
-local function DropWidth()
-    local widest = 0
-    for _, entry in ipairs(P.Names()) do
-        panel.measure:SetText(UI.Label(entry))
-        widest = math.max(widest, panel.measure:GetStringWidth() or 0)
-    end
-    return math.max(DROP_FLOOR, widest + CHROME)
-end
-
 function UI.Refresh()
     if not (panel and panel.built) then return end
-    local active = P.Active()
-    panel.dropdown:SetWidth(DropWidth())
-    panel.dropdown:GenerateMenu()
-    local users = P.Users(active)
-    if #users > 1 then
-        panel.users:SetText(TEXT.users:format(table.concat(users, ", ")))
-    else
-        panel.users:SetText(TEXT.onlyMe)
-    end
-    panel.rename:SetEnabled(P.Kind(active) == nil)
-    panel.delete:SetEnabled(active ~= P.Own())
-    -- the size and the background belong to the profile in use
     local F = ns.Flyouts
     local percent = math.floor(F.Size() * 100 + 0.5)
     panel.syncing = true
@@ -342,25 +202,6 @@ function UI.Build()
     ns.Start()
     -- everything the page holds hangs on this, and scrolls with it
     local content = Scroller(panel)
-    local head = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    head:SetPoint("TOPLEFT", content, "TOPLEFT", EDGE, -EDGE)
-    head:SetText(TEXT.head)
-    local intro = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    intro:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -GAP)
-    intro:SetText(TEXT.intro)
-    panel.measure = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    panel.measure:Hide()
-
-    local dropdown = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
-    dropdown:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -GAP * 2)
-    dropdown:SetWidth(DropWidth())
-    dropdown:SetupMenu(UI.Fill)
-    panel.dropdown = dropdown
-
-    local users = content:CreateFontString(nil, "ARTWORK", "GameFontDisable")
-    users:SetPoint("TOPLEFT", dropdown, "BOTTOMLEFT", 0, -GAP)
-    users:SetJustifyH("LEFT")
-    panel.users = users
 
     local function Make(spec)
         local button = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
@@ -373,19 +214,8 @@ function UI.Build()
         panel[spec.key] = button
         return button
     end
-    local last
-    for _, spec in ipairs(BUTTONS) do
-        local button = Make(spec)
-        if last then
-            button:SetPoint("LEFT", last, "RIGHT", GAP / 2, 0)
-        else
-            button:SetPoint("TOPLEFT", users, "BOTTOMLEFT", 0, -GAP * 2)
-        end
-        last = button
-    end
-
     local sizeHead = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    sizeHead:SetPoint("TOPLEFT", panel.new, "BOTTOMLEFT", 0, -GAP * 3)
+    sizeHead:SetPoint("TOPLEFT", content, "TOPLEFT", EDGE, -EDGE)
     sizeHead:SetText(TEXT.sizeHead)
     -- the size, and beside it a button for the bar's own icon size
     local sizeLabel
@@ -452,7 +282,8 @@ end
 
 function ns.OpenOptions()
     if InCombatLockdown() then return ns.Warn(TEXT.fight) end
-    if category and Settings.OpenToCategory then Settings.OpenToCategory(category:GetID()) end
+    local page = UI.generalCategory or category
+    if page and Settings.OpenToCategory then Settings.OpenToCategory(page:GetID()) end
 end
 
 -- With a controller, as FlickChat's page does it. The game's own rows
@@ -482,7 +313,7 @@ end
 
 panel = CreateFrame("Frame")
 panel:Hide()
-panel.name = TITLE
+panel.name = TEXT.general
 -- A page of ours came up: the controller's cursor read the window before
 -- the page's buttons were built, so it is asked again. Any page of the addon's.
 function ns.OptionsPageShown(page)
@@ -505,11 +336,55 @@ end)
 panel:SetScript("OnHide", ns.OptionsPageHidden)
 UI.panel = panel
 
+-- The home page: the addon's name, what makes and turns a flyout and what a right-click on one opens (the words
+-- of the first-install window), and where the rest is.
+home = CreateFrame("Frame")
+home:Hide()
+home.name = TITLE
+local function BuildHome()
+    if home.built then return end
+    home.built = true
+    ns.Start()
+    local content = Scroller(home)
+    local words = ns.Welcome and ns.Welcome.TEXT or {}
+    local above
+    local function Line(text, font, gap)
+        local line = content:CreateFontString(nil, "ARTWORK", font)
+        if above then
+            line:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -gap)
+        else
+            line:SetPoint("TOPLEFT", content, "TOPLEFT", EDGE, -EDGE)
+        end
+        line:SetPoint("RIGHT", content, "RIGHT", -EDGE, 0)
+        line:SetJustifyH("LEFT")
+        line:SetText(text or "")
+        above = line
+        return line
+    end
+    local pad = ns.Welcome and ns.Welcome.PadMode and ns.Welcome.PadMode()
+    home.title = Line(TITLE, "GameFontNormalLarge")
+    home.version = Line(ns.Welcome and ns.Welcome.Version and ns.Welcome.Version() or "", "GameFontDisable", GAP / 2)
+    home.make = Line(pad and words.makePad or words.make, "GameFontHighlight", GAP * 2)
+    home.turn = Line(pad and words.turnPad or words.turn, "GameFontHighlight", GAP)
+    home.icon = Line(words.icon, "GameFontHighlight", GAP)
+    home.intro = Line(TEXT.homeIntro, "GameFontHighlight", GAP * 2)
+end
+home:SetScript("OnShow", function()
+    BuildHome()
+    C_Timer.After(0, function() Fit(home, home.intro) end)
+    ns.OptionsPageShown(home)
+end)
+home:SetScript("OnHide", ns.OptionsPageHidden)
+UI.home = home
+
 if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
-    category = Settings.RegisterCanvasLayoutCategory(panel, TITLE)
+    category = Settings.RegisterCanvasLayoutCategory(home, TITLE)
     Settings.RegisterAddOnCategory(category)
-    -- for the pages under this one
+    -- for the pages under this one: General first
     ns.OptionsCategory = category
+    if Settings.RegisterCanvasLayoutSubcategory then
+        UI.generalCategory = Settings.RegisterCanvasLayoutSubcategory(category, panel, TEXT.general)
+    end
 end
 
 -- its row in the game's addon list at the minimap
@@ -557,7 +432,6 @@ do
         fight = "The options open out of a fight.",
     }
     FB.TEXT = SAY
-    local NAME_OF = { own = "this character's own", class = "this class's", all = "every character's" }
 
     -- what the game kept the addon from doing this session
     local blocked = {}
@@ -677,13 +551,13 @@ do
         Add(("Input: %s%s"):format(F.PadInUse() and "a controller" or "mouse and keyboard",
             pad and ", controller support on" or ""))
         Add(("Bars locked: %s"):format(F.BarsLocked() and "yes" or "no"))
-        local active = P.Active()
-        Add(("Profile: %s, of %d"):format(NAME_OF[P.Kind(active) or ""] or "one named by the player", #P.Names()))
         local changed = Changed()
         Add("Settings changed: " .. (#changed > 0 and table.concat(changed, "; ") or "none, all as shipped"))
         local list = F.List() or {}
         local _, used = F.Units()
-        Add(("Flyouts: %d in the profile, %d laid on a button"):format(#list, used or 0))
+        local general, classes, char = P.Views()
+        Add(("Flyouts: %d in Your Flyouts (General %d, class %d, character %d), %d on this character's bars, %d laid "
+            .. "on a button"):format(#P.Library(), #general, #classes, #char, #list, used or 0))
         if cut ~= "flyouts" then
             for _, flyout in ipairs(list) do Add("    " .. FlyoutLine(flyout)) end
         end

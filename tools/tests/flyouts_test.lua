@@ -2407,7 +2407,16 @@ do
     end
     local sub = listed and W.subcategories[listed]
     check(sub ~= nil and sub.name == "Controller" and sub.parent == W.category and auto ~= nil and listed > auto,
-        "the Controller page is a page of its own under the addon's, named Controller, listed after Automatic Flyouts")
+        "the Controller page is a page of its own under the addon's, named Controller, listed after Your Flyouts")
+    -- His words (2026-12-10): "the top tab should be \"General\", then \"Your Flyouts\" then \"Controller\" then
+    -- \"Feedback\"": the addon itself is a home page, as EasyFind's is, and General is first under it
+    local general
+    for i, one in ipairs(W.subcategories or {}) do
+        if one.frame == NS.ProfileUI.panel then general = i end
+    end
+    check(general == 1 and W.subcategories[1].name == "General" and W.subcategories[auto].name == "Your Flyouts"
+        and W.category.frame == NS.ProfileUI.home and W.category.name == "Fallen's Flyouts",
+        "under the addon's home page: General first, then Your Flyouts")
     NS.ControllerUI.Build()
     local w = pad.arrange
     check(w ~= nil and w.around ~= nil and w.faces ~= nil and w.plate ~= nil and w.ranks == nil and w.hide == nil,
@@ -4281,8 +4290,11 @@ fire("UPDATE_BINDINGS")
 W.ticker()
 check(opener("G") == nil and opener("1") == one, "and a key taken off it no longer does")
 
-NS.Profiles.Reset()
-check(not opens("1") and GetBindingAction("1", true) == "ACTIONBUTTON1", "Reset on the profile gives every key back")
+-- Profiles gave way to Your Flyouts (2026-12-10); a flyout deleted from its window frees its keys as Reset did.
+for _, flyout in ipairs({ table.unpack(NS.Flyouts.List()) }) do NS.Flyouts.Delete(flyout) end
+flushAll()
+check(not opens("1") and GetBindingAction("1", true) == "ACTIONBUTTON1" and #NS.Flyouts.List() == 0,
+    "every flyout deleted gives every key back")
 
 print("two characters on one account")
 stack("ActionButton1", 501)
@@ -4296,42 +4308,149 @@ check(opens("1") and not opens("2") and second("1") == 501, "the first still has
 login("Player-1-0000000B")
 check(opens("2") and not opens("1") and second("2") == 601, "and so does the second")
 
-print("profiles: this character, this class, everyone")
+print("Your Flyouts: every flyout, listed by what it holds, on a character's bars only where it was put")
+-- His words (2026-12-10): "what i really meant was like a grid of all your flyouts. and ability to have both general,
+-- and char specific, class specific", and "just because i have bash,entangling roots,cyclone in a flyout, doesnt mean i
+-- want a newly dragged bash on my bars to auto become that."
 login("Player-1-0000000A")
-check(pick("Tester A - Realm (this character)") and reads() == "Tester A - Realm (this character)",
-    "a character starts on its own profile, first in the list")
-stack("ActionButton3", 602)
-check(opens("1") and opens("3") and opener("1") ~= opener("3"), "it has two flyouts now")
-check(pick("MAGE (this class)") and opens("1") and opens("3") and reads() == "MAGE (this class)",
-    "the class profile, first picked, starts with the flyouts in use")
-login("Player-1-0000000B")
-check(opens("2") and not opens("1") and not opens("3"), "another of the class is still on its own")
-check(pick("MAGE (this class)") and opens("1") and opens("3") and not opens("2"),
-    "on the class profile it shows the class's flyouts")
+do
+    local P9, F9 = NS.Profiles, NS.Flyouts
+    local function has(list, flyout)
+        for _, one in ipairs(list) do
+            if one == flyout then return true end
+        end
+        return false
+    end
+    local mine = F9.At("ActionButton1")
+    local theirs
+    for _, flyout in ipairs(P9.Library()) do
+        if flyout.owner == "Player-1-0000000B" and flyout ~= mine then theirs = flyout end
+    end
+    local general, class = P9.Views()
+    check(mine ~= nil and theirs ~= nil and P9.Scope(mine) == "class" and has(class, mine) and has(class, theirs)
+        and not has(general, mine), "flyouts of spells are listed under the class, the other character's too")
+    check(P9.Placed(mine) and not P9.Placed(theirs), "the other character's is on its bars alone")
+    -- the page: the class's, in the game's icon grid; the one on these bars in full color, the other grayed
+    NS.AutoUI.Build()
+    NS.AutoUI.panel:Show()
+    NS.LibraryUI.Refresh()
+    local page = NS.LibraryUI.page
+    local mineSlot, theirSlot
+    for _, slot in ipairs(page.slots) do
+        if slot:IsShown() and slot.flyout == mine then mineSlot = slot end
+        if slot:IsShown() and slot.flyout == theirs then theirSlot = slot end
+    end
+    check(page.pick == "class" and mineSlot ~= nil and theirSlot ~= nil and mineSlot:GetWidth() == 36
+        and mineSlot.Icon:GetAlpha() == 1 and not mineSlot.Icon.gray and theirSlot.Icon.gray == true,
+        "Your Flyouts opens on the class: both, in the icon grid, the other's grayed")
+    check(NS.AutoUI.panel.name == "Your Flyouts", "the page is Your Flyouts")
+    theirSlot.scripts.OnEnter(theirSlot)
+    local said = {}
+    for _, line in ipairs(W.tipLines or {}) do said[#said + 1] = tostring(line[1]) end
+    said = table.concat(said, " | ")
+    check(said:find("Holds:", 1, true) ~= nil and said:find("Spell 601", 1, true) ~= nil
+        and said:find("Not on this character's bars", 1, true) ~= nil, "the mouse on one lists what it holds: " .. said)
+    -- a left click picks it up; set down on an empty bar button, it is on these bars there
+    theirSlot.scripts.OnClick(theirSlot, "LeftButton")
+    local to
+    for i = 1, 12 do
+        local button = W.frames["ActionButton" .. i]
+        if not to and GetActionInfo(button.action) == nil then to = button end
+    end
+    check(W.cursor ~= nil and W.cursor[4] == theirs.main.id and to ~= nil, "a left click picks up its ability")
+    DropOn(to)
+    fire("CURSOR_CHANGED")
+    for _ = 1, 3 do flushAll() end
+    check(F9.At(to.name) == theirs and P9.Placed(theirs) and W.cursor == nil,
+        "set down on a bar button, the flyout is there, on this character's bars")
+    theirSlot.scripts.OnClick(theirSlot, "RightButton")
+    check(NS.Icon.Target() == theirs, "a right click opens its window")
+    NS.Icon.popup:Hide()
+    -- taken off by hand and let go of: off the bars, still listed; its ability dragged back is a plain button
+    PickupAction(1)
+    ClearCursor()
+    fire("CURSOR_CHANGED")
+    for _ = 1, 6 do
+        W.clock = W.clock + 0.3
+        flushAll()
+    end
+    check(not opens("1") and not P9.Placed(mine) and has(P9.Library(), mine),
+        "lifted off its button and let go of, it is off the bars and still in Your Flyouts")
+    C_Spell.PickupSpell(mine.main.id)
+    DropOn(W.frames.ActionButton1)
+    for _ = 1, 3 do flushAll() end
+    check(not opens("1") and F9.At("ActionButton1") == nil, "its ability dragged onto a bar again is a plain button")
+    -- picked up from Your Flyouts, it goes back
+    NS.LibraryUI.Refresh()
+    for _, slot in ipairs(page.slots) do
+        if slot:IsShown() and slot.flyout == mine then mineSlot = slot end
+    end
+    PickupAction(1)
+    ClearCursor()
+    mineSlot.scripts.OnClick(mineSlot, "LeftButton")
+    DropOn(W.frames.ActionButton1)
+    fire("CURSOR_CHANGED")
+    for _ = 1, 3 do flushAll() end
+    check(F9.At("ActionButton1") == mine and opens("1"), "put back from Your Flyouts, it is a flyout again")
+    -- listed elsewhere by choice, for every character
+    check(P9.SetScope(theirs, "general") and has((P9.Views()), theirs), "listed under General by choice")
+    P9.SetScope(theirs, nil)
+    NS.AutoUI.panel:Hide()
+end
+-- a character whose bars hold the same abilities gets no flyout by that
 login("Player-1-0000000D", "MAGE", "swap")
-pick("MAGE (this class)")
-check(second("2") == 501 and second("3") == 602 and not opens("1"),
-    "on other bars each shared flyout sits on the button that holds its ability")
-login("Player-1-0000000E", "MAGE", "shift")
-pick("MAGE (this class)")
-check(not opens("1") and not opens("2") and not opens("3"), "and waits unseen where no button holds it")
-login("Player-1-0000000B")
-check(second("1") == 501 and NS.Profiles.Active() == "MAGE", "a character comes back on the profile it picked")
-check(pick("Tester B - Realm (this character)") and opens("2") and not opens("1"), "and its own profile is as it left it")
+check(not opens("1") and not opens("2") and not opens("3") and #NS.Flyouts.List() == 0,
+    "another character with the same abilities on its bars has no flyout on them")
 login("Player-1-0000000F", "DRUID")
-check(not opens("1") and not opens("2"), "a character of another class starts with nothing")
-NS.ProfileUI.Build()
-NS.ProfileUI.Refresh()
-check(reads() == "Tester F - Realm (this character)" and NS.ProfileUI.panel.dropdown.rows[2].label == "DRUID (this class)",
-    "and is offered its own class, with the others' profiles further down")
-W.combat = true
-check(not pick("Default (every character)") or NS.Profiles.Active() == "Tester F - Realm", "no profile change in a fight")
-W.combat = false
-check(pick("Default (every character)") and NS.Profiles.Active() == "Default", "everyone's profile can be picked out of one")
-check(NS.ProfileUI.panel.delete:IsEnabled() and not NS.ProfileUI.panel.rename:IsEnabled(),
-    "it can be deleted, not renamed")
-pick("Tester F - Realm (this character)")
-check(not NS.ProfileUI.panel.delete:IsEnabled(), "a character's own profile cannot be deleted")
+do
+    local general, class = NS.Profiles.Views()
+    local mage = 0
+    for _, flyout in ipairs(class) do
+        if flyout.class == "MAGE" then mage = mage + 1 end
+    end
+    check(mage == 0 and #NS.Flyouts.List() == 0, "a character of another class is not listed the mage's spells")
+    check(general ~= nil, "it has General")
+end
+
+print("profiles from before become Your Flyouts, once")
+do
+    local kept = FallensFlyoutsDB
+    FallensFlyoutsDB = {
+        welcome = "done",
+        chars = {
+            ["Player-1-00000001"] = { profile = "Tester 1 - Realm", class = "DRUID", name = "Tester 1" },
+            ["Player-1-00000002"] = { profile = "Shared", class = "DRUID", name = "Tester 2" },
+            ["Player-1-00000003"] = { profile = "Shared", class = "DRUID", name = "Tester 3" },
+        },
+        profiles = {
+            ["Tester 1 - Realm"] = { size = 1.3, flyouts = { { host = "ActionButton4", main = { kind = "spell", id = 501 },
+                entries = { { kind = "spell", id = 501 }, { kind = "spell", id = 502 } } } } },
+            Shared = { size = 0.8, flyouts = { { host = "ActionButton6", main = { kind = "item", id = 4540 },
+                entries = { { kind = "item", id = 4540 }, { kind = "item", id = 159 } } } } },
+        },
+    }
+    login("Player-1-00000001", "DRUID")
+    local db = FallensFlyoutsDB
+    local own, shared
+    for _, flyout in ipairs(db.library or {}) do
+        if flyout.main.kind == "spell" then own = flyout else shared = flyout end
+    end
+    check(type(db.library) == "table" and #db.library == 2 and own ~= nil and shared ~= nil and own.uid ~= shared.uid,
+        "each profile's flyouts are in Your Flyouts, each with a name of its own")
+    check(NS.Profiles.Placed(own) and not NS.Profiles.Placed(shared) and db.chars["Player-1-00000001"].placed[own.uid]
+        .host == "ActionButton4", "on the character of its profile, where it stood")
+    check(db.chars["Player-1-00000002"].placed[shared.uid] ~= nil and db.chars["Player-1-00000003"].placed[shared.uid]
+        ~= nil, "one of a profile two characters shared is placed for both")
+    check(db.settings.size == 1.3 and NS.Flyouts.Size() == 1.3, "the settings are those of this character's profile")
+    check(db.profiles["Tester 1 - Realm"].flyouts[1].uid == nil and db.profiles.Shared.flyouts[1].host == "ActionButton6",
+        "the profiles stay as they were, for an older release to read")
+    check(NS.Profiles.Scope(own) == "class" and own.class == "DRUID" and NS.Profiles.Scope(shared) == "general",
+        "a flyout of spells is the class's, one of items every character's")
+    login("Player-1-00000002", "DRUID")
+    check(#FallensFlyoutsDB.library == 2 and NS.Profiles.Placed(shared), "it is done once; the next character has its own")
+    FallensFlyoutsDB = kept
+    login("Player-1-0000000A")
+end
 
 print("the addon alone, with the dev folder off")
 char.guid, char.class, char.name, char.swap, char.shift = "Player-1-0000000G", "MAGE", "Tester G", false, nil
@@ -5971,11 +6090,14 @@ do
     flyout, unit = NS.Flyouts.At("ActionButton8")
     check(#flyout.entries == 3 and runs(unit, 3) == 1, "a third of that name with a text of its own goes in too")
 
-    -- the flyout goes with its lead, not with any macro of that name
+    -- the flyout goes with its lead, not with any macro of that name: moved by hand, as a macro on a bar is moved
+    -- (2026-12-10: a flyout follows its ability to another button only when a hand carries it there)
     put(3, 9)
-    W.placed[8] = false
-    fire("ACTIONBAR_SLOT_CHANGED", 8)
-    put(2, 7)
+    PickupAction(8)
+    fire("CURSOR_CHANGED")
+    flushAll()
+    DropOn(W.frames.ActionButton7)
+    fire("CURSOR_CHANGED")
     for _ = 1, 3 do flushAll() end
     check(NS.Flyouts.At("ActionButton7") == flyout and NS.Flyouts.At("ActionButton9") == nil,
         "moved to another button, the flyout follows the macro that leads it, not the other one of its name")
@@ -6276,7 +6398,9 @@ do
     check(#F3.List() == 0 and select(2, GetActionInfo(9)) == 901 and GetCursorInfo() == nil,
         "the bar is as it was for the next case")
 
-    -- the same ability on two buttons: one done away with, the flyout stays with the other
+    -- The same ability on two buttons, the flyout's done away with: the flyout goes to no other button. It was put on
+    -- the other; his words (2026-12-10): "just because i have bash,entangling roots,cyclone in a flyout, doesnt mean i
+    -- want a newly dragged bash on my bars to auto become that." It is kept in Your Flyouts.
     stack("ActionButton9", 902)
     flyout = F3.At("ActionButton9")
     fromBook(901, 10)
@@ -6285,7 +6409,19 @@ do
     check(alive() and F3.At("ActionButton10") == nil, "lifted, the flyout is with the cursor")
     ClearCursor()
     settle()
-    check(alive() and F3.At("ActionButton10") == flyout, "the same ability on two buttons, one of them done away with: the flyout is on the other")
+    local kept = false
+    for _, one in ipairs(NS.Profiles.Library()) do kept = kept or one == flyout end
+    check(not alive() and F3.At("ActionButton10") == nil and kept,
+        "the same ability on two buttons, the flyout's done away with: on neither, kept in Your Flyouts")
+    -- put back on the other from Your Flyouts, for the cases that follow
+    W.placed[10] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    settle()
+    F3.PutOnBar(flyout)
+    DropOn(W.frames.ActionButton10)
+    fire("CURSOR_CHANGED")
+    settle()
+    check(alive() and F3.At("ActionButton10") == flyout, "put on a bar button from Your Flyouts, it is there")
 
     -- an ability that leaves the bars with no hand in it (a talent change, a bar the game refills): kept
     W.placed[10] = false
@@ -6321,7 +6457,7 @@ do
     W.combat = false
     fire("PLAYER_REGEN_ENABLED")
     settle()
-    check(not alive(), "the fight over, the flyout is removed")
+    check(not alive(), "the fight over, the flyout is off the bars")
     W.placed[9], W.placed[10], W.placed[11] = nil, nil, nil
 end
 
@@ -6680,7 +6816,7 @@ do
         .. "under its own, then the presets")
     -- His words (2026-11-26): "at bottom of preset flyouts of optional setup, before flyout buttons header, should
     -- also say that people can make custom auto-populated flyouts in the settings."
-    check(up.own.text == 'You can also make your own from any mix of kinds on the "Automatic Flyouts" page of the settings.' and up.own.point[2] == up.icons[1],
+    check(up.own.text == 'You can also make your own from any mix of kinds on the "Your Flyouts" page of the settings.' and up.own.point[2] == up.icons[1],
         "under the presets, that one's own can be made in the settings: " .. tostring(up.own.text))
     check(up.more.text == "You can change these and more at any time. Press Escape, then choose Options, AddOns, and "
         .. "Fallen's Flyouts, or type /ff." and up.more.point[2] == up.own,
@@ -6941,25 +7077,29 @@ do
     ClearCursor()
     settle()
     check(F7.At("ActionButton9") == nil and #F7.List() == 1,
-        "a button's ability dragged off the bar and let go of: its flyout is gone from the button, removed")
+        "a button's ability dragged off the bar and let go of: its flyout is gone from the button, off the bars")
     PickupAction(1)
     settle()
     ClearCursor()
     settle()
     check(F7.At("ActionButton1") == nil and #F7.List() == 0 and not opens("1") and select(2, F7.Units()) == 0,
         "and so is the other: no flyout is left on an empty button")
-    -- a change of profile is followed too, with its own listener broken
+    -- the flyouts laid out anew from the saved data (an import) are followed too, with its own listener broken
     W.placed[1] = 101
     fire("ACTIONBAR_SLOT_CHANGED", 1)
     settle()
     stack("ActionButton1", 9403)
     check(F7.At("ActionButton1") ~= nil, "a flyout made again")
-    NS.Profiles.New("Another", false)
+    NS.Profiles.Sync()
+    local placed = NS.Profiles.Mine().placed
+    NS.Profiles.Mine().placed = {}
+    NS.Profiles.Reload()
     settle()
-    check(F7.At("ActionButton1") == nil and NS.Profiles.Active() == "Another", "on a new, empty profile it is off the bars")
-    NS.Profiles.Use("Tester V - Realm")
+    check(F7.At("ActionButton1") == nil, "laid out anew with it on no button: it is off the bars")
+    NS.Profiles.Mine().placed = placed
+    NS.Profiles.Reload()
     settle()
-    check(F7.At("ActionButton1") ~= nil, "and back on the first, it is on its button again")
+    check(F7.At("ActionButton1") ~= nil, "and with it placed again, it is on its button again")
     W.placed = hadPlaced
     FallensFlyoutsDB = savedDB
     login("Player-1-0000000A")
@@ -7973,7 +8113,7 @@ do
     for i, sub in ipairs(W.subcategories or {}) do at[sub.frame] = i end
     check(at[FB.panel] ~= nil and at[NS.ControllerUI.panel] ~= nil and at[NS.AutoUI.panel] ~= nil
         and at[FB.panel] > at[NS.ControllerUI.panel] and at[NS.ControllerUI.panel] > at[NS.AutoUI.panel]
-        and FB.panel.name == "Feedback", "a page of its own named Feedback, listed after Automatic Flyouts and Controller")
+        and FB.panel.name == "Feedback", "a page of its own named Feedback, listed after Your Flyouts and Controller")
     FB.panel:Show()
     FB.panel.scripts.OnShow(FB.panel)
     flushAll()
@@ -7990,8 +8130,8 @@ do
     check(status:find("    ActionButton1: led by spell 101; 3 icons (spell 3)", 1, true) ~= nil,
         "and a line for each flyout: its button, what leads it, what it holds: " .. status)
     local me = tostring(GetUnitName("player"))
-    check(not status:find(me, 1, true) and not status:find(NS.Profiles.Active(), 1, true)
-        and not status:find("Player-", 1, true), "with nothing of who the player is: no name, no profile's name, no id")
+    check(not status:find(me, 1, true) and not status:find(NS.Profiles.Own(), 1, true)
+        and not status:find("Player-", 1, true), "with nothing of who the player is: no name, no realm, no id")
     fire("ADDON_ACTION_BLOCKED", "FallensFlyouts", "PickupAction()")
     fire("ADDON_ACTION_BLOCKED", "SomeoneElse", "CastSpellByName()")
     FB.Refresh()
@@ -8290,19 +8430,24 @@ do
     check(drink ~= nil and drink.auto == "drink" and ids(drink) == "159",
         "a Drink macro found on a bar at the login has its flyout made: " .. ids(drink))
 
-    -- a profile taken into use that holds no flyout of the kind
+    -- Laid out anew with no flyout of the kind on these bars (an import): the Food macro on the bar has its flyout there,
+    -- the one of the kind in Your Flyouts, and no second one is made.
     local P = NS.Profiles
-    local home = P.Active()
-    check(P.New("Preset Test") ~= false and P.Active() ~= home, "a new profile is in use, with no flyouts")
+    P.Sync()
+    local placed = P.Mine().placed
+    P.Mine().placed = {}
+    P.Reload()
     flushAll()
-    local there = F.At("ActionButton9")
-    check(there ~= nil and there.auto == "food" and there ~= food and ids(there) == "4540",
-        "in a profile with no flyout of the kind, the Food macro on the bar has one made there too")
-    P.Use(home)
+    local foods = 0
+    for _, flyout in ipairs(P.Library()) do
+        if flyout.auto == "food" then foods = foods + 1 end
+    end
+    check(F.At("ActionButton9") == food and ids(food) == "4540" and foods == 1,
+        "laid out anew with it on no button, the Food macro on the bar has the Food flyout of Your Flyouts, the one")
+    P.Mine().placed = placed
+    P.Reload()
     flushAll()
-    P.Delete("Preset Test")
-    flushAll()
-    check(P.Active() == home and F.At("ActionButton9") == food, "back in the first profile its own flyout is on the button")
+    check(F.At("ActionButton9") == food, "and as placed again, it is on the button")
 
     -- in a fight nothing is made: it waits for the fight's end
     W.combat = true
@@ -10139,13 +10284,15 @@ do
         if prev == nil then walks = walks + 1 end
         return enumerate(prev)
     end
-    -- its ability is on its button no more, and on no other: the flyout is off its button, and kept
+    -- Its ability is on its button no more: the flyout is off its button, kept, and waits for it there. It was looked
+    -- for on every other button once, every frame walked; since 2026-12-10 it goes to no other button that holds its
+    -- ability ("doesnt mean i want a newly dragged bash on my bars to auto become that"), and nothing is walked.
     W.placed[9] = 9850
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     for _ = 1, 4 do flushAll() end
-    local gone, first = F.At("ActionButton9") == nil and #F.List() == 1, walks
-    check(flyout ~= nil and gone and first >= 1,
-        ("a flyout whose ability leaves its button is looked for once, every frame walked for it: %d walk(s)"):format(first))
+    local gone, first = F.At("ActionButton9") == nil and #F.List() == 1 and F.Lost(flyout), walks
+    check(flyout ~= nil and gone and first == 0,
+        ("a flyout whose ability leaves its button waits for it there, no frame walked: %d walk(s)"):format(first))
     -- another bar slot changes, again and again, as one does whose macro goes by the unit under the mouse
     walks = 0
     for _ = 1, 10 do
@@ -10160,21 +10307,24 @@ do
         flushAll()
     end
     check(walks == 0, ("nor in the addon's own passes after: %d walks"):format(walks))
-    -- the bars themselves said to have changed: found anew, once
+    -- the bars themselves said to have changed: it waits on its button still, and nothing is walked for it
     F.Moved()
     F.Follow()
     flushAll()
-    check(walks == 1, ("the bars said to have changed: the buttons are found anew, once (%d walks)"):format(walks))
-    -- Its ability set on another button: the flyout goes there, found among the buttons known. Laying it out on
-    -- its new button is a change of the bars' own, and asks for the buttons once, as any laying out does.
+    check(walks == 0 and F.Lost(flyout), ("the bars said to have changed: it still waits, no walk (%d walks)"):format(walks))
+    -- its ability set on another button with no hand: that button stays a plain one, the flyout waits on its own
     walks = 0
     W.placed[11] = 9801
     fire("ACTIONBAR_SLOT_CHANGED", 11)
     for _ = 1, 4 do flushAll() end
-    local now = F.At("ActionButton11")
-    check(now == flyout and flyout.host == "ActionButton11" and walks <= 1,
-        ("its ability set on another button, the flyout is on that button, found among the buttons known: host %s, "
-        .. "%d walk for laying it out"):format(tostring(flyout.host), walks))
+    check(F.At("ActionButton11") == nil and flyout.host == "ActionButton9" and F.Lost(flyout) and walks <= 1,
+        ("its ability set on another button, that button is a plain one and the flyout waits on its own: host %s, "
+        .. "%d walk"):format(tostring(flyout.host), walks))
+    -- and its ability back on its own button: there again
+    W.placed[9] = 9801
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    for _ = 1, 4 do flushAll() end
+    check(F.At("ActionButton9") == flyout and not F.Lost(flyout), "its ability back on its own button, it is there again")
     EnumerateFrames = enumerate
     for i = #all, 1, -1 do table.remove(all, i) end
     W.placed[9], W.placed[10], W.placed[11] = false, false, false

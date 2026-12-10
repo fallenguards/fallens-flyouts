@@ -1715,6 +1715,9 @@ end
 -- a new session: the bars, then the addon (and a driver, when a test names one) and a login
 local unplaced = false
 local function boot(alone)
+    -- the session before ends as the game ends one, at a logout or a reload: each addon hears PLAYER_LOGOUT before
+    -- the game keeps the saved data
+    if W and W.frames and fire then fire("PLAYER_LOGOUT") end
     GameTooltip:Hide()
     -- the game's event registry, of this session: an addon's link clicked in chat is handed on through it
     EventRegistry = { callbacks = {} }
@@ -2470,11 +2473,12 @@ local function stack(host, id)
     tab.scripts.OnReceiveDrag(tab)
     flushAll()
 end
+-- the dev addon's TEST sets there are, the one in use counted (Probe.lua keeps them in its own saved data)
 local function testProfiles()
     local n = 0
-    for name in pairs(FallensFlyoutsDB.profiles) do
-        if name:find("TEST", 1, true) then n = n + 1 end
-    end
+    local dev = FallensFlyoutsDevDB or {}
+    for _ in pairs(dev.testSets or {}) do n = n + 1 end
+    for _ in pairs(dev.testOn or {}) do n = n + 1 end
     return n
 end
 local function login(guid, class, bars)

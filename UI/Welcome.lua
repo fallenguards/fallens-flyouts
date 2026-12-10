@@ -68,7 +68,7 @@ local TEXT = {
     presets = "Preset flyouts",
     -- His words (2026-11-26): "at bottom of preset flyouts of optional setup, before flyout buttons header, should
     -- also say that people can make custom auto-populated flyouts in the settings."
-    own = "You can also make your own from any mix of kinds on the \"Automatic Flyouts\" page of the settings.",
+    own = "You can also make your own from any mix of kinds on the \"Your Flyouts\" page of the settings.",
     buttons = "Flyout buttons",
     last = "Show the last used ability on its button",
     lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
@@ -86,6 +86,8 @@ local function PadMode()
     local bar = GamepadMainActionBarFrame
     return type(bar) == "table" and UIParent.IsVisible(bar) == true
 end
+
+W.PadMode = PadMode
 
 local function Seen()
     if FallensFlyoutsDB then FallensFlyoutsDB.welcome = DONE end
@@ -273,7 +275,7 @@ local function Build()
         end
         frame.icons[i] = button
     end
-    -- under the row, that one's own can be made in the settings (the Automatic Flyouts page, Make Your Own)
+    -- under the row, that one's own can be made in the settings (the Your Flyouts page, Make Your Own)
     frame.own = optional:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     frame.own:SetPoint("TOPLEFT", frame.icons[1], "BOTTOMLEFT", -GAP, -(NAME_H + GAP / 2))
     frame.own:SetWidth(row)
@@ -400,6 +402,7 @@ ns.OnStart(function()
     -- judged once: saved data that holds a flyout is not a new install
     if db.welcome ~= OWED and db.welcome ~= DONE then
         local has = false
+        if type(db.library) == "table" and #db.library > 0 then has = true end
         for _, profile in pairs(db.profiles or {}) do
             local flyouts = type(profile) == "table" and profile.flyouts
             if type(flyouts) == "table" and #flyouts > 0 then has = true end

@@ -31,6 +31,15 @@ local TEXT = {
     tabIcon = "Icon and name",
     tabAdvanced = "Advanced settings",
     tipHead = "Tooltip",
+    -- where Your Flyouts lists it, and deleting it from there (Options/Library.lua)
+    listHead = "Your Flyouts",
+    listed = "Listed under",
+    listedTip = "Where the Your Flyouts page lists this flyout. It starts where what it holds puts it: General for "
+        .. "every character, its class, or its character alone. Where it is listed puts it on no bars.",
+    general = "General",
+    delete = "Delete",
+    deleteTip = "Deletes this flyout. It goes from Your Flyouts and from every character's bars.",
+    askDelete = "Delete this flyout? It goes from Your Flyouts and from every character's bars.",
     tipModes = { ability = "The ability on the button", name = "Name only", text = "Text of your own" },
     tipNotes = {
         ability = "The bar button shows the tooltip of the ability on it.",
@@ -800,6 +809,7 @@ local function Parts()
     advanced.opens:GenerateMenu()
     advanced.pad:GenerateMenu()
     for _, drop in pairs(advanced.sets) do drop:GenerateMenu() end
+    advanced.scope:GenerateMenu()
     advanced.opens:SetEnabled(target ~= nil and not target.kindId and F.UnitOf(target) ~= nil)
     -- its key pressed again is nothing to a flyout whose key casts its icons in turn
     advanced.order:SetChecked(F.InOrder(target))
@@ -824,7 +834,7 @@ local function Came(flyout)
     local sets = {}
     for _, key in ipairs(F.SETS) do sets[key] = F.Own(flyout, key) end
     return { sets = sets, order = F.InOrder(flyout), side = flyout.side, run = flyout.run, mid = flyout.mid,
-        face = flyout.face, keys = F.Keys(flyout) }
+        face = flyout.face, keys = F.Keys(flyout), scope = flyout.scope }
 end
 -- At Okay: what was picked stays as it is
 local function Taken() picks.was = nil end
@@ -852,6 +862,10 @@ local function Dropped(flyout)
         Warned(F.SetShape(flyout, was.side, was.run, nil, was.mid))
     end
     if flyout.face ~= was.face then Warned(F.SetFace(flyout, was.face)) end
+    if flyout.scope ~= was.scope then
+        ns.Profiles.SetScope(flyout, was.scope)
+        if ns.LibraryUI and ns.LibraryUI.Refresh then ns.LibraryUI.Refresh() end
+    end
 end
 I.PickShape, I.PickFace, I.KeyClick = PickShape, PickFace, KeyClick
 
@@ -1177,6 +1191,56 @@ local function BuildParts(content)
         local spec = SPEC[key]
         advanced.labels[key], advanced.sets[key] = Row(spec.words, FillSet(spec), function(self) SetTip(self, spec) end)
     end
+
+    -- Your Flyouts: where it is listed, Default (where what it holds puts it) first, and its deletion. Not for a
+    -- kind of the player's own that fills itself, nor for one of the flyouts of that kind.
+    local function Listed() return target ~= nil and not target.kindId and not target.auto end
+    local P = ns.Profiles
+    local function ScopeName(key)
+        if key == "class" then return P.Class() or key end
+        if key == "char" then return P.Me() and P.Me().name or key end
+        return TEXT.general
+    end
+    local function PickScope(key)
+        if not target then return end
+        P.SetScope(target, key ~= F.DEFAULT and key or nil)
+        if ns.LibraryUI and ns.LibraryUI.Refresh then ns.LibraryUI.Refresh() end
+        advanced.scope:GenerateMenu()
+    end
+    advanced.listHead = Head(TEXT.listHead)
+    stack[#stack].shown = Listed
+    advanced.listLabel, advanced.scope = Row(TEXT.listed, function(_, root)
+        if not target then return end
+        local by = P.ScopeBy(target)
+        local function IsOn(key)
+            local picked = target.scope
+            if key == F.DEFAULT then return picked == nil or picked == by end
+            return picked == key
+        end
+        root:CreateRadio(TEXT.default:format(ScopeName(by)), IsOn, PickScope, F.DEFAULT)
+        for _, key in ipairs({ "general", "class", "char" }) do
+            if key ~= by then root:CreateRadio(ScopeName(key), IsOn, PickScope, key) end
+        end
+    end, Plain(TEXT.listedTip), Listed)
+    advanced.delete = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    advanced.delete:SetText(TEXT.delete)
+    advanced.delete:SetSize(math.max(90, (advanced.delete:GetTextWidth() or 0) + 30), 22)
+    advanced.delete:SetScript("OnClick", function()
+        local flyout = target
+        if not flyout then return end
+        StaticPopup_Show("FALLENSFLYOUTS_CONFIRM", TEXT.askDelete, nil, function()
+            local ok, why = F.Delete(flyout)
+            if ok and popup and popup:IsShown() and target == flyout then
+                picks.was = nil
+                popup:Hide()
+            end
+            if ns.LibraryUI and ns.LibraryUI.Refresh then ns.LibraryUI.Refresh() end
+            return ok, why
+        end)
+    end)
+    advanced.delete:SetScript("OnEnter", Plain(TEXT.deleteTip))
+    advanced.delete:SetScript("OnLeave", HideTip)
+    stack[#stack + 1] = { frame = advanced.delete, h = ROW_H + 4, down = 2, kind = "button", shown = Listed }
 
     -- the tooltip: its drop down, what the pick does beside it, and for words of one's own the box for them under it
     advanced.head = Head(TEXT.tipHead)

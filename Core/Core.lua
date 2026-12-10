@@ -24,12 +24,12 @@ local function Who()
     -- this client gives an empty realm
     local realm = GetRealmName()
     if type(realm) ~= "string" or realm == "" then realm = nil end
-    local class = UnitClass("player")
+    local class, classToken = UnitClass("player")
     local id = UnitGUID("player")
     if type(id) ~= "string" or (issecretvalue and issecretvalue(id)) then
         id = tostring(name) .. "-" .. (realm or "")
     end
-    return { id = id, name = tostring(name), realm = realm, class = class or "?" }
+    return { id = id, name = tostring(name), realm = realm, class = class or "?", classToken = classToken }
 end
 
 -- flyouts sit on protected buttons: no change in a fight
@@ -40,7 +40,7 @@ local starters = {}
 -- fn() once the saved data is loaded
 function ns.OnStart(fn) starters[#starters + 1] = fn end
 
--- saved data and this character's profile, once
+-- saved data and this character's flyouts, once
 function ns.Start()
     if ns.started then return end
     ns.started = true
@@ -53,4 +53,12 @@ end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
-events:SetScript("OnEvent", function() ns.Start() end)
+-- where this character has its flyouts, kept before the game keeps the saved data (a reload too)
+events:RegisterEvent("PLAYER_LOGOUT")
+events:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGOUT" then
+        if ns.started then ns.Profiles.Sync() end
+        return
+    end
+    ns.Start()
+end)
