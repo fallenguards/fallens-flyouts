@@ -53,6 +53,27 @@ local TEXT = {
     only = "For this flyout only. Each \"Default\" is the setting for every flyout, set in /ff.",
     default = "Default (%s)",
     opensHead = "Opening",
+    -- What each click on a flyout's bar button does (F.Click). His words (2026-12-10): "a lot of ppl using this addon
+    -- will be clickers ... i feel like maybe we should allow all of those to be changed. make sure the ui change for it
+    -- is good." The same three on the settings page (Options/Arrange.lua), for every flyout.
+    clicksHead = "Clicks",
+    clickOpen = "Open the flyout:",
+    clickCast = "Cast:",
+    clickWin = "Its window:",
+    clickOpenName = "Open the flyout",
+    clickCastName = "Cast",
+    clickWinName = "Its window",
+    clickOpenTip = "The click on a flyout's bar button that opens the flyout. With \"Any other click\", every click "
+        .. "the two below leave opens it, as on the game's own flyouts.",
+    clickCastTip = "The click on a flyout's bar button that casts what the button shows: the next in turn for a "
+        .. "flyout whose key casts its icons in turn, the last one used where that is shown on the button, otherwise "
+        .. "the button's own ability.",
+    clickWinTip = "The click on a flyout's bar button that opens its window, where its icons, name, and own settings "
+        .. "are set.",
+    anyClick = "Any other click",
+    noClick = "No click",
+    clickHeld = { ["CTRL-"] = "Ctrl + ", ["ALT-"] = "Alt + ", ["SHIFT-"] = "Shift + " },
+    clickButtons = { LeftButton = "left click", RightButton = "right click", MiddleButton = "middle click" },
     opens = "Direction:",
     opensNote = "Or drag the icon that shows past the end of the open flyout.",
     closingHead = "Closing",
@@ -610,6 +631,39 @@ local function Percents(low, high, step, none)
 end
 local SECONDS = { { 0, TEXT.off } }
 for s = 1, F.WAIT_HIGH or 5 do SECONDS[#SECONDS + 1] = { s, TEXT.seconds:format(s) } end
+-- A click's words: "Left click", "Ctrl + left click", "Any other click", "No click"
+local function ClickName(value)
+    if value == "other" then return TEXT.anyClick end
+    if value == "none" then return TEXT.noClick end
+    value = tostring(value)
+    local held, button = value:match("^(%u+%-)(.+)$")
+    if not held then held, button = "", value end
+    local words = TEXT.clickButtons[button]
+    if not words then return value end
+    if held == "" then return words:sub(1, 1):upper() .. words:sub(2) end
+    return (TEXT.clickHeld[held] or held) .. words
+end
+-- the clicks one of the three can be set to: opening also "Any other click", casting also "No click"
+local function ClickChoices(key)
+    local out = {}
+    if key == "clickOpen" then out[1] = { "other", TEXT.anyClick } end
+    if key == "clickCast" then out[1] = { "none", TEXT.noClick } end
+    for _, click in ipairs(F.CLICKS) do out[#out + 1] = { click, ClickName(click) } end
+    return out
+end
+-- whether a click is another of the three's on this flyout (nil: the setting for every flyout), so not for this one
+local function ClickTaken(flyout, key, value)
+    if value == "other" or value == "none" or value == F.DEFAULT then return false end
+    for other in pairs(F.CLICK_KEYS) do
+        if other ~= key and F.Click(flyout, other) == value then return true end
+    end
+    return false
+end
+I.ClickName, I.ClickChoices, I.ClickTaken = ClickName, ClickChoices, ClickTaken
+local function ClickSpec(key, row)
+    return { key = key, part = 4, row = row, words = TEXT[key], choices = ClickChoices(key), click = true,
+        name = TEXT[key .. "Name"], tip = TEXT[key .. "Tip"], every = function() return F.Click(nil, key) end }
+end
 local SET_SPECS = {
     { key = "hover", part = 1, row = 1, words = TEXT.hover, choices = Choices(), page = "hover",
         every = function() return F.Hover() end },
@@ -633,6 +687,9 @@ local SET_SPECS = {
         choices = { { false, TEXT.grayed }, { true, TEXT.hidden } }, every = function() return F.Hiding() end },
     { key = "ranks", part = 3, row = 7, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
         page = "ranks", every = function() return F.Ranked() end },
+    ClickSpec("clickOpen", 1),
+    ClickSpec("clickCast", 2),
+    ClickSpec("clickWin", 3),
 }
 local SPEC = {}
 for _, spec in ipairs(SET_SPECS) do SPEC[spec.key] = spec end
@@ -662,7 +719,14 @@ I.Value = Value
 -- a setting picked: the flyout's at once
 local function SetPicked(key, value)
     if target then Warned(F.SetSets(target, { [key] = value })) end
-    if advanced and advanced.sets then advanced.sets[key]:GenerateMenu() end
+    if not (advanced and advanced.sets) then return end
+    advanced.sets[key]:GenerateMenu()
+    -- a click taken by one of the three is grayed in the other two
+    if SPEC[key].click then
+        for other, drop in pairs(advanced.sets) do
+            if other ~= key and SPEC[other].click then drop:GenerateMenu() end
+        end
+    end
 end
 -- Its key pressed again casting the last one used asks first, saying in red what it costs, as its box on the settings
 -- page does (Options/Arrange.lua). His words (2026-11-24): "we need a popup warning in red text, and tooltip for it
@@ -701,10 +765,18 @@ local function FillSet(spec)
             if data.value == F.DEFAULT then return value == F.DEFAULT or value == every end
             return value == data.value
         end
-        root:CreateRadio(TEXT.default:format(Say(spec, every)), IsOn, PickSet, { spec = spec, value = F.DEFAULT })
+        local first = root:CreateRadio(TEXT.default:format(Say(spec, every)), IsOn, PickSet,
+            { spec = spec, value = F.DEFAULT })
+        -- a click another of the three has on this flyout is grayed (ClickTaken)
+        if spec.click and first and first.SetEnabled and ClickTaken(target, spec.key, every) then
+            first:SetEnabled(false)
+        end
         for _, choice in ipairs(spec.choices) do
             if choice[1] ~= every then
-                root:CreateRadio(choice[2], IsOn, PickSet, { spec = spec, value = choice[1] })
+                local row = root:CreateRadio(choice[2], IsOn, PickSet, { spec = spec, value = choice[1] })
+                if spec.click and row and row.SetEnabled and ClickTaken(target, spec.key, choice[1]) then
+                    row:SetEnabled(false)
+                end
             end
         end
     end
@@ -1350,6 +1422,12 @@ local function BuildParts(content)
     end
     advanced.soonest = soonest
     stack[#stack + 1] = { frame = soonest, x = ORDER_IN, h = ROW_H, kind = "check" }
+
+    -- clicks on its bar button: what opens it, what casts, what opens this window (F.Click)
+    advanced.clicksHead = Head(TEXT.clicksHead)
+    Set("clickOpen")
+    Set("clickCast")
+    Set("clickWin")
 
     -- closing: a click elsewhere, another ability's key, left open
     advanced.closingHead = Head(TEXT.closingHead)

@@ -2206,11 +2206,16 @@ local function click(frame, down, button)
                 W.quickKeys = W.quickKeys or {}
                 W.quickKeys[#W.quickKeys + 1] = frame.name .. ":" .. button
             end
+        elseif frame.attrs.type == "click" and frame.attrs.clickbutton then
+            -- the game's own "click" action (SecureTemplates.lua, SECURE_ACTIONS.click): the button it names is
+            -- clicked with the same mouse button, as a release
+            if down then click(frame.attrs.clickbutton, false, button) end
         elseif down then
             W.casts[#W.casts + 1] = "bar:" .. frame.name
         end
     end
-    if not frame.wrap then
+    -- (a secure button of an addon's with no wrap of its own takes its action as one with a wrap does, below)
+    if not frame.wrap and (frame.action or not frame.attrs.type) then
         -- a plain button of an addon's runs its own click: on the press when it listens for presses
         if frame.scripts.OnClick and not frame.attrs.type then
             if down == (frame.clicksOnPress == true) then frame.scripts.OnClick(frame, button, down) end
@@ -2224,11 +2229,15 @@ local function click(frame, down, button)
     -- OnClick, and the action it takes), then the click, then PostClick. It was not run: the dev addon's look at each
     -- press as it begins was never heard offline.
     if frame.scripts.PreClick then frame.scripts.PreClick(frame, button, down) end
-    local fn = assert(load("local self, button, down, owner = ...; " .. frame.wrap, frame.name, "t", W.env))
-    W.secure = true
-    local ran, verdict, message = pcall(fn, frame, button, down, frame.header)
-    W.secure = false
-    if not ran then error(verdict, 0) end
+    local verdict, message
+    if frame.wrap then
+        local fn = assert(load("local self, button, down, owner = ...; " .. frame.wrap, frame.name, "t", W.env))
+        W.secure = true
+        local ran
+        ran, verdict, message = pcall(fn, frame, button, down, frame.header)
+        W.secure = false
+        if not ran then error(verdict, 0) end
+    end
     -- A bar button: the wrap's body before, the game's own handler unless that body answered false, and
     -- the wrap's body after when the one before gave it a message (the client's Wrapped_Click).
     if frame.action then

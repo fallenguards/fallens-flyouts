@@ -7,7 +7,7 @@ local _, ns = ...
 -- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
 -- luacheck: read globals RED_FONT_COLOR RANGE_INDICATOR UnitExists C_ActionBar IsActionInRange IsUsableAction
--- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal
+-- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal IsControlKeyDown IsAltKeyDown IsShiftKeyDown
 
 -- Flyouts on bar buttons. One secure root owns every key.
 local F = {}
@@ -319,6 +319,12 @@ local OPENER_WRAP = [[
 -- at once). A click's body is told nothing of the cursor (Wrapped_Click); only a drag's is (Wrapped_Drag).
 local HOST_WRAP = [[
     local mine = owner:GetAttribute("host-" .. self:GetName())
+    -- a click handed on that the code after it never put back (CLICK_AFTER): the button's own action again
+    if self:GetAttribute("ffcast") then
+        self:SetAttribute("type", self:GetAttribute("fftype"))
+        self:SetAttribute("clickbutton", nil)
+        self:SetAttribute("ffcast", nil)
+    end
     -- With "Click elsewhere to shut a flyout" on, a press of the mouse on a bar button with no flyout shuts the
     -- open one, and the button does what it does (F.AWAY tells why this is done here). The mouse is on the
     -- button: a key that clicks it, as some bars' keys do, shuts nothing by that setting.
@@ -354,7 +360,52 @@ local HOST_WRAP = [[
         and not PlayerInCombat() then
         return
     end
-    if button == "RightButton" then return false end
+    -- What this click does, by the flyout's settings (F.ClickDoes reads them the same for the window): the mouse button
+    -- with the keys held now as set, else the mouse button alone. As shipped the right opens its window (the addon's
+    -- own code, HostClicked) and every other click the flyout, as a click on the game's own flyout button does
+    -- ("other"); with a click of its own set for opening it, a click set for none of them does nothing here.
+    local exact = (IsControlKeyDown() and "CTRL-" or "") .. (IsAltKeyDown() and "ALT-" or "")
+        .. (IsShiftKeyDown() and "SHIFT-" or "") .. button
+    local casts = owner:GetAttribute("clkcast" .. mine) or "none"
+    local shows = owner:GetAttribute("clkwin" .. mine) or "RightButton"
+    local opens = owner:GetAttribute("clkopen" .. mine) or "other"
+    local does
+    if exact == casts then
+        does = "cast"
+    elseif exact == shows then
+        does = "win"
+    elseif exact == opens then
+        does = "open"
+    elseif button == casts then
+        does = "cast"
+    elseif button == shows then
+        does = "win"
+    elseif button == opens or opens == "other" then
+        does = "open"
+    end
+    -- Cast: what its button shows. The next in turn, or the one used last, by a button of the addon's that casts it,
+    -- handed this click by the game's own "click" action and put back after it (CLICK_AFTER); else the bar button's
+    -- own ability, as the game's bar button casts it.
+    if does == "cast" then
+        local by
+        if owner:GetAttribute("caster" .. mine) then by = owner:GetFrameRef("clicker" .. mine) end
+        if not by and owner:GetAttribute("showslast" .. mine) then
+            local last = owner:GetAttribute("last" .. mine)
+            by = last and owner:GetFrameRef(last)
+            if by then
+                -- the icon casts at the release handed to it, as one clicked on its open flyout (ENTRY_WRAP)
+                armed = last
+                by:SetAttribute("useOnKeyDown", false)
+            end
+        end
+        if not by then return end
+        self:SetAttribute("fftype", self:GetAttribute("type"))
+        self:SetAttribute("type", "click")
+        self:SetAttribute("clickbutton", by)
+        self:SetAttribute("ffcast", true)
+        return nil, "ffcast"
+    end
+    if does ~= "open" then return false end
     if down then return false end
     -- open by the mouse moved onto the button (F.HOVER): the click keeps it open, as one opened by that click, and it
     -- no longer shuts for the mouse leaving it
@@ -481,6 +532,13 @@ local DROP_AFTER = [[
 -- flyout that has no button, it was that ability set down from the cursor: the flyout hangs here. A
 -- click that only cast changes nothing, and a flyout that is on its button is never taken off it.
 local CLICK_AFTER = [[
+    -- a click handed on to cast what the button shows (HOST_WRAP): the button's own action again
+    if message == "ffcast" then
+        self:SetAttribute("type", self:GetAttribute("fftype"))
+        self:SetAttribute("clickbutton", nil)
+        self:SetAttribute("ffcast", nil)
+        return
+    end
     if not PlayerInCombat() then return end
     local name = self:GetName()
     if owner:GetAttribute("host-" .. name) then return end
@@ -2687,10 +2745,12 @@ local function HostEntered(self)
 end
 
 local function HostClicked(self, button, down)
-    if button ~= "RightButton" or down then return end
+    if down then return end
     local flyout = F.At(self:GetName())
+    -- the click its settings give to its window (as shipped the right: F.ClickDoes, as HOST_WRAP reads them)
+    if not flyout or F.ClickDoes(flyout, button) ~= "win" then return end
     -- not with something carried: that click is for setting it down (in a fight the root is not told of it)
-    if flyout and not root:GetAttribute("carrying") and not GetCursorInfo() then ns.Icon.Open(flyout) end
+    if not root:GetAttribute("carrying") and not GetCursorInfo() then ns.Icon.Open(flyout) end
 end
 
 -- A bar button's click opens the flyout hung on it: wrapped once, and told which flyout at each click.
@@ -4385,7 +4445,8 @@ function F.Wrapped(name) return wrapped[name] == true end
 -- Each setting's key in `sets`, and what it holds: hover, twice, away, other, keys, hide and ranks true or false;
 -- close the seconds it stays open when left (0 for never); size against the game's own; back the background's
 -- opacity (0 for none). Those that change what is laid out are in SETS_LAID.
-F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks" }
+F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickOpen",
+    "clickCast", "clickWin" }
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
@@ -4414,6 +4475,10 @@ function F.SetsLay(unit)
     root:SetAttribute("away" .. f, F.Away(flyout) or nil)
     root:SetAttribute("other" .. f, F.Other(flyout) or nil)
     root:SetAttribute("hover" .. f, F.Hover(flyout) or nil)
+    root:SetAttribute("clkopen" .. f, F.Click(flyout, "clickOpen"))
+    root:SetAttribute("clkcast" .. f, F.Click(flyout, "clickCast"))
+    root:SetAttribute("clkwin" .. f, F.Click(flyout, "clickWin"))
+    root:SetAttribute("showslast" .. f, F.ShowsLast(flyout) or nil)
     root:SetAttribute("autoclose" .. f, wait and wait * 10 or nil)
 end
 -- After a change of those that lays nothing out: told to the secure code, and that is all (F.ToldAlone tells why). The
@@ -4897,6 +4962,50 @@ function F.SetOther(on)
     -- flyout open (F.TellSets).
     F.TellSets()
     return true
+end
+-- What a click on a flyout's bar button does: the click that opens the flyout (as shipped every click the other two
+-- leave, "other"), the one that casts what its button shows (none as shipped), and the one that opens its window (the
+-- right). Each a mouse button, with "CTRL-", "ALT-" or "SHIFT-" before it for a key held, or "none" or "other". The
+-- flyout's own word, else the profile's.
+-- His words (2026-12-10): "i think, unfortunately, a lot of ppl using this addon will be clickers ... i feel like maybe
+-- we should allow all of those to be changed", and of where, "of course GENERAL settings". A player's comment the same
+-- hour: "Left-Click => Use the 'active' Spell, Right-Click => Open Flyout, Middle-Click => Config".
+F.CLICK_KEYS = { clickOpen = "other", clickCast = "none", clickWin = "RightButton" }
+F.CLICKS = {}
+for _, held in ipairs({ "", "CTRL-", "ALT-", "SHIFT-" }) do
+    for _, button in ipairs({ "LeftButton", "RightButton", "MiddleButton" }) do
+        F.CLICKS[#F.CLICKS + 1] = held .. button
+    end
+end
+function F.Click(flyout, key)
+    local own = F.Own(flyout, key)
+    if type(own) == "string" then return own end
+    local data = P.Data()
+    local set = data and data[key]
+    if type(set) == "string" then return set end
+    return F.CLICK_KEYS[key]
+end
+function F.SetClick(key, value)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not (data and F.CLICK_KEYS[key] and type(value) == "string") then return false end
+    data[key] = value ~= F.CLICK_KEYS[key] and value or nil
+    F.TellSets()
+    return true
+end
+-- What a click of this mouse button, with the keys held now, does on the flyout's bar button: "open", "cast", "win" or
+-- nil. The click as set with its keys first, else the mouse button alone; a cast before the window, the window before
+-- the opening (as HOST_WRAP reads them).
+function F.ClickDoes(flyout, button)
+    local exact = (IsControlKeyDown() and "CTRL-" or "") .. (IsAltKeyDown() and "ALT-" or "")
+        .. (IsShiftKeyDown() and "SHIFT-" or "") .. tostring(button)
+    for _, click in ipairs({ exact, button }) do
+        for _, pair in ipairs({ { "clickCast", "cast" }, { "clickWin", "win" }, { "clickOpen", "open" } }) do
+            if F.Click(flyout, pair[1]) == click then return pair[2] end
+        end
+    end
+    if F.Click(flyout, "clickOpen") == "other" then return "open" end
+    return nil
 end
 -- Whether the mouse moved onto a flyout's bar button or its arrow opens the flyout (F.HOVER): the profile's, off
 -- unless turned on, as the game's own flyouts open only on a click.

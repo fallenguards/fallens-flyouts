@@ -34,6 +34,7 @@ local WAIT_H = 14
 local GROW = 1.25
 local TEXT = {
     keysHead = "Flyout keys",
+    clicksHead = "Clicks on a flyout's button",
     keysNote = "Every flyout picks its icons with the keys of their spots: set those under Default flyout binds. A "
         .. "flyout's own bar gives an icon a key of its own in that flyout. Click a key and press the new one; "
         .. "right-click gives the usual one back.",
@@ -157,6 +158,25 @@ local TEXT = {
         same = "The same cross as its button" },
 }
 A.TEXT = TEXT
+-- the three drop downs of what each click on a flyout's bar button does, in their order, their width and the room
+-- from one to the next
+local CLICK_ROWS, CLICK_W, CLICK_STEP = { "clickOpen", "clickCast", "clickWin" }, 200, 30
+-- One of them: its clicks (UI/Icon.lua, I.ClickChoices), the one set ticked, one another of them has grayed. A pick is
+-- every flyout's at once.
+function A.FillClick(key)
+    return function(_, root)
+        local I = ns.Icon
+        for _, choice in ipairs(I.ClickChoices(key)) do
+            local row = root:CreateRadio(choice[2], function(value) return F.Click(nil, key) == value end,
+                function(value)
+                    local ok, why = F.SetClick(key, value)
+                    if not ok and why then ns.Warn(why) end
+                    A.Refresh()
+                end, choice[1])
+            if row and row.SetEnabled and I.ClickTaken(nil, key, choice[1]) then row:SetEnabled(false) end
+        end
+    end
+end
 
 -- the addon's page and the Controller page, and the part of each that scrolls: what is built hangs on that
 local panel, holder, padPage, padHolder
@@ -349,6 +369,7 @@ function A.Refresh()
     if w then
         A.KeysRefresh()
         A.Boxes()
+        for _, drop in pairs(w.clicks or {}) do drop:GenerateMenu() end
     end
     local p = padPage and padPage.arrange
     if p then
@@ -840,8 +861,35 @@ function A.Build(page, above, scrolled)
         w.close.Slider:HookScript("OnEnter", ShowTip)
         w.close.Slider:HookScript("OnLeave", HideTip)
     end
-    -- (under the slider: at the box's edge, as far down as the slider reaches)
-    local keysHead = Head(holder, TEXT.keysHead, w.closeOn, -(GAP * 2.5 + (w.close:GetHeight() or 0)))
+    -- What each click on a flyout's bar button does (F.Click): the game's drop downs under a heading of their own
+    -- (under the slider: at the box's edge, as far down as the slider reaches), each with its words before it in one
+    -- column.
+    -- A click another of them has is grayed in the rest. Each flyout's own word on them is in its window. His words
+    -- (2026-12-10): "maybe we should allow all of those to be changed. make sure the ui change for it is good", and
+    -- "these options for bindings are of course GENERAL settings, yes?"
+    local IT = ns.Icon.TEXT
+    local clicksHead = Head(holder, TEXT.clicksHead, w.closeOn, -(GAP * 2.5 + (w.close:GetHeight() or 0)))
+    w.clicks, w.clickLabels = {}, {}
+    local labelW = 0
+    for _, key in ipairs(CLICK_ROWS) do
+        local label = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        label:SetText(IT[key])
+        labelW = math.max(labelW, label:GetStringWidth() or 0)
+        w.clickLabels[key] = label
+    end
+    for i, key in ipairs(CLICK_ROWS) do
+        local drop = CreateFrame("DropdownButton", nil, holder, "WowStyle1DropdownTemplate")
+        drop:SetWidth(CLICK_W)
+        drop:SetPoint("TOPLEFT", clicksHead, "BOTTOMLEFT", labelW + GAP * 2, -GAP - (i - 1) * CLICK_STEP)
+        w.clickLabels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2), 0)
+        drop.tip = IT[key .. "Tip"]
+        drop:HookScript("OnEnter", ShowTip)
+        drop:HookScript("OnLeave", HideTip)
+        drop:SetupMenu(A.FillClick(key))
+        w.clicks[key] = drop
+    end
+    -- (at the heading's edge, under the last drop down)
+    local keysHead = Head(holder, TEXT.keysHead, clicksHead, -(GAP + #CLICK_ROWS * CLICK_STEP + GAP * 2.5))
     w.keysNote = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     w.keysNote:SetPoint("TOPLEFT", keysHead, "BOTTOMLEFT", 0, -GAP)
     w.keysNote:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)
