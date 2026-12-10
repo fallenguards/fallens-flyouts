@@ -175,7 +175,7 @@ local function Flyout(flyout)
     if out.icon ~= nil and type(out.icon) ~= "number" and type(out.icon) ~= "string" then out.icon = nil end
     if not WAYS[out.side] then out.side, out.run, out.mid = nil, nil, nil end
     if out.run ~= nil and not WAYS[out.run] then out.run, out.mid = nil, nil end
-    for _, key in ipairs({ "mid", "face", "cross", "order" }) do
+    for _, key in ipairs({ "mid", "face", "cross", "order", "soonest" }) do
         if out[key] ~= nil and type(out[key]) ~= "boolean" then out[key] = nil end
     end
     if out.sets ~= nil and type(out.sets) ~= "table" then out.sets = nil end

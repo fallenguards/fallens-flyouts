@@ -11713,6 +11713,28 @@ do
     check(next() == 9802, "a buff the player has is passed over with no friendly target: " .. tostring(next()))
     buffs("player", { 9801, 9802, 9803 })
     check(next() == 9801, "with every one of them there, the one at its place is cast again: " .. tostring(next()))
+    -- "When all are up, renew the one ending first" (2026-12-10: "if all active already, switch to one with least time
+    -- remaining first", "as an option at least"): the one with the least time left
+    local function ending(list)
+        W.buffs = { player = {} }
+        for id, left in pairs(list) do W.buffs.player["Spell " .. id] = left == true or W.clock + left end
+        fire("UNIT_AURA", "player", { isFullUpdate = true })
+    end
+    ending({ [9801] = 300, [9802] = 60, [9803] = 900 })
+    check(next() == 9801 and not F.Soonest(flyout), "as shipped, with all up, the one at its place: " .. tostring(next()))
+    check(F.SetSoonest(flyout, true) == true and next() == 9802,
+        "ticked, with all up, the one with the least time left: " .. tostring(next()))
+    ending({ [9801] = 300, [9802] = 1800, [9803] = 900 })
+    check(next() == 9801, "that one renewed, the one with the least time left after it: " .. tostring(next()))
+    ending({ [9801] = true, [9802] = 1800, [9803] = 900 })
+    check(next() == 9803, "a buff with no end is not counted: " .. tostring(next()))
+    ending({ [9801] = 300, [9803] = 900 })
+    check(next() == 9802, "one not up is cast first, as before: " .. tostring(next()))
+    W.combat = true
+    local soonRefused = F.SetSoonest(flyout, false)
+    W.combat = false
+    check(soonRefused == false and F.Soonest(flyout), "it is not changed in a fight")
+    F.SetSoonest(flyout, false)
     buffs("player", {})
 
     -- a friendly target: its buffs count, and the turn starts at the first again
@@ -11824,6 +11846,27 @@ do
     box.scripts.OnClick(box)
     window:OkayButton_OnClick()
     check(F.InOrder(F.At("ActionButton9")) and next() ~= nil, "ticked and Okay, its key casts in turn again")
+    -- the box under it: grayed while its key opens it, ticked and Cancel leaves it, ticked and Okay keeps it
+    local soon = NS.Icon.advanced.soonest
+    NS.Icon.Open(F.At("ActionButton9"))
+    local usable = soon:IsEnabled() and not soon:GetChecked()
+    soon.checked = true
+    soon.scripts.OnClick(soon)
+    window:CancelButton_OnClick()
+    local cancelledSoon = F.Soonest(F.At("ActionButton9"))
+    NS.Icon.Open(F.At("ActionButton9"))
+    soon.checked = true
+    soon.scripts.OnClick(soon)
+    window:OkayButton_OnClick()
+    local kept = F.Soonest(F.At("ActionButton9"))
+    F.SetInOrder(F.At("ActionButton9"), false)
+    NS.Icon.Open(F.At("ActionButton9"))
+    local grayed = not soon:IsEnabled()
+    window:CancelButton_OnClick()
+    F.SetInOrder(F.At("ActionButton9"), true)
+    F.SetSoonest(F.At("ActionButton9"), false)
+    check(usable and not cancelledSoon and kept and grayed,
+        "its box under the other: usable while its key casts in turn, grayed while not; Cancel leaves it, Okay keeps it")
     -- not changed in a fight
     W.combat = true
     local refused, why = F.SetInOrder(F.At("ActionButton9"), false)

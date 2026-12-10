@@ -775,7 +775,10 @@ function InCombatLockdown() return W.combat end
 C_UnitAuras = {
     GetAuraDataBySpellName = function(unit, name, filter)
         local on = W.buffs and W.buffs[unit]
-        if filter == "HELPFUL" and on and on[name] then return { name = name } end
+        -- (a number there: when it ends, by GetTime; true: it has no end)
+        if filter == "HELPFUL" and on and on[name] then
+            return { name = name, expirationTime = type(on[name]) == "number" and on[name] or 0 }
+        end
         return nil
     end,
 }

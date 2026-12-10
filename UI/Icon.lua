@@ -91,6 +91,10 @@ local TEXT = {
     orderTip = "Each press of this flyout's key casts its next icon instead of opening it, as /castsequence does. "
         .. "Out of combat it skips any buff the target already has (or you have, with no friendly target). A click "
         .. "on its button still opens the flyout.",
+    -- His ask (2026-12-10): with every buff up already, the one with the least time left ("as an option at least")
+    soonest = "When all are up, renew the one ending first",
+    soonestTip = "With every buff of this flyout already on the target (or on you, with no friendly target), each "
+        .. "press of its key out of combat casts the one with the least time left. Otherwise it casts them in turn.",
     shapes = {
         UPUP = "Up", RIGHTRIGHT = "Right", DOWNDOWN = "Down", LEFTLEFT = "Left",
         UPLEFT = "Along the top, to the left", UPRIGHT = "Along the top, to the right",
@@ -141,6 +145,8 @@ local RED_R, RED_G, RED_B = 1, 0.125, 0.125
 local KEY_SLOT, KEY_GAP, KEYS_DOWN = 32, 6, 8
 -- the box for whether its key casts its icons in turn, in a row of its own
 local ORDER_BOX = 26
+-- how far a box that works only with the one above it stands in from it
+local ORDER_IN = 18
 -- the shapes a flyout can take, by their names in the turn's own list (UI/Turn.lua), a side's four together; and
 -- a controller's crosses: "rule" stands for no word of the flyout's own
 local SHAPES = { "UPUP", "UPLEFT", "UPRIGHT", "UPRIGHTmid", "RIGHTRIGHT", "RIGHTUP", "RIGHTDOWN", "RIGHTDOWNmid",
@@ -813,6 +819,8 @@ local function Parts()
     -- its key pressed again is nothing to a flyout whose key casts its icons in turn
     advanced.order:SetChecked(F.InOrder(target))
     advanced.sets.twice:SetEnabled(not F.InOrder(target))
+    advanced.soonest:SetChecked(F.Soonest(target))
+    advanced.Usable(advanced.soonest, F.InOrder(target))
     KeysFill()
     Lay()
 end
@@ -832,7 +840,8 @@ local function Came(flyout)
     if not flyout or flyout.kindId then return nil end
     local sets = {}
     for _, key in ipairs(F.SETS) do sets[key] = F.Own(flyout, key) end
-    return { sets = sets, order = F.InOrder(flyout), side = flyout.side, run = flyout.run, mid = flyout.mid,
+    return { sets = sets, order = F.InOrder(flyout), soonest = F.Soonest(flyout), side = flyout.side, run = flyout.run,
+        mid = flyout.mid,
         face = flyout.face, keys = F.Keys(flyout), scope = flyout.scope }
 end
 -- At Okay: what was picked stays as it is
@@ -857,6 +866,7 @@ local function Dropped(flyout)
     end
     if any then Warned(F.SetSets(flyout, sets)) end
     if F.InOrder(flyout) ~= was.order then Warned(F.SetInOrder(flyout, was.order)) end
+    if F.Soonest(flyout) ~= was.soonest then Warned(F.SetSoonest(flyout, was.soonest)) end
     if flyout.side ~= was.side or flyout.run ~= was.run or flyout.mid ~= was.mid then
         Warned(F.SetShape(flyout, was.side, was.run, nil, was.mid))
     end
@@ -1299,6 +1309,7 @@ local function BuildParts(content)
         if target then Warned(F.SetInOrder(target, self:GetChecked() and true or false)) end
         self:SetChecked(F.InOrder(target))
         advanced.sets.twice:SetEnabled(not F.InOrder(target))
+        if advanced.soonest then advanced.Usable(advanced.soonest, F.InOrder(target)) end
     end)
     order:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1309,6 +1320,36 @@ local function BuildParts(content)
     order:SetScript("OnLeave", HideTip)
     advanced.order = order
     stack[#stack + 1] = { frame = order, h = ROW_H, kind = "check" }
+    -- With all its buffs up, the one ending first: under the box above, standing in from it, as the game's own options
+    -- set a box that works only with the one above it; grayed while that one is not ticked.
+    local soonest = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
+    soonest:SetSize(ORDER_BOX, ORDER_BOX)
+    local soonestText = soonest.Text or soonest.text
+    if not soonestText then
+        soonestText = soonest:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        soonestText:SetPoint("LEFT", soonest, "RIGHT", 2, 0)
+    end
+    if soonestText.SetFontObject then soonestText:SetFontObject("GameFontHighlightSmall") end
+    soonestText:SetText(TEXT.soonest)
+    soonest.label = soonestText
+    soonest:SetScript("OnClick", function(self)
+        if target then Warned(F.SetSoonest(target, self:GetChecked() and true or false)) end
+        self:SetChecked(F.Soonest(target))
+    end)
+    soonest:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(TEXT.soonest)
+        GameTooltip:AddLine(TEXT.soonestTip, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    soonest:SetScript("OnLeave", HideTip)
+    -- usable or grayed, its words with it
+    function advanced.Usable(box, on)
+        box:SetEnabled(on)
+        if box.label then box.label:SetTextColor(on and 1 or 0.5, on and 1 or 0.5, on and 1 or 0.5) end
+    end
+    advanced.soonest = soonest
+    stack[#stack + 1] = { frame = soonest, x = ORDER_IN, h = ROW_H, kind = "check" }
 
     -- closing: a click elsewhere, another ability's key, left open
     advanced.closingHead = Head(TEXT.closingHead)
