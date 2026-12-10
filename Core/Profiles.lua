@@ -179,6 +179,16 @@ function P.Views()
     return general, class, char
 end
 
+-- whether a character other than this one has it on its bars
+function P.ElsewhereOnBars(flyout)
+    if type(flyout) ~= "table" or type(flyout.uid) ~= "string" then return false end
+    for id, record in pairs(db.chars) do
+        local placed = id ~= me.id and type(record) == "table" and record.placed
+        if type(placed) == "table" and placed[flyout.uid] then return true end
+    end
+    return false
+end
+
 -- gone from the library, and so from every character's bars
 function P.Remove(flyout)
     if type(flyout) ~= "table" then return end

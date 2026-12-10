@@ -5453,16 +5453,19 @@ function F.Discard(flyout)
         return false
     end
     inHand[flyout] = nil
-    -- Off this character's bars, and still in Your Flyouts to be put on a bar again; one that fills itself is
-    -- made again from its kind, and goes.
-    if flyout.auto then
-        ns.Log(("the button of %s was done away with: its flyout, one that fills itself, is removed")
-            :format(Name(flyout.main)))
-        Forget(flyout)
-    else
-        ns.Log(("the button of %s was done away with: its flyout is off the bars, kept in Your Flyouts")
+    -- Off this character's bars. Kept in Your Flyouts while another character has it on its bars; else deleted, as
+    -- a flyout let go of was before the list, so that one tried out on a character and taken off again leaves
+    -- nothing behind. His words (2026-12-10): "i just worry about stockpiles of them piling up while ppl are messing
+    -- around trying them out on all their chars." A kind that fills itself is one flyout for every character: the
+    -- same holds for it.
+    if P.ElsewhereOnBars(flyout) then
+        ns.Log(("the button of %s was done away with: its flyout is off these bars, kept for another character's")
             :format(Name(flyout.main)))
         F.Unplace(flyout)
+    else
+        ns.Log(("the button of %s was done away with: its flyout is on no character's bars, and is deleted")
+            :format(Name(flyout.main)))
+        Forget(flyout)
     end
     F.Apply()
     return true

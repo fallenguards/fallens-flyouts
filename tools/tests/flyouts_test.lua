@@ -4366,32 +4366,41 @@ do
     theirSlot.scripts.OnClick(theirSlot, "RightButton")
     check(NS.Icon.Target() == theirs, "a right click opens its window")
     NS.Icon.popup:Hide()
-    -- taken off by hand and let go of: off the bars, still listed; its ability dragged back is a plain button
-    PickupAction(1)
-    ClearCursor()
-    fire("CURSOR_CHANGED")
-    for _ = 1, 6 do
-        W.clock = W.clock + 0.3
-        flushAll()
+    -- Taken off by hand and let go of, while another character has it on its bars: off these bars, still listed; its
+    -- ability dragged back is a plain button.
+    local function letGo(slot)
+        PickupAction(slot)
+        ClearCursor()
+        fire("CURSOR_CHANGED")
+        for _ = 1, 6 do
+            W.clock = W.clock + 0.3
+            flushAll()
+        end
     end
-    check(not opens("1") and not P9.Placed(mine) and has(P9.Library(), mine),
-        "lifted off its button and let go of, it is off the bars and still in Your Flyouts")
-    C_Spell.PickupSpell(mine.main.id)
-    DropOn(W.frames.ActionButton1)
+    letGo(to.action)
+    check(F9.At(to.name) == nil and not P9.Placed(theirs) and has(P9.Library(), theirs),
+        "lifted off its button and let go of, one another character has on its bars is off these, still listed")
+    C_Spell.PickupSpell(theirs.main.id)
+    DropOn(to)
     for _ = 1, 3 do flushAll() end
-    check(not opens("1") and F9.At("ActionButton1") == nil, "its ability dragged onto a bar again is a plain button")
+    check(F9.At(to.name) == nil, "its ability dragged onto a bar again is a plain button")
     -- picked up from Your Flyouts, it goes back
     NS.LibraryUI.Refresh()
     for _, slot in ipairs(page.slots) do
-        if slot:IsShown() and slot.flyout == mine then mineSlot = slot end
+        if slot:IsShown() and slot.flyout == theirs then theirSlot = slot end
     end
-    PickupAction(1)
+    PickupAction(to.action)
     ClearCursor()
-    mineSlot.scripts.OnClick(mineSlot, "LeftButton")
-    DropOn(W.frames.ActionButton1)
+    theirSlot.scripts.OnClick(theirSlot, "LeftButton")
+    DropOn(to)
     fire("CURSOR_CHANGED")
     for _ = 1, 3 do flushAll() end
-    check(F9.At("ActionButton1") == mine and opens("1"), "put back from Your Flyouts, it is a flyout again")
+    check(F9.At(to.name) == theirs and P9.Placed(theirs), "put back from Your Flyouts, it is a flyout again")
+    -- One on no other character's bars, taken off by hand and let go of: deleted, so that trying one out leaves
+    -- nothing behind. His words (2026-12-10): "i just worry about stockpiles of them piling up while ppl are messing
+    -- around trying them out on all their chars."
+    letGo(1)
+    check(not opens("1") and not has(P9.Library(), mine), "one on no other character's bars, let go of, is deleted")
     -- listed elsewhere by choice, for every character
     check(P9.SetScope(theirs, "general") and has((P9.Views()), theirs), "listed under General by choice")
     P9.SetScope(theirs, nil)
@@ -6411,17 +6420,12 @@ do
     settle()
     local kept = false
     for _, one in ipairs(NS.Profiles.Library()) do kept = kept or one == flyout end
-    check(not alive() and F3.At("ActionButton10") == nil and kept,
-        "the same ability on two buttons, the flyout's done away with: on neither, kept in Your Flyouts")
-    -- put back on the other from Your Flyouts, for the cases that follow
-    W.placed[10] = false
-    fire("ACTIONBAR_SLOT_CHANGED", 10)
-    settle()
-    F3.PutOnBar(flyout)
-    DropOn(W.frames.ActionButton10)
-    fire("CURSOR_CHANGED")
-    settle()
-    check(alive() and F3.At("ActionButton10") == flyout, "put on a bar button from Your Flyouts, it is there")
+    check(not alive() and F3.At("ActionButton10") == nil and not kept,
+        "the same ability on two buttons, the flyout's done away with: on neither, and deleted (no other character's)")
+    -- one made on the other, for the cases that follow
+    stack("ActionButton10", 902)
+    flyout = F3.At("ActionButton10")
+    check(alive() and flyout ~= nil, "a flyout made on the other button")
 
     -- an ability that leaves the bars with no hand in it (a talent change, a bar the game refills): kept
     W.placed[10] = false
@@ -6457,7 +6461,7 @@ do
     W.combat = false
     fire("PLAYER_REGEN_ENABLED")
     settle()
-    check(not alive(), "the fight over, the flyout is off the bars")
+    check(not alive(), "the fight over, the flyout is deleted")
     W.placed[9], W.placed[10], W.placed[11] = nil, nil, nil
 end
 
@@ -8461,6 +8465,29 @@ do
     local bandages = F.At("ActionButton11")
     check(bandages ~= nil and bandages.auto == "bandages" and ids(bandages) == "1251",
         "the fight over, its flyout is made: " .. ids(bandages))
+
+    -- A kind is one flyout for every character: taken off one character's bars by hand while another character has it
+    -- on its bars, it stays for that one (it was deleted, for every character).
+    P.Library()
+    local other = FallensFlyoutsDB.chars["Player-1-0000000B"]
+    other.placed = other.placed or {}
+    other.placed[food.uid] = { host = "ActionButton7" }
+    PickupAction(9)
+    ClearCursor()
+    fire("CURSOR_CHANGED")
+    for _ = 1, 6 do
+        W.clock = W.clock + 0.3
+        flushAll()
+    end
+    local listed = false
+    for _, flyout in ipairs(P.Library()) do listed = listed or flyout == food end
+    check(F.At("ActionButton9") == nil and listed and other.placed[food.uid] ~= nil,
+        "the Food flyout let go of here, with another character's bars holding it, is kept for that character")
+    other.placed[food.uid] = nil
+    W.placed[9] = { "macro", "Food" }
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    flushAll()
+    check(F.At("ActionButton9") == food, "and its macro set on the bar again, it is here again")
 
     -- what is not a kind's macro, or a kind this character has none of, is left alone
     forget("bandages")
