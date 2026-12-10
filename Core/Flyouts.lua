@@ -379,13 +379,22 @@ local HOST_WRAP = [[
     end
     -- Cast: what its button shows. The next in turn, or help or harm, or the one used last, by the flyout's clicker
     -- (Core/Order.lua, O.Clicker), a button of the addon's; else the bar button's own ability, as the game's bar
-    -- button casts it. The click goes on under a name of the addon's, "ffcast", for which the bar button was told
-    -- out of a fight to do the game's own "click" action on that clicker (F.SetsLay). The clicker is not named here:
-    -- to this code a frame is a handle, which has no Click of its own, and the game's "click" action calls its
-    -- button's (SecureTemplates.lua, SECURE_ACTIONS.click; RestrictedFrames.lua lists what a handle can do).
+    -- button casts it. The click goes on under a name of the addon's, "ffcast", for which the bar button is told
+    -- here to run the game's own /click on that clicker, by the clicker's name: for a click of that name whatever
+    -- modifier keys are held (the "*": with one held the game looks for an attribute under that key's name or under
+    -- "*", not under the plain name).
+    -- Told HERE, by this code, and never by the addon's own: a bar button of the game's runs its own code at every
+    -- attribute set on it (ActionButton.lua, OnAttributeChanged: UpdateFlyout, UpdateAction), and run for the addon's
+    -- own code that code and what it writes are the addon's to the game, tainted. Set so from F.SetsLay, the game's
+    -- Edit Mode read it, and each party frame it then made raised an error at every drawn frame: his report
+    -- (2026-12-10), "just went into edit mode and... big issue", 1046 of "UnitFrame.lua:784: attempt to compare local
+    -- 'currValue' (a secret number value, while execution tainted by 'FallensFlyouts')".
+    -- And not by the game's "click" action: the button it clicks would have to be named here, where a frame is a
+    -- handle, which has no Click of its own (SecureTemplates.lua, SECURE_ACTIONS.click; RestrictedFrames.lua).
     if does == "cast" then
         local by = owner:GetFrameRef("clicker" .. mine)
-        if not (by and owner:GetAttribute("clicks" .. mine)) then return end
+        local name = owner:GetAttribute("clickname" .. mine)
+        if not (by and name) then return end
         if not owner:GetAttribute("caster" .. mine) then
             -- the one used last: the clicker is told what that icon casts, as the icon is (Lay)
             local last = owner:GetAttribute("showslast" .. mine) and owner:GetAttribute("last" .. mine)
@@ -404,6 +413,11 @@ local HOST_WRAP = [[
             by:SetAttribute("macrotext", icon:GetAttribute("macrotext"))
             by:SetAttribute("outfit-index", icon:GetAttribute("outfit-index"))
             by:SetAttribute("action", icon:GetAttribute("action"))
+        end
+        local text = "/click " .. name
+        if self:GetAttribute("*macrotext-ffcast") ~= text then
+            self:SetAttribute("*type-ffcast", "macro")
+            self:SetAttribute("*macrotext-ffcast", text)
         end
         return "ffcast", "ffcast"
     end
@@ -4649,16 +4663,11 @@ function F.SetsLay(unit)
     root:SetAttribute("clkwin" .. f, F.Click(flyout, "clickWin"))
     root:SetAttribute("showslast" .. f, F.ShowsLast(flyout) or nil)
     root:SetAttribute("autoclose" .. f, wait and wait * 10 or nil)
-    -- The click set for casting (HOST_WRAP sends it on under the name "ffcast"): for a click of that name the bar
-    -- button does the game's own "click" action on the flyout's clicker, whatever modifier keys are held (the "*":
-    -- with one held the game looks for the attribute under that key's name or under "*", not under the plain name).
-    local host, clicker = unit.host, ns.Order and ns.Order.Clicker and ns.Order.Clicker(unit)
-    local told = type(host) == "table" and type(host.SetAttribute) == "function" and clicker ~= nil
-    if told then
-        host:SetAttribute("*type-ffcast", "click")
-        host:SetAttribute("*clickbutton-ffcast", clicker)
-    end
-    root:SetAttribute("clicks" .. f, told or nil)
+    -- The click set for casting: the flyout's clicker, by its name, for the secure code to hand that click to
+    -- (HOST_WRAP). Nothing is set on the bar button here: an attribute set on a bar button of the game's by the addon's
+    -- own code taints it (HOST_WRAP tells of it).
+    local clicker = ns.Order and ns.Order.Clicker and ns.Order.Clicker(unit)
+    root:SetAttribute("clickname" .. f, clicker and clicker:GetName() or nil)
 end
 -- After a change of those that lays nothing out: told to the secure code, and that is all (F.ToldAlone tells why). The
 -- keys of the game's own bar buttons are bound afresh only where another ability's key shuts a flyout now and those
@@ -5328,6 +5337,56 @@ do
         end
         unit.hushedOn, unit.hushed = nil, nil
     end
+    -- The bar button is lit while the one it shows is being cast, as the game lights a bar button for what its slot
+    -- holds (ActionButton.lua, UpdateState: the button is checked while its action is the one going on). The game
+    -- lights it for its slot's own ability, which is another than the one shown: the game's word is put right after
+    -- each time it says it, and given back when the button shows its own again. His snip and words (2026-12-10), of a
+    -- help or harm flyout on Z showing Wrath beside a plain Wrath on 2: "when i cast it, it doesn't glow. instead,
+    -- the duplicate at 2 for wrath glows properly. why not the z one?" (Kept on F: no local variables to spare.)
+    F.litOf, F.litHooked = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+    -- whether an ability is the one being cast now, by the game's word; one it keeps back is taken as no
+    local function Going(kind, id)
+        local on
+        if kind == "spell" and C_Spell.IsCurrentSpell then
+            on = C_Spell.IsCurrentSpell(id)
+        elseif kind == "item" and C_Item.IsCurrentItem then
+            on = C_Item.IsCurrentItem(id)
+        end
+        return not Hidden(on) and on == true
+    end
+    local function Light(host, on)
+        F.lighting = true
+        host:SetChecked(on)
+        F.lighting = nil
+    end
+    function F.FaceLit(unit)
+        local host = unit.host
+        if type(host) ~= "table" or type(host.SetChecked) ~= "function" then host = nil end
+        local entry = host and unit.hushedOn == host and unit.face:IsShown() and F.LastEntry(unit) or nil
+        local was = unit.litHost
+        if was and (not entry or was ~= host) then
+            -- given back: lit for what its slot holds, as the game has it
+            unit.litHost, unit.lit = nil, nil
+            F.litOf[was] = nil
+            local slot = Bars.Slot(was)
+            local going = C_ActionBar and C_ActionBar.IsCurrentAction
+            local own = slot and going and going(slot)
+            Light(was, not Hidden(own) and own == true)
+        end
+        if not entry then return end
+        local kind, id = Casts(entry)
+        unit.litHost, unit.lit = host, Going(kind, id)
+        F.litOf[host] = unit
+        if not F.litHooked[host] then
+            F.litHooked[host] = true
+            hooksecurefunc(host, "SetChecked", function(self)
+                local owner = F.litOf[self]
+                if F.lighting or not (owner and owner.litHost == self) then return end
+                Light(self, owner.lit == true)
+            end)
+        end
+        Light(host, unit.lit)
+    end
     function F.LastLook(unit)
         local host, entry = unit.host, F.LastEntry(unit)
         local cool, count = unit.lastCool, unit.lastCount
@@ -5342,6 +5401,7 @@ do
                 unit.face:SetVertexColor(1, 1, 1)
             end
             F.FaceRange(unit)
+            F.FaceLit(unit)
             return
         end
         if unit.hushedOn ~= host then
@@ -5389,6 +5449,7 @@ do
         Count(count, kind, id)
         count:Show()
         F.FaceRange(unit)
+        F.FaceLit(unit)
     end
     -- every button showing the last one used, after a cooldown, a cast or the bags changed
     function F.LastLooks()
@@ -6182,7 +6243,9 @@ for _, event in ipairs({ "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED" }) do
 end
 local STATE_EVENTS = { SPELL_UPDATE_COOLDOWN = true, SPELL_UPDATE_USABLE = true, BAG_UPDATE_COOLDOWN = true,
     ACTIONBAR_UPDATE_COOLDOWN = true, SPELL_UPDATE_CHARGES = true, BAG_UPDATE_DELAYED = true, SPELL_UPDATE_USES = true,
-    PLAYER_TARGET_CHANGED = true }
+    PLAYER_TARGET_CHANGED = true,
+    -- a cast begun or over: the game lights its bar buttons at these (ActionButton.lua), and so a flyout's (F.FaceLit)
+    ACTIONBAR_UPDATE_STATE = true, CURRENT_SPELL_CAST_CHANGED = true }
 for event in pairs(STATE_EVENTS) do pcall(events.RegisterEvent, events, event) end
 -- the character's spells changed (one learned, a talent taken or given up): which it has not got is asked anew
 for _, event in ipairs({ "SPELLS_CHANGED", "PLAYER_TALENT_UPDATE" }) do

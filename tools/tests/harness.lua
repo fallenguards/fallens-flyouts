@@ -431,6 +431,16 @@ function Frame:GetEffectiveScale() return (self.scale or 1) * (self.parent and s
 function Frame:SetAttribute(k, v)
     assert(k ~= "unit" or v == nil or type(v) == "string", "a unit attribute must be a unit name")
     -- W.sameSilent: a client that runs a frame's code for an attribute only when its value changes
+    -- A bar button of the game's runs the game's own code at every attribute set on it (ActionButton.lua,
+    -- OnAttributeChanged: UpdateFlyout, UpdateAction). Set by an addon's own code, that code runs as the addon's and
+    -- what it writes is tainted: the game's Edit Mode then raised an error at every drawn frame of each party frame
+    -- it made (his client, 2026-12-10, "tainted by 'FallensFlyouts'"). Only secure code may set one. (W.gameSets: the
+    -- harness itself, standing in for the game.)
+    if type(self.template) == "string" and self.template:find("ActionBarButtonTemplate", 1, true) and not W.secure
+        and not W.gameSets then
+        error("TEST: addon code set the attribute " .. tostring(k) .. " on the game's bar button "
+            .. tostring(self.name) .. ": its OnAttributeChanged runs tainted", 2)
+    end
     local silent = W.sameSilent and self.attrs[k] == v
     self.attrs[k] = v
     -- a frame given as a value by secure code is a handle to that frame, not the frame (RestrictedFrames.lua)
@@ -1416,6 +1426,7 @@ C_Spell = {
     GetSpellCooldown = function(id)
         return W.cooling[id] or W.gcd or { startTime = 0, duration = 0, isActive = false, modRate = 1 }
     end,
+    IsCurrentSpell = function(id) return W.going ~= nil and W.going[id] == true end,
     IsSpellUsable = function(id)
         assert(not W.breakDrawing, "TEST: drawing breaks")
         return not (W.short[id] or W.unusable[id]), W.short[id] or false
@@ -1573,7 +1584,11 @@ function IsActionInRange(slot)
     if W.hideRange ~= nil then return W.hideRange end
     return not (W.far and W.far[id])
 end
-C_ActionBar = { IsUsableAction = function(slot)
+-- W.going: the spells being cast now (the game lights a bar button whose slot holds one)
+C_ActionBar = { IsCurrentAction = function(slot)
+    local kind, id = GetActionInfo(slot)
+    return kind == "spell" and W.going ~= nil and W.going[id] == true
+end, IsUsableAction = function(slot)
     local kind, id = GetActionInfo(slot)
     if kind ~= "spell" then return true, false end
     return not (W.short[id] or W.unusable[id]), W.short[id] or false
@@ -2263,6 +2278,14 @@ local function click(frame, down, button)
         end
     end
     local function clickAction()
+        -- a macro whose text is the game's /click of a button by its name (SlashCommands.lua): that button, clicked
+        -- with the left button, as a release
+        if attribute("type") == "macro" then
+            local named = type(attribute("macrotext")) == "string" and attribute("macrotext"):match("^/click (%S+)$")
+            local delegate = named and W.frames[named]
+            if delegate then return true, delegate, "macrotext" end
+            return nil
+        end
         if attribute("type") ~= "click" then return nil end
         local delegate, where = attribute("clickbutton")
         if not delegate then return nil end
@@ -2285,10 +2308,10 @@ local function click(frame, down, button)
             -- handle has no Click of its own (RestrictedFrames.lua): the game's call of it is an error, as in the
             -- client, and nothing is cast.
             local _, delegate, where = clickAction()
-            if frame.handles and frame.handles[where] then
+            if where ~= "macrotext" and frame.handles and frame.handles[where] then
                 error("SecureTemplates.lua: attempt to call method 'HasAccessConstraints' (a nil value)", 0)
             end
-            if down then click(delegate, false, button) end
+            if down then click(delegate, false, where == "macrotext" and "LeftButton" or button) end
         elseif down then
             W.casts[#W.casts + 1] = "bar:" .. frame.name
         end
