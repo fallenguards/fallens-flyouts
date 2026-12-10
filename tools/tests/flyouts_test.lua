@@ -4919,6 +4919,25 @@ do
     casts = #W.casts
     press("LeftButton")
     local turnCast = W.casts[casts + 1]
+    -- The click is handed on by the game's own "click" action to a button of the addon's that the bar button was told
+    -- of by the addon's own code, under a name the game finds with a modifier key held too. (Named by the secure code
+    -- at the click, it was a handle, which the game's action cannot click: an error in the client, and no cast. With a
+    -- key held the game does not look under the plain name.)
+    local clicker = unitOn().clicker
+    check(clicker ~= nil and host.attrs["*type-ffcast"] == "click" and host.attrs["*clickbutton-ffcast"] == clicker
+        and not (host.handles and host.handles["*clickbutton-ffcast"]) and host.attrs.clickbutton == nil
+        and host.attrs.type == "action" and root().attrs["clicks" .. unitOn().index] == true,
+        "the bar button is told, out of a fight and by the addon's own code, which button a cast click goes to")
+    F.SetClick("clickCast", "ALT-LeftButton")
+    for _ = 1, 2 do flushAll() end
+    press("LeftButton", "ALT")
+    local turnHeld = W.casts[#W.casts]
+    local heldCount = #W.casts
+    F.SetClick("clickCast", "LeftButton")
+    for _ = 1, 2 do flushAll() end
+    check(heldCount == casts + 2 and turnHeld ~= nil and turnHeld:find("^spell:") ~= nil,
+        "a cast click with a key held casts the same way: " .. tostring(turnHeld))
+    casts = casts + 1
     -- as the game: the word that a fight begins comes a moment before it is one
     fire("PLAYER_REGEN_DISABLED")
     W.combat = true
@@ -5015,7 +5034,9 @@ do
     -- told its two spells and the choice between them, and none of the game's own picks of a unit (they are in it)
     local function told(button, choice)
         local a = button and button.attrs or {}
-        return a.type == "spell" and a.ffhh == (choice or want) and a.ffhelp == "Spell 9811" and a.ffharm == "Spell 9812"
+        -- (each by its own number, as its icon in the flyout casts it: the rank put in, where by its name the game
+        -- casts the highest rank known)
+        return a.type == "spell" and a.ffhh == (choice or want) and a.ffhelp == 9811 and a.ffharm == 9812
             and a.macrotext == nil and not a.checkselfcast and not a.checkfocuscast and not a.checkmouseovercast
     end
     check(caster() ~= nil and root().attrs["caster" .. unitOf().index] == caster():GetName() and told(caster()),
@@ -5154,8 +5175,8 @@ do
         W.combat = false
         fire("PLAYER_REGEN_ENABLED")
         aim(nil, nil, nil)
-        local wanted = { "spell:Spell 9811@player", "spell:Spell 9812", "spell:Spell 9811@player",
-            "spell:Spell 9811@focus", "spell:Spell 9811", "spell:Spell 9811@player", "spell:Spell 9812" }
+        local wanted = { "spell:9811@player", "spell:9812", "spell:9811@player", "spell:9811@focus", "spell:9811",
+            "spell:9811@player", "spell:9812" }
         check(table.concat(got, ", ") == table.concat(wanted, ", "), "its key casts as the game would: no target, an "
             .. "enemy, Self Cast key, Focus Cast key, a friend; in a fight no target, an enemy: " .. table.concat(got, ", "))
         W.ranks = { [9811] = { "Renew" }, [9812] = { "Shadow Word: Pain" } }
@@ -5176,9 +5197,9 @@ do
         W.base["0"] = hadKey
         rebound()
         for _ = 1, 2 do flushAll() end
-        check(renew == "spell:Renew@player" and pain == "spell:Shadow Word: Pain" and longest > 0 and longest < 255,
-            ("Renew and Shadow Word: Pain: no target %s, an enemy %s; its choice at its longest %d letters")
-            :format(renew, pain, longest))
+        check(renew == "spell:9811@player" and pain == "spell:9812" and longest > 0 and longest < 255,
+            ("Renew and Shadow Word: Pain: no target %s, an enemy %s, each by its own number; its choice at its "
+            .. "longest %d letters"):format(renew, pain, longest))
     end
     -- Its bar button's key tells the range of the one it shows, to the unit a press lands on, not that of the ability
     -- in its slot, which the game colors it for as it will. His snip and words (2026-12-10): "i have mouseover on
@@ -5188,13 +5209,17 @@ do
         local bar = W.frames.ActionButton10
         bar.HotKey = bar:CreateFontString()
         bar.HotKey:SetText("0")
+        -- (as the game's bar has colored it)
+        bar.HotKey:SetVertexColor(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB())
         W.cvars.enableMouseoverCast = "1"
         fire("CVAR_UPDATE", "enableMouseoverCast")
         local function key()
             local c = bar.HotKey.color
             if not c then return "none" end
-            if c[1] == RED_FONT_COLOR:GetRGB() then return "red" end
-            if c[1] == ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB() then return "plain" end
+            local function is(r, g, b) return c[1] == r and c[2] == g and c[3] == b end
+            if is(RED_FONT_COLOR:GetRGB()) then return "red" end
+            if is(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB()) then return "plain" end
+            if is(0.2, 0.9, 0.3) then return "own" end
             return "other"
         end
         local function aim(target, friend, enemy)
@@ -5226,6 +5251,15 @@ do
         drawn()
         aim(nil, nil, nil)
         got[#got + 1] = key()
+        -- A bar addon that colors its keys its own way: in reach the key keeps that color, the game's gray never put
+        -- over it; out of reach red; in reach again that color again.
+        bar.HotKey:SetVertexColor(0.2, 0.9, 0.3)
+        got[#got + 1] = key()
+        aim("enemy", nil, true)
+        got[#got + 1] = key()
+        aim(nil, nil, nil)
+        got[#got + 1] = key()
+        bar.HotKey:SetVertexColor(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB())
         -- its key casting no more: the key is the game's again
         F.SetHelpHarm(F.At("ActionButton10"), false)
         for _ = 1, 2 do flushAll() end
@@ -5238,9 +5272,10 @@ do
         fire("CVAR_UPDATE", "enableMouseoverCast")
         bar.HotKey = nil
         for _ = 1, 2 do flushAll() end
-        check(table.concat(got, " ") == "red plain red plain red", "its key tells the range of the one it shows, to "
-            .. "the unit it lands on: an enemy out of reach, a friend under the mouse in reach (the game coloring it "
-            .. "red for its slot), that friend out of reach, no target; then not its own: " .. table.concat(got, " "))
+        check(table.concat(got, " ") == "red plain red plain own red own red", "its key tells the range of the one it "
+            .. "shows, to the unit it lands on: an enemy out of reach, a friend under the mouse in reach (the game "
+            .. "coloring it red for its slot), that friend out of reach, no target; a bar's own color for its key kept "
+            .. "in reach, red out of it, its own again; then not the flyout's: " .. table.concat(got, " "))
     end
     -- A third icon dropped in. It may be, for setting the flyout up, but the flyout cannot be used as it stands: its
     -- key still goes to its caster, which casts nothing and says why in red; its bar button's picture and key and
@@ -5309,7 +5344,7 @@ do
     flyout = F.At("ActionButton10")
     casts = #W.casts
     tap("0")
-    local again = W.casts[#W.casts] == "spell:Spell 9811@player" and #W.casts == casts + 1
+    local again = W.casts[#W.casts] == "spell:9811@player" and #W.casts == casts + 1
     check(canUntick and F.HelpHarmOn(flyout) and told(caster()) and again and not red(unitOf().face) and not keyRed()
         and not tipSays(),
         "with three its box can be unticked; the third taken out, its key casts again and nothing is red: "

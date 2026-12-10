@@ -1723,6 +1723,8 @@ function I.Target() return popup and popup:IsShown() and target or nil end
 do
     local HINT = {
         mouse = "Right-click to change what this button shows.",
+        -- with another click set for its window ("Its window", F.Click): that click's name first
+        click = "%s to change what this button shows.",
         pad = "In Edit Flyout, RB changes what this button shows.",
         off = "Hints can be turned off in /ff.",
     }
@@ -1742,7 +1744,7 @@ do
         local last = mode == "ability" and unit and F.LastEntry(unit)
         -- A flyout that cannot be used as it stands (help or harm without its two spells: its button is red and its
         -- key casts nothing, Core/Order.lua) says why in red, last of its tooltip's own lines and whatever the tooltip.
-        local broken = F.HelpHarmBroken ~= nil and F.HelpHarmBroken(flyout) and F.HELP_HARM_BROKEN or nil
+        local broken = F.HelpHarmDead ~= nil and F.HelpHarmDead(flyout) and F.HELP_HARM_BROKEN or nil
         if mode == "name" then
             -- the name alone, as the game shows a macro that has only an icon; none, and no tooltip at all
             if not title and not broken then return tip:Hide() end
@@ -1770,7 +1772,10 @@ do
             if mode ~= "ability" or last or said then tip:Show() end
             return
         end
-        tip:AddLine(pad and HINT.pad or HINT.mouse, GRAY, GRAY, GRAY, true)
+        local words = HINT.mouse
+        local win = F.Click and F.Click(flyout, "clickWin")
+        if win and win ~= "RightButton" then words = HINT.click:format(I.ClickName(win)) end
+        tip:AddLine(pad and HINT.pad or words, GRAY, GRAY, GRAY, true)
         tip:AddLine(HINT.off, GRAY, GRAY, GRAY, true)
         tip:Show()
     end

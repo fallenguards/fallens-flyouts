@@ -433,6 +433,9 @@ function Frame:SetAttribute(k, v)
     -- W.sameSilent: a client that runs a frame's code for an attribute only when its value changes
     local silent = W.sameSilent and self.attrs[k] == v
     self.attrs[k] = v
+    -- a frame given as a value by secure code is a handle to that frame, not the frame (RestrictedFrames.lua)
+    self.handles = self.handles or {}
+    self.handles[k] = (W.secure and type(v) == "table") or nil
     if silent then return end
     -- a frame of the game's kind for code run when an attribute is set (SecureHandler_AttributeOnAttributeChanged):
     -- its snippet, told "self,name,value", for any name but one starting "_"
@@ -2244,6 +2247,27 @@ local function click(frame, down, button)
     local named = button
     -- What the game's bar button does with a click that reaches it: with an ability on the cursor it
     -- takes that, at the release (ActionButton.lua: a mouse press acts on its release); else it casts.
+    -- An attribute of the button for this click, as the game looks it up (SecureButton_GetModifiedAttribute): under
+    -- the modifier keys held and the click's name, then under "*" and the click's name, then the plain name. A click
+    -- of a name of an addon's own has that name after a dash. With a modifier key held the plain name with the click's
+    -- name is not looked at.
+    local function attribute(name)
+        local held = (W.altKey and "alt-" or "") .. (W.ctrlKey and "ctrl-" or "") .. (W.shiftKey and "shift-" or "")
+        local suffix = ""
+        if button ~= "LeftButton" and button ~= "RightButton" and button ~= "MiddleButton"
+            and not button:match("^Button%d+$") then
+            suffix = "-" .. button
+        end
+        for _, key in ipairs({ held .. name .. suffix, "*" .. name .. suffix, name }) do
+            if frame.attrs[key] ~= nil then return frame.attrs[key], key end
+        end
+    end
+    local function clickAction()
+        if attribute("type") ~= "click" then return nil end
+        local delegate, where = attribute("clickbutton")
+        if not delegate then return nil end
+        return true, delegate, where
+    end
     local function bar()
         if W.cursor and (W.cursor[1] == "spell" or W.cursor[1] == "macro") then
             if not down then PlaceAction(frame.action) end
@@ -2255,10 +2279,16 @@ local function click(frame, down, button)
                 W.quickKeys = W.quickKeys or {}
                 W.quickKeys[#W.quickKeys + 1] = frame.name .. ":" .. button
             end
-        elseif frame.attrs.type == "click" and frame.attrs.clickbutton then
-            -- the game's own "click" action (SecureTemplates.lua, SECURE_ACTIONS.click): the button it names is
-            -- clicked with the same mouse button, as a release
-            if down then click(frame.attrs.clickbutton, false, button) end
+        elseif clickAction() then
+            -- The game's own "click" action (SecureTemplates.lua, SECURE_ACTIONS.click): the button it names is
+            -- clicked with the same mouse button, as a release. A button named by secure code is a handle to it, and a
+            -- handle has no Click of its own (RestrictedFrames.lua): the game's call of it is an error, as in the
+            -- client, and nothing is cast.
+            local _, delegate, where = clickAction()
+            if frame.handles and frame.handles[where] then
+                error("SecureTemplates.lua: attempt to call method 'HasAccessConstraints' (a nil value)", 0)
+            end
+            if down then click(delegate, false, button) end
         elseif down then
             W.casts[#W.casts + 1] = "bar:" .. frame.name
         end
@@ -2291,6 +2321,8 @@ local function click(frame, down, button)
     -- the wrap's body after when the one before gave it a message (the client's Wrapped_Click).
     if frame.action then
         if verdict ~= false then
+            -- the body before may answer with another name for the click: the game's handler goes on with that one
+            if type(verdict) == "string" then button = verdict end
             bar()
             if frame.wrapAfter and message ~= nil then
                 secureRun(frame, frame.wrapAfter, "self, message, button, down, owner", frame, message, button, down,

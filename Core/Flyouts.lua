@@ -319,12 +319,6 @@ local OPENER_WRAP = [[
 -- at once). A click's body is told nothing of the cursor (Wrapped_Click); only a drag's is (Wrapped_Drag).
 local HOST_WRAP = [[
     local mine = owner:GetAttribute("host-" .. self:GetName())
-    -- a click handed on that the code after it never put back (CLICK_AFTER): the button's own action again
-    if self:GetAttribute("ffcast") then
-        self:SetAttribute("type", self:GetAttribute("fftype"))
-        self:SetAttribute("clickbutton", nil)
-        self:SetAttribute("ffcast", nil)
-    end
     -- With "Click elsewhere to shut a flyout" on, a press of the mouse on a bar button with no flyout shuts the
     -- open one, and the button does what it does (F.AWAY tells why this is done here). The mouse is on the
     -- button: a key that clicks it, as some bars' keys do, shuts nothing by that setting.
@@ -383,27 +377,35 @@ local HOST_WRAP = [[
     elseif button == opens or opens == "other" then
         does = "open"
     end
-    -- Cast: what its button shows. The next in turn, or the one used last, by a button of the addon's that casts it,
-    -- handed this click by the game's own "click" action and put back after it (CLICK_AFTER); else the bar button's
-    -- own ability, as the game's bar button casts it.
+    -- Cast: what its button shows. The next in turn, or help or harm, or the one used last, by the flyout's clicker
+    -- (Core/Order.lua, O.Clicker), a button of the addon's; else the bar button's own ability, as the game's bar
+    -- button casts it. The click goes on under a name of the addon's, "ffcast", for which the bar button was told
+    -- out of a fight to do the game's own "click" action on that clicker (F.SetsLay). The clicker is not named here:
+    -- to this code a frame is a handle, which has no Click of its own, and the game's "click" action calls its
+    -- button's (SecureTemplates.lua, SECURE_ACTIONS.click; RestrictedFrames.lua lists what a handle can do).
     if does == "cast" then
-        local by
-        if owner:GetAttribute("caster" .. mine) then by = owner:GetFrameRef("clicker" .. mine) end
-        if not by and owner:GetAttribute("showslast" .. mine) then
-            local last = owner:GetAttribute("last" .. mine)
-            by = last and owner:GetFrameRef(last)
-            if by then
-                -- the icon casts at the release handed to it, as one clicked on its open flyout (ENTRY_WRAP)
-                armed = last
-                by:SetAttribute("useOnKeyDown", false)
-            end
+        local by = owner:GetFrameRef("clicker" .. mine)
+        if not (by and owner:GetAttribute("clicks" .. mine)) then return end
+        if not owner:GetAttribute("caster" .. mine) then
+            -- the one used last: the clicker is told what that icon casts, as the icon is (Lay)
+            local last = owner:GetAttribute("showslast" .. mine) and owner:GetAttribute("last" .. mine)
+            local icon = last and owner:GetFrameRef(last)
+            if not icon then return end
+            by:SetAttribute("ffhh", nil)
+            by:SetAttribute("unit", nil)
+            by:SetAttribute("checkselfcast", true)
+            by:SetAttribute("checkfocuscast", true)
+            by:SetAttribute("checkmouseovercast", true)
+            by:SetAttribute("type", icon:GetAttribute("type"))
+            by:SetAttribute("spell", icon:GetAttribute("spell"))
+            by:SetAttribute("item", icon:GetAttribute("item"))
+            by:SetAttribute("macro", icon:GetAttribute("macro"))
+            by:SetAttribute("toy", icon:GetAttribute("toy"))
+            by:SetAttribute("macrotext", icon:GetAttribute("macrotext"))
+            by:SetAttribute("outfit-index", icon:GetAttribute("outfit-index"))
+            by:SetAttribute("action", icon:GetAttribute("action"))
         end
-        if not by then return end
-        self:SetAttribute("fftype", self:GetAttribute("type"))
-        self:SetAttribute("type", "click")
-        self:SetAttribute("clickbutton", by)
-        self:SetAttribute("ffcast", true)
-        return nil, "ffcast"
+        return "ffcast", "ffcast"
     end
     if does ~= "open" then return false end
     if down then return false end
@@ -532,13 +534,8 @@ local DROP_AFTER = [[
 -- flyout that has no button, it was that ability set down from the cursor: the flyout hangs here. A
 -- click that only cast changes nothing, and a flyout that is on its button is never taken off it.
 local CLICK_AFTER = [[
-    -- a click handed on to cast what the button shows (HOST_WRAP): the button's own action again
-    if message == "ffcast" then
-        self:SetAttribute("type", self:GetAttribute("fftype"))
-        self:SetAttribute("clickbutton", nil)
-        self:SetAttribute("ffcast", nil)
-        return
-    end
+    -- a click handed on to cast what the button shows (HOST_WRAP): nothing was set down, nothing to look at
+    if message == "ffcast" then return end
     if not PlayerInCombat() then return end
     local name = self:GetName()
     if owner:GetAttribute("host-" .. name) then return end
@@ -1653,7 +1650,7 @@ local READY, NO_POWER, UNUSABLE = { 1, 1, 1 }, { 0.5, 0.5, 1 }, { 0.4, 0.4, 0.4 
 -- picture and each of its icons
 -- (kept on F: the file's own chunk has no local variables to spare)
 F.BROKEN = { 1, 0.2, 0.2 }
-function F.Broken(flyout) return F.HelpHarmBroken ~= nil and F.HelpHarmBroken(flyout) == true end
+function F.Broken(flyout) return F.HelpHarmDead ~= nil and F.HelpHarmDead(flyout) == true end
 -- how often an open flyout asks its icons' range, as the bars asked theirs; the dot the game shows
 -- for the range of a bar button with no key
 local RANGE_EVERY, RANGE_DOT = 0.2, RANGE_INDICATOR or "\226\151\143"
@@ -1908,8 +1905,15 @@ do
         if hot:GetText() == RANGE_DOT then
             if far == nil then hot:Hide() else hot:Show() end
         end
-        local color = far and RED_FONT_COLOR or ACTIONBAR_HOTKEY_FONT_COLOR
-        if color then hot:SetVertexColor(color:GetRGB()) end
+        -- In reach it keeps the color its bar gave it last (a bar addon's own, where it has one), else the game's.
+        local own = unit.hotOwn
+        if far and RED_FONT_COLOR then
+            hot:SetVertexColor(RED_FONT_COLOR:GetRGB())
+        elseif own then
+            hot:SetVertexColor(own[1], own[2], own[3])
+        elseif ACTIONBAR_HOTKEY_FONT_COLOR then
+            hot:SetVertexColor(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB())
+        end
         painting = false
         local face = unit.face
         local tint = far and unit.faceClear and farTint or nil
@@ -1936,7 +1940,15 @@ do
         if near == nil then unit.faceFar = nil else unit.faceFar = near == false or near == 0 end
         unit.faceClear = nil
         Paint(unit, hot)
-        unit.faceFar = nil
+        unit.faceFar, unit.hotOwn = nil, nil
+    end
+    -- A color the bar gives its key that is no red of being out of reach: the key's own, kept for when the icon shown
+    -- is in reach. A bar addon may color its keys its own way; the game's gray is not put over that.
+    local function Owned(unit, r, g, b)
+        if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then return end
+        if Hidden(r) or Hidden(g) or Hidden(b) then return end
+        if r >= 0.75 and g <= 0.3 and b <= 0.3 then return end
+        unit.hotOwn = { r, g, b }
     end
     function F.FaceRange(unit)
         local host = unit.host
@@ -1955,11 +1967,17 @@ do
         end
         unit.faceRanged, unit.faceHost, unit.faceHot = true, host, hot
         keyOf[hot] = unit
+        -- (the color it has now, where the client lets it be read; else known from the bar's next coloring of it)
+        if not unit.hotOwn and type(hot.GetVertexColor) == "function" then
+            local ok, r, g, b = pcall(hot.GetVertexColor, hot)
+            if ok then Owned(unit, r, g, b) end
+        end
         if not hooked[hot] then
             hooked[hot] = true
-            hooksecurefunc(hot, "SetVertexColor", function(self)
+            hooksecurefunc(hot, "SetVertexColor", function(self, r, g, b)
                 local owner = keyOf[self]
                 if painting or not (owner and owner.faceRanged and owner.faceHot == self) then return end
+                Owned(owner, r, g, b)
                 Paint(owner, self)
             end)
         end
@@ -4631,6 +4649,16 @@ function F.SetsLay(unit)
     root:SetAttribute("clkwin" .. f, F.Click(flyout, "clickWin"))
     root:SetAttribute("showslast" .. f, F.ShowsLast(flyout) or nil)
     root:SetAttribute("autoclose" .. f, wait and wait * 10 or nil)
+    -- The click set for casting (HOST_WRAP sends it on under the name "ffcast"): for a click of that name the bar
+    -- button does the game's own "click" action on the flyout's clicker, whatever modifier keys are held (the "*":
+    -- with one held the game looks for the attribute under that key's name or under "*", not under the plain name).
+    local host, clicker = unit.host, ns.Order and ns.Order.Clicker and ns.Order.Clicker(unit)
+    local told = type(host) == "table" and type(host.SetAttribute) == "function" and clicker ~= nil
+    if told then
+        host:SetAttribute("*type-ffcast", "click")
+        host:SetAttribute("*clickbutton-ffcast", clicker)
+    end
+    root:SetAttribute("clicks" .. f, told or nil)
 end
 -- After a change of those that lays nothing out: told to the secure code, and that is all (F.ToldAlone tells why). The
 -- keys of the game's own bar buttons are bound afresh only where another ability's key shuts a flyout now and those
@@ -5254,6 +5282,10 @@ function F.SetShowsLast(flyout, on)
     if not flyout then return false end
     if on == nil then flyout.showLast = nil else flyout.showLast = on and true or false end
     local unit = Run(flyout).unit
+    -- the click set for casting goes by it (HOST_WRAP): told now where it can be, else at the next layout
+    if unit and root and not InCombatLockdown() then
+        root:SetAttribute("showslast" .. unit.index, F.ShowsLast(flyout) or nil)
+    end
     if unit then Face(unit) end
     return true
 end
