@@ -6660,9 +6660,9 @@ do
     -- options in the optional setup part tho, just the presets and the otyher i just mentioned, and at the bbottom
     -- letr ppl know they can change those and more in the settings at any time (and tell them how to get there)"
     local closed = up.h
-    check(up.setup.label.text == "Optional setup" and not up.optional:IsShown()
+    check(up.setup.label.text == "Optional setup" and not up.view:IsShown()
         and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-closed"
-        and up.closingHead.point[2] == up.optional and up.last:GetParent() == up.optional
+        and up.closingHead.point[2] == up.each and up.last:GetParent() == up.optional
         and up.icons[1].parent == up.optional,
         "under them \"Optional setup\", shut at first, with the toggle the game's settings list has; what shuts a "
             .. "flyout, the setting of the flyouts' buttons and the presets are in it")
@@ -6671,7 +6671,7 @@ do
     -- related to the flyouts. they almost need like diff headers."
     -- His words (2026-12-08): "closing a flyout should come first, then flyout buttons, THEN preset flyouts in the
     -- optional setup."
-    check(up.closingHead.text == "Opening and closing a flyout" and up.closingHead.point[2] == up.optional
+    check(up.closingHead.text == "Opening and closing a flyout" and up.closingHead.point[2] == up.each
         and up.buttonsHead.text == "Flyout buttons" and up.buttonsHead.point[2] == up.waitOn
         and up.last.point[2] == up.buttonsHead
         and up.presetsHead.text == "Preset flyouts" and up.presetsHead.point[2] == up.last
@@ -6688,14 +6688,26 @@ do
     check(up.h == 34 + up.make:GetStringHeight() + 12 + up.turn:GetStringHeight() + 12 + up.icon:GetStringHeight() + 12
         + 22 + 12 + 22 + 14, "shut, the window holds only its three lines and the heading: " .. tostring(up.h))
     up.setup.scripts.OnClick(up.setup)
-    check(up.optional:IsShown() and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-open"
-        and up.h == closed + 12 + up.closingHead:GetStringHeight() + 3 + up.hover:GetHeight() + up.away:GetHeight()
-            + up.other:GetHeight()
-            + up.waitOn:GetHeight() + up.wait:GetHeight() + 12 + up.buttonsHead:GetStringHeight() + 3
-            + up.last:GetHeight() + 12 + up.presetsHead:GetStringHeight() + 6 + up.auto:GetStringHeight() + 12
-            + NS.Art.ICON + 16 + 6 + up.own:GetStringHeight() + 12
-            + up.more:GetStringHeight(),
-        "a click on the heading opens it, and the window grows by what it holds: " .. tostring(up.h))
+    -- His words (2026-12-09): "we need to implement scrolling and a fixed window size for the optional setup bc it's
+    -- too tall now." The window grows by one height whatever the setup holds, and that scrolls in it.
+    local holds = up.each:GetStringHeight() + 12 + up.closingHead:GetStringHeight() + 3 + up.hover:GetHeight()
+        + up.away:GetHeight() + up.other:GetHeight()
+        + up.waitOn:GetHeight() + up.wait:GetHeight() + 12 + up.buttonsHead:GetStringHeight() + 3
+        + up.last:GetHeight() + 12 + up.presetsHead:GetStringHeight() + 6 + up.auto:GetStringHeight() + 12
+        + NS.Art.ICON + 16 + 6 + up.own:GetStringHeight() + 12
+        + up.more:GetStringHeight()
+    check(up.view:IsShown() and up.optional:IsVisible()
+        and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-open"
+        and up.h == closed + 12 + 250 and up.view.h == 250 and up.optional.h == holds
+        and up.view.scroll ~= nil and up.view.scroll:GetScrollChild() == up.optional and up.view.bar ~= nil,
+        ("a click on the heading opens it: the window grows by one height (%s), and what it holds (%s high) scrolls "
+        .. "in it with the game's scroll bar"):format(tostring(up.h - closed), tostring(holds)))
+    -- first in it, that a flyout can have its own. His words (2026-12-09): "i feel like we need a brief blurb at the
+    -- top of the optional setup like \"You can individually change this for a particular flyout by right-clicking the
+    -- flyout icon and going to the advanced settings tab.\""
+    check(up.each.text == "You can change these for individual flyouts by right-clicking their flyout button and "
+        .. "going to the Advanced settings tab." and up.each.point[2] == up.optional and up.closingHead.point[2] == up.each,
+        "first in it, a line that each flyout can have these of its own, and where: " .. tostring(up.each.text))
     local names = {}
     for i, icon in ipairs(up.icons) do names[i] = icon.kind.name end
     -- the tests' character is a mage, offered a mage's two as well
@@ -6795,7 +6807,7 @@ do
     local where = up.point
     Welcome.Show()
     check(up.point == where, "shown again while it is up, it is not put back where it first stood")
-    check(up.optional:IsShown(), "shown again while it is up, \"Optional setup\" stays as it was")
+    check(up.view:IsShown(), "shown again while it is up, \"Optional setup\" stays as it was")
     -- dragged out of it onto a bar: the flyout is there, and the window is still up for the next one
     local food = up.icons[1]
     food.scripts.OnDragStart(food)
