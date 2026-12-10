@@ -772,6 +772,29 @@ local function Dropped(flyout)
 end
 I.PickShape, I.PickFace, I.KeyClick = PickShape, PickFace, KeyClick
 
+-- How opaque the window's black behind its parts is: the profile's, 95% unless set otherwise, 50% at the least. The
+-- game's own template has it at 80%. His words (2026-12-09): "please increase the opacity of the menu that opens on
+-- right click of icon. it's hard to read.", and "allow that to be changed in our settings too (the general settings,
+-- not the individual flyout settings)".
+I.OPACITY, I.OPACITY_LOW = 0.95, 0.5
+function I.Opacity()
+    local data = ns.Profiles.Data()
+    local alpha = data and tonumber(data.windowAlpha) or I.OPACITY
+    return math.max(I.OPACITY_LOW, math.min(1, alpha))
+end
+local function Shade()
+    if popup and popup.BG and popup.BG.SetColorTexture then popup.BG:SetColorTexture(0, 0, 0, I.Opacity()) end
+end
+-- Drawn alone, in a fight too: nothing is laid out for it.
+function I.SetOpacity(alpha)
+    local data = ns.Profiles.Data()
+    if not data then return false end
+    alpha = math.max(I.OPACITY_LOW, math.min(1, tonumber(alpha) or I.OPACITY))
+    data.windowAlpha = alpha ~= I.OPACITY and alpha or nil
+    Shade()
+    return true
+end
+
 -- the window opens on the icon the button shows now
 local function Update(self)
     local icon = Shows(target, F.ShowsLast(target))
@@ -815,6 +838,8 @@ local function TemplateHide(self)
 end
 
 local function OnShow(self)
+    -- as opaque as set, for the profile in use now
+    Shade()
     side = 1
     picks.shape, picks.face, picks.order, picks.sets = nil, nil, nil, {}
     advanced.order:SetChecked(F.InOrder(target))

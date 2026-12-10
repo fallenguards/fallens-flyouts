@@ -46,6 +46,9 @@ local TEXT = {
     backTip = "The game's flyout background behind the icons, and the round one behind a flyout that opens "
         .. "around its button. Off, the icons stand on their own.",
     alpha = "Background opacity",
+    -- the window a right-click on a flyout's bar button opens (UI/Icon.lua, I.Opacity)
+    window = "Right-click window opacity",
+    windowTip = "How solid the black behind the window is that opens when a flyout's bar button is right-clicked.",
     percent = "%d%%",
 }
 -- His words (2026-11-24): "bro what is this \"smaller, larger\" lmao. just throwing away ui principles? why
@@ -57,6 +60,8 @@ local TEXT = {
 -- options have them): their ends and step in percent, the room for a row's name, and a slider's width.
 local SIZE_LOW, SIZE_HIGH, SIZE_STEP = 50, 200, 5
 local ALPHA_LOW, ALPHA_HIGH, ALPHA_STEP = 0, 100, 5
+-- the right-click window's opacity goes no lower than half: below that its words are lost over the world
+local WINDOW_LOW = 50
 local NAME_W, SLIDER_W = 170, 250
 
 local panel, category
@@ -229,6 +234,11 @@ function UI.Refresh()
     panel.syncing = nil
     panel.back:SetChecked(F.Back())
     panel.opacity:SetEnabled(F.Back())
+    if ns.Icon and ns.Icon.Opacity then
+        panel.syncing = true
+        panel.window:SetValue(math.floor(ns.Icon.Opacity() * 100 + 0.5))
+        panel.syncing = nil
+    end
     ns.Arrange.Refresh()
     UI.Fit()
 end
@@ -291,6 +301,14 @@ function UI.SetOpacity(percent)
     local ok, why = ns.Flyouts.SetBackAlpha(percent / 100)
     if not ok then Warn(why) end
     UI.Refresh()
+end
+
+-- The right-click window's opacity from its slider, in percent: drawn on that window alone, so nothing else on the
+-- page is drawn anew for a step of it.
+function UI.SetWindow(percent)
+    if panel.syncing or not (ns.Icon and ns.Icon.SetOpacity) then return end
+    percent = math.max(WINDOW_LOW, math.min(ALPHA_HIGH, math.floor(percent / ALPHA_STEP + 0.5) * ALPHA_STEP))
+    ns.Icon.SetOpacity(percent / 100)
 end
 
 -- the background shown or not, from its check box
@@ -396,10 +414,25 @@ function UI.Build()
     local alphaLabel
     panel.opacity, alphaLabel = Slider(content, TEXT.alpha, ALPHA_LOW, ALPHA_HIGH, ALPHA_STEP, UI.SetOpacity)
     alphaLabel:SetPoint("TOPLEFT", back, "BOTTOMLEFT", 4, -GAP * 2)
-    -- under it: General and Flyout keys (Options/Arrange.lua), under the opacity's row
+    -- the right-click window's opacity, in a row of its own under the flyout background's, with a tip of its own
+    local windowLabel
+    panel.window, windowLabel = Slider(content, TEXT.window, WINDOW_LOW, ALPHA_HIGH, ALPHA_STEP, UI.SetWindow)
+    windowLabel:SetPoint("TOPLEFT", alphaLabel, "BOTTOMLEFT", 0, -GAP * 3)
+    if panel.window.Slider and panel.window.Slider.HookScript then
+        panel.window.Slider.label, panel.window.Slider.tip = TEXT.window, TEXT.windowTip
+        panel.window.Slider:HookScript("OnEnter", ShowTip)
+        panel.window.Slider:HookScript("OnLeave", HideTip)
+    end
+    -- The three sliders stand in one column, past the longest of their names.
+    local names = math.max(NAME_W, (windowLabel:GetStringWidth() or 0) + GAP * 2)
+    for _, slider in ipairs({ panel.slider, panel.opacity, panel.window }) do
+        slider:ClearAllPoints()
+        slider:SetPoint("LEFT", slider.label, "LEFT", names, 0)
+    end
+    -- under it: General and Flyout keys (Options/Arrange.lua), under the last row
     local foot = CreateFrame("Frame", nil, content)
     foot:SetSize(1, 1)
-    foot:SetPoint("TOPLEFT", alphaLabel, "BOTTOMLEFT", 0, -GAP)
+    foot:SetPoint("TOPLEFT", windowLabel, "BOTTOMLEFT", 0, -GAP)
     ns.Arrange.Build(panel, foot, content)
     panel.built = true
     P.OnChange(UI.Refresh)
@@ -574,6 +607,9 @@ do
         Note(not F.Plate(), "round background: off")
         Note(not F.Back(), "flyout background: off")
         Note(F.BackAlpha() < 1, ("background opacity %d%%"):format(math.floor(F.BackAlpha() * 100 + 0.5)))
+        local window = ns.Icon and ns.Icon.Opacity and ns.Icon.Opacity()
+        Note(window ~= nil and window ~= ns.Icon.OPACITY,
+            ("right-click window opacity %d%%"):format(math.floor((window or 0) * 100 + 0.5)))
         Note(not P.Hints(), "hints in tooltips: off")
         return out
     end

@@ -61,7 +61,7 @@ Frame.__index = Frame
 local function noop() end
 for _, m in ipairs({ "ClearAllPoints", "RegisterForClicks", "EnableMouse", "SetWordWrap", "LockHighlight",
     "UnlockHighlight", "SetNormalFontObject",
-    "SetHighlightTexture", "SetAllPoints", "SetColorTexture",
+    "SetHighlightTexture", "SetAllPoints",
     "SetJustifyH", "HighlightText", "SetHorizTile", "SetVertTile",
     "SetDrawBling", "SetDrawEdge", "SetSwipeColor", "SetHideCountdownNumbers", "SetUsingParentLevel",
     "AddMaskTexture", "SetLooping",
@@ -233,6 +233,7 @@ function Frame:SetTexture(v) self.texture = v end
 function Frame:GetTexture() return self.texture end
 function Frame:SetText(v) self.text = v end
 function Frame:SetVertexColor(r, g, b) self.color = { r, g, b } end
+function Frame:SetColorTexture(r, g, b, a) self.colorTexture = { r, g, b, a } end
 -- a texture's color as it was last set, full color until then; and whether it is drawn in gray
 function Frame:GetVertexColor()
     local c = self.color
@@ -520,6 +521,9 @@ IconSelectorPopupFrameTemplateMixin = {
 }
 local function iconWindow(f)
     for k, v in pairs(IconSelectorPopupFrameTemplateMixin) do f[k] = v end
+    -- its black behind everything, at the template's 80% (SharedUIPanelTemplates.xml, BG)
+    f.BG = f:CreateTexture()
+    f.BG.colorTexture = { 0, 0, 0, 0.8 }
     -- as the client: a texture set by path reads back as its number
     local chosen = {
         SetIconTexture = function(self, v) self.v = v == QUESTION_PATH and 134400 or v end,

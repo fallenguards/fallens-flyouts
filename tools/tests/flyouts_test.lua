@@ -11785,6 +11785,56 @@ do
     if not hadPlaced then W.placed = nil end
 end
 
+print("the right-click window is near opaque, and its opacity is set on the settings page")
+do
+    -- His words (2026-12-09): "please increase the opacity of the menu that opens on right click of icon. it's hard
+    -- to read.", and "allow that to be changed in our settings too (the general settings, not the individual flyout
+    -- settings)".
+    local Icon, UI = NS.Icon, NS.ProfileUI
+    local hadPlaced = W.placed
+    W.placed = W.placed or {}
+    W.placed[9] = 9801
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    flushAll()
+    stack("ActionButton9", 9802)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    local nine = W.frames.ActionButton9
+    local window = W.frames.FallensFlyoutsIconPopup
+    local function shade()
+        rightClick(nine)
+        local a = window.BG.colorTexture[4]
+        window:CancelButton_OnClick()
+        return a
+    end
+    local shipped = shade()
+    check(shipped == 0.95 and Icon.Opacity() == 0.95 and NS.Profiles.Data().windowAlpha == nil,
+        "as shipped its black is at 95%, where the game's template has 80%: " .. tostring(shipped))
+    UI.Build()
+    UI.Refresh()
+    local slider = UI.panel.window
+    check(slider ~= nil and slider.template == "MinimalSliderWithSteppersTemplate" and slider:GetValue() == 95
+        and slider.label.text == "Right-click window opacity" and slider.point[2] == slider.label
+        and slider.point[4] == UI.panel.opacity.point[4] and UI.panel.slider.point[4] == slider.point[4],
+        "on the settings page, under the flyout background's opacity, a slider of its own, the three in one column")
+    local low, high = slider.Slider:GetMinMaxValues()
+    slider:SetValue(70)
+    local set = Icon.Opacity()
+    local drawn = shade()
+    check(low == 50 and high == 100 and set == 0.7 and drawn == 0.7 and NS.Profiles.Data().windowAlpha == 0.7,
+        ("from 50%% to 100%%; moved to 70%%, the window is drawn so, and the profile keeps it (%s, %s)"):format(
+        tostring(set), tostring(drawn)))
+    check(NS.FeedbackUI.Text(false):find("right-click window opacity 70%", 1, true) ~= nil,
+        "the status report names it once changed")
+    slider:SetValue(95)
+    check(NS.Profiles.Data().windowAlpha == nil and shade() == 0.95, "back at 95%, nothing is kept for it")
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    flushAll()
+    if not hadPlaced then W.placed = nil end
+end
+
 -- what ships names nobody else's addon and nothing of the dev folder
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")
