@@ -1273,6 +1273,13 @@ function GetMacroSpell(x)
     local m = macroAt(x)
     return m and W.macroSpell[m.body] or nil
 end
+-- W.macroItem: the item the game names for a macro that uses one, by the macro's text: its name and its link
+function GetMacroItem(x)
+    local m = W.macroItem and macroAt(x)
+    local id = m and W.macroItem[m.body]
+    if not id then return nil end
+    return "Item " .. id, "|cffffffff|Hitem:" .. id .. "::::::::::::|h[Item " .. id .. "]|h|r"
+end
 -- a macro by its place in the list or by its name (the first of that name)
 function GetMacroInfo(x)
     if W.macros or W.shared then
@@ -1412,11 +1419,15 @@ C_Spell = {
     end,
     -- W.target: there is one; W.far: the spells that do not reach it; W.rangeless: those that ask no
     -- range; W.hideRange: a value the client hands out in place of the answer
+    -- Of another unit: the player is always in reach; W.farOf[unit]: the spells that do not reach that one.
     IsSpellInRange = function(id, unit)
-        assert(unit == "target", "TEST: range asked of " .. tostring(unit))
-        if not W.target or (W.rangeless and W.rangeless[id]) then return nil end
+        assert(unit == "target" or unit == "player" or unit == "focus" or unit == "mouseover",
+            "TEST: range asked of " .. tostring(unit))
+        if not UnitExists(unit) or (W.rangeless and W.rangeless[id]) then return nil end
         if W.hideRange ~= nil then return W.hideRange end
-        return not (W.far and W.far[id])
+        if unit == "player" then return true end
+        local far = unit == "target" and W.far or (W.farOf and W.farOf[unit])
+        return not (far and far[id])
     end,
 }
 -- plain numbers inside, never read by the addon
@@ -1484,6 +1495,8 @@ C_Item = {
     end,
     -- class 0 is a consumable; its kind is the item's `sub` (5 food and drink, 1 potion, 2 elixir)
     GetItemInfoInstant = function(id)
+        -- an item's link as well as its number
+        if type(id) == "string" then id = tonumber(id:match("item:(%d+)")) end
         local item = W.items and W.items[id]
         if not item then return id, "Miscellaneous", "Junk", "", id, 15, 0 end
         return id, "Consumable", "Kind", "", id, 0, item.sub

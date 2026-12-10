@@ -704,6 +704,32 @@ do
         fire("BAG_UPDATE_COOLDOWN")
         drawn()
         check(unit.lastCool.sweep == nil, "and is cleared again when the cooldown is over")
+        -- A macro that uses an item (a trinket's "/use 13"): that item's sweep, as the game's bar shows such a macro.
+        -- A player's ask (2026-12-10): "Would it be possible to show the cooldown on trinkets?"
+        do
+            local hadMacros, hadItem = W.macros, W.macroItem
+            W.macros, W.macroItem = { Trinket = { 135, "/use 13" } }, { ["/use 13"] = 7013 }
+            fire("UPDATE_MACROS")
+            local trinket = { kind = "macro", id = "Trinket", text = "/use 13" }
+            flyout.entries[#flyout.entries + 1] = trinket
+            flyout.last = trinket
+            C_Item.GetItemCooldown = function(id)
+                if id == 7013 then return W.clock, 90, 1 end
+                return 0, 0, 1
+            end
+            fire("BAG_UPDATE_COOLDOWN")
+            drawn()
+            local swept = unit.lastCool.sweep
+            C_Item.GetItemCooldown = ask
+            flyout.entries[#flyout.entries] = nil
+            flyout.last = flyout.entries[#flyout.entries]
+            W.macros, W.macroItem = hadMacros, hadItem
+            fire("UPDATE_MACROS")
+            fire("BAG_UPDATE_COOLDOWN")
+            drawn()
+            check(swept ~= nil and swept[2] == 90,
+                "a macro that uses an item (a trinket's /use 13) has that item's sweep, as the game's bar shows it")
+        end
         flyout.entries[#flyout.entries] = nil
         flyout.last = was
         fire("SPELL_UPDATE_COOLDOWN")
@@ -5073,6 +5099,68 @@ do
         check(renew == "spell:Renew@player" and pain == "spell:Shadow Word: Pain" and longest > 0 and longest < 255,
             ("Renew and Shadow Word: Pain: no target %s, an enemy %s; its choice at its longest %d letters")
             :format(renew, pain, longest))
+    end
+    -- Its bar button's key tells the range of the one it shows, to the unit a press lands on, not that of the ability
+    -- in its slot, which the game colors it for as it will. His snip and words (2026-12-10): "i have mouseover on
+    -- myself which correctly swap to the heal (renew in this case) icon. however, it seems to be checking range
+    -- against my target still rather than myself since the number is red".
+    do
+        local bar = W.frames.ActionButton10
+        bar.HotKey = bar:CreateFontString()
+        bar.HotKey:SetText("0")
+        W.cvars.enableMouseoverCast = "1"
+        fire("CVAR_UPDATE", "enableMouseoverCast")
+        local function key()
+            local c = bar.HotKey.color
+            if not c then return "none" end
+            if c[1] == RED_FONT_COLOR:GetRGB() then return "red" end
+            if c[1] == ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB() then return "plain" end
+            return "other"
+        end
+        local function aim(target, friend, enemy)
+            W.target, W.friend, W.enemy = target, friend, enemy
+            fire("PLAYER_TARGET_CHANGED")
+        end
+        local function hover(who, far)
+            W.mouseover, W.mouseoverFriend = who, who ~= nil or nil
+            W.farOf = far and { mouseover = { [9811] = true } } or nil
+            fire("UPDATE_MOUSEOVER_UNIT")
+        end
+        local got = {}
+        -- an enemy targeted, out of reach: the harmful one shown, its key red
+        W.far = { [9811] = true, [9812] = true }
+        aim("enemy", nil, true)
+        got[#got + 1] = key()
+        -- the mouse on a friend in reach: the helpful one on it, its key plain, and kept so when the game colors it
+        -- red for its slot
+        hover("friend", false)
+        bar.HotKey:SetVertexColor(RED_FONT_COLOR:GetRGB())
+        got[#got + 1] = key()
+        -- that friend out of reach: red within a few drawn frames
+        W.farOf = { mouseover = { [9811] = true } }
+        C_Timer.After(0, function() end)
+        flushAll()
+        got[#got + 1] = key()
+        -- the mouse off it and no target: the helpful one on the player, plain
+        hover(nil)
+        drawn()
+        aim(nil, nil, nil)
+        got[#got + 1] = key()
+        -- its key casting no more: the key is the game's again
+        F.SetHelpHarm(F.At("ActionButton10"), false)
+        for _ = 1, 2 do flushAll() end
+        bar.HotKey:SetVertexColor(RED_FONT_COLOR:GetRGB())
+        got[#got + 1] = key()
+        F.SetHelpHarm(F.At("ActionButton10"), true)
+        for _ = 1, 2 do flushAll() end
+        W.far, W.farOf = nil, nil
+        W.cvars.enableMouseoverCast = "0"
+        fire("CVAR_UPDATE", "enableMouseoverCast")
+        bar.HotKey = nil
+        for _ = 1, 2 do flushAll() end
+        check(table.concat(got, " ") == "red plain red plain red", "its key tells the range of the one it shows, to "
+            .. "the unit it lands on: an enemy out of reach, a friend under the mouse in reach (the game coloring it "
+            .. "red for its slot), that friend out of reach, no target; then not its own: " .. table.concat(got, " "))
     end
     -- a third icon: no longer qualifies; its key opens it again, and it stays ticked for when it does
     stack("ActionButton10", 9813)

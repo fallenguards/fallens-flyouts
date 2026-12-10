@@ -177,21 +177,29 @@ local function Aimed(unit)
     end
     return nil
 end
+-- and the unit it lands on
 function F.HelpHarmNow(flyout)
     local help, harm = F.HelpHarmSpells(flyout)
     if not help then return nil end
     local function Of(way) return way == "harm" and harm or help end
-    if IsModifiedClick and IsModifiedClick("SELFCAST") then return help end
-    if IsModifiedClick and IsModifiedClick("FOCUSCAST") and Aimed("focus") then return Of(Aimed("focus")) end
+    if IsModifiedClick and IsModifiedClick("SELFCAST") then return help, "player" end
+    if IsModifiedClick and IsModifiedClick("FOCUSCAST") and Aimed("focus") then return Of(Aimed("focus")), "focus" end
     local mouse = MouseCast()
     if mouse and (mouse == "" or (IsModifiedClick and IsModifiedClick("MOUSEOVERCAST"))) and Aimed("mouseover") then
-        return Of(Aimed("mouseover"))
+        return Of(Aimed("mouseover")), "mouseover"
     end
     if UnitExists("target") then
-        if UnitCanAssist("player", "target") then return help end
-        if UnitCanAttack and UnitCanAttack("player", "target") then return harm end
+        if UnitCanAssist("player", "target") then return help, "target" end
+        if UnitCanAttack and UnitCanAttack("player", "target") then return harm, "target" end
     end
-    return help
+    return help, "player"
+end
+-- the unit a press of a flyout's bar button's ability lands on, for its range: a help or harm flyout's by its
+-- choice, any other's the target, as the game's bar asks of the ability in a slot
+function F.FaceUnit(unit)
+    local flyout = unit and unit.flyout
+    if F.HelpHarmOn(flyout) then return select(2, F.HelpHarmNow(flyout)) end
+    return "target"
 end
 
 -- the unit a helpful icon lands on, as the game picks it with no key held: a friendly target, else the player
@@ -383,7 +391,7 @@ end
 function F.OrderNext(unit)
     local flyout = unit and unit.flyout
     if not flyout then return nil end
-    if F.HelpHarmOn(flyout) then return F.HelpHarmNow(flyout) end
+    if F.HelpHarmOn(flyout) then return (F.HelpHarmNow(flyout)) end
     local turn = Turn(flyout)
     local i = turn.pick
     if turn.text then i = turn.shown or (turn.list and turn.list[1]) or i end

@@ -2,7 +2,7 @@ local _, ns = ...
 -- luacheck: read globals UIParent CreateFrame GetTime InCombatLockdown C_Timer C_Spell C_Item GetMacroInfo
 -- luacheck: read globals SetOverrideBindingClick ClearOverrideBindings GameTooltip C_GamePad GetBindingText
 -- luacheck: read globals issecretvalue C_CVar C_Container GetMacroSpell GetMacroItem IsUsableItem geterrorhandler
--- luacheck: read globals C_SpellBook Enum
+-- luacheck: read globals C_SpellBook Enum hooksecurefunc
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
 -- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
@@ -1657,12 +1657,20 @@ F.hid = { cooldown = false, usable = false, range = false }
 
 local function Hidden(v) return issecretvalue ~= nil and issecretvalue(v) end
 
--- what an entry casts, for its cooldown and its dimming: a macro's spell
+-- What an entry casts, for its cooldown, its dimming, its number and its range: a macro's spell, else the item it
+-- uses, as the game's bar shows a macro (a trinket's "/use 13" among them). A player's ask (2026-12-10): "Would it be
+-- possible to show the cooldown on trinkets?" A macro using one showed none.
 local function Casts(entry)
     if entry.kind ~= "macro" then return entry.kind, entry.id end
-    local spell = GetMacroSpell and GetMacroSpell(Macros.Ref(entry))
-    if Hidden(spell) or not spell then return nil end
-    return "spell", spell
+    local ref = Macros.Ref(entry)
+    local spell = GetMacroSpell and GetMacroSpell(ref)
+    if Hidden(spell) then return nil end
+    if spell then return "spell", spell end
+    local link = GetMacroItem and select(2, GetMacroItem(ref))
+    if Hidden(link) or type(link) ~= "string" then return nil end
+    local item = C_Item.GetItemInfoInstant(link)
+    if Hidden(item) or type(item) ~= "number" then return nil end
+    return "item", item
 end
 
 -- plain numbers to the sweep. A hidden one is never passed: the client
@@ -1744,16 +1752,17 @@ end
 -- chunk has no local variables to spare).
 local Ranges
 do
-    -- Whether an ability is out of range of the target, as a bar button knows it: true or false, and nil
-    -- where it asks no range or there is no target. An item's range is asked outside a fight only: in
-    -- one the client keeps that call from addons.
-    local function Far(kind, id)
-        if not UnitExists("target") then return nil end
+    -- Whether an ability is out of range of the target (or of `who`), as a bar button knows it: true or
+    -- false, and nil where it asks no range or there is no such unit. An item's range is asked outside a
+    -- fight only: in one the client keeps that call from addons.
+    local function Far(kind, id, who)
+        who = who or "target"
+        if not UnitExists(who) then return nil end
         local near
         if kind == "spell" and C_Spell.IsSpellInRange then
-            near = C_Spell.IsSpellInRange(id, "target")
+            near = C_Spell.IsSpellInRange(id, who)
         elseif kind == "item" and C_Item.IsItemInRange and not InCombatLockdown() then
-            near = C_Item.IsItemInRange(id, "target")
+            near = C_Item.IsItemInRange(id, who)
         end
         if Hidden(near) then
             F.hid.range = true
@@ -1844,6 +1853,94 @@ do
             if frame.entry then Tinted(frame) end
         end
     end
+
+    -- A flyout's bar button showing one of its icons (F.LastEntry): its key tells that one's range, to the
+    -- unit a press would land on (F.FaceUnit), as the game's bar tells a button's own (ActionButton.lua,
+    -- ActionButton_UpdateRangeIndicator), in place of the range of what its slot holds; and its icon takes
+    -- the bars' tint out of range where they tint theirs. Asked a few times a second while it shows one, and
+    -- again each time the bar colors the key for its slot. His snip and words (2026-12-10): "i have
+    -- mouseover on myself which correctly swap to the heal (renew in this case) icon. however, it seems to
+    -- be checking range against my target still rather than myself since the number is red".
+    local keyOf, hooked, painting = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }), false
+    local watch, waited = CreateFrame("Frame"), 0
+    watch:Hide()
+    local function Paint(unit, hot)
+        local far = unit.faceFar
+        painting = true
+        if hot:GetText() == RANGE_DOT then
+            if far == nil then hot:Hide() else hot:Show() end
+        end
+        local color = far and RED_FONT_COLOR or ACTIONBAR_HOTKEY_FONT_COLOR
+        if color then hot:SetVertexColor(color:GetRGB()) end
+        painting = false
+        local face = unit.face
+        local tint = far and unit.faceClear and farTint or nil
+        if tint then
+            face:SetVertexColor(tint[1], tint[2], tint[3])
+            face:SetDesaturated(tint[4])
+            unit.faceTinted = true
+        elseif unit.faceTinted then
+            unit.faceTinted = nil
+            face:SetDesaturated(false)
+            if unit.faceClear then face:SetVertexColor(READY[1], READY[2], READY[3]) end
+        end
+    end
+    -- given back to the bar button it was on: the range of what its slot holds, as the bar tells it
+    local function GiveRange(unit)
+        local host, hot = unit.faceHost, unit.faceHot
+        unit.faceRanged, unit.faceHost, unit.faceHot = nil, nil, nil
+        if not hot then return end
+        keyOf[hot] = nil
+        local slot = Bars.Slot(host)
+        local inRange = C_ActionBar and C_ActionBar.IsActionInRange or IsActionInRange
+        local near = slot and inRange and inRange(slot)
+        if Hidden(near) then near = nil end
+        if near == nil then unit.faceFar = nil else unit.faceFar = near == false or near == 0 end
+        unit.faceClear = nil
+        Paint(unit, hot)
+        unit.faceFar = nil
+    end
+    function F.FaceRange(unit)
+        local host = unit.host
+        local hot = host and host.HotKey
+        if type(hot) ~= "table" or type(hot.SetVertexColor) ~= "function" then hot = nil end
+        local entry = hot and unit.hushedOn == host and unit.face:IsShown() and F.LastEntry(unit)
+        if unit.faceRanged and (not entry or unit.faceHot ~= hot) then GiveRange(unit) end
+        if not entry then return end
+        local kind, id = Casts(entry)
+        unit.faceFar = Far(kind, id, F.FaceUnit and F.FaceUnit(unit) or "target")
+        unit.faceRanged, unit.faceHost, unit.faceHot = true, host, hot
+        keyOf[hot] = unit
+        if not hooked[hot] then
+            hooked[hot] = true
+            hooksecurefunc(hot, "SetVertexColor", function(self)
+                local owner = keyOf[self]
+                if painting or not (owner and owner.faceRanged and owner.faceHot == self) then return end
+                Paint(owner, self)
+            end)
+        end
+        Paint(unit, hot)
+        watch:Show()
+    end
+    -- every bar button showing one: its range now; says whether there was any
+    local function Pass()
+        local any = false
+        for f = 1, used do
+            local unit = units[f]
+            if unit and unit.faceRanged then
+                any = true
+                F.FaceRange(unit)
+            end
+        end
+        return any
+    end
+    watch:SetScript("OnUpdate", function(self, elapsed)
+        waited = waited + elapsed
+        if waited < RANGE_EVERY then return end
+        waited = 0
+        local ok, any = xpcall(Pass, geterrorhandler())
+        if ok and not any then self:Hide() end
+    end)
 end
 
 -- whether an item's number is shown: one that is used up or comes in stacks, as on a bar button
@@ -5154,6 +5251,7 @@ do
             cool:Hide()
             count:Hide()
             unit.face:SetVertexColor(1, 1, 1)
+            F.FaceRange(unit)
             return
         end
         if unit.hushedOn ~= host then
@@ -5197,9 +5295,10 @@ do
         end
         Sweep(cool, kind, id)
         cool:Show()
-        Dim(unit.face, kind, id)
+        unit.faceClear = Dim(unit.face, kind, id)
         Count(count, kind, id)
         count:Show()
+        F.FaceRange(unit)
     end
     -- every button showing the last one used, after a cooldown, a cast or the bags changed
     function F.LastLooks()
