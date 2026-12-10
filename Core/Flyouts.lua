@@ -2,6 +2,7 @@ local _, ns = ...
 -- luacheck: read globals UIParent CreateFrame GetTime InCombatLockdown C_Timer C_Spell C_Item GetMacroInfo
 -- luacheck: read globals SetOverrideBindingClick ClearOverrideBindings GameTooltip C_GamePad GetBindingText
 -- luacheck: read globals issecretvalue C_CVar C_Container GetMacroSpell GetMacroItem IsUsableItem geterrorhandler
+-- luacheck: read globals C_SpellBook Enum
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
 -- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
@@ -1281,7 +1282,56 @@ function F.Casting(entry)
     local own = Bars.Kinds[entry.kind]
     if own and own.Casting then return own.Casting(entry.id) end
     if own then return "macro", "macrotext", own.Macro(entry.id) end
+    if entry.kind == "spell" then return "spell", "spell", F.CastsSpell(entry.id) end
     return entry.kind, entry.kind, entry.id
+end
+-- Spell ID to cast: a spec's override form is cast by its base, as a bar slot does; ranks by their own.
+-- CastSpellByID on the override itself sends no cast (Festering Strike 85948, base 316239).
+function F.CastsSpell(id)
+    local book = C_SpellBook
+    if type(id) ~= "number" or not book then return id end
+    local inBook = book.IsSpellInSpellBook
+    local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+    -- whether the spellbook holds a spell as its own, the forms of others left out: true, false, or nil unknown
+    local function Own(spell)
+        if not inBook then return nil end
+        local ok, own = pcall(inBook, spell, bank, false)
+        if ok and type(own) == "boolean" then return own end
+        return nil
+    end
+    local find, over = book.FindBaseSpellByID, C_Spell.GetOverrideSpell
+    local ok, base = false, nil
+    if find then ok, base = pcall(find, id) end
+    if ok and type(base) == "number" and not (issecretvalue and issecretvalue(base)) and base ~= id
+        and (not inBook or inBook(base)) then
+        -- the base turns into this one now; or this one has no place of its own in the spellbook, its forms left out
+        -- (as when something else stands in for the base for the moment, as this is laid out)
+        local now
+        if over then ok, now = pcall(over, base) end
+        if ok and now == id then return base end
+        if Own(id) == false then return base end
+    end
+    -- An unknown spell outside the spellbook whose name resolves to a spellbook spell is cast by that one.
+    -- So bear Swipe (213771) laid out in caster form casts as Swipe (213764).
+    local known, read = book.IsSpellKnown, C_Spell.GetSpellIDForSpellIdentifier
+    if not (known and read and C_Spell.GetSpellName) or Own(id) ~= false then return id end
+    local knows
+    ok, knows = pcall(known, id)
+    if not ok or knows ~= false then return id end
+    local name = C_Spell.GetSpellName(id)
+    if (issecretvalue and issecretvalue(name)) or type(name) ~= "string" or name == "" then return id end
+    local other
+    ok, other = pcall(read, name)
+    if not ok or type(other) ~= "number" then return id end
+    if other ~= id and Own(other) == true then return other end
+    -- A name resolving to another form's spell (cat Swipe 106785) is cast by that form's base.
+    -- The game then casts it as whatever form the player is in at the press.
+    local again
+    if find then ok, again = pcall(find, other) end
+    if ok and type(again) == "number" and not (issecretvalue and issecretvalue(again)) and Own(again) == true then
+        return again
+    end
+    return id
 end
 
 -- an entry's name for a chat line
