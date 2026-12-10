@@ -2380,7 +2380,7 @@ function Labels(unit)
     local style = pad and PadStyle()
     -- with "Show keys on flyout icons" off, none: in Quick Keybind Mode all the same (F.ShowKeys)
     local shown = F.ShowKeys(unit.flyout) or (ns.Keys ~= nil and ns.Keys.On())
-    local scale = F.WordScale(unit.flyout)
+    local scale = F.WordScale(unit.flyout, unit.entries[1], unit.host)
     for i, frame in ipairs(unit.entries) do
         local pick = shown and unit.picks[i]
         local text, symbol = "", false
@@ -4470,9 +4470,36 @@ end
 -- increases as well, which does not make it look coherent to wow's UI"; (issue 4) "to be able to adjust the font
 -- size of the i.e. CD Timer", both with flyouts at 150%. The whole flyout is drawn larger by its scale (Lay): its
 -- words are drawn smaller again by as much, by the game's own text scale.
-function F.WordScale(flyout) return math.min(1, 1 / F.Size(flyout)) end
+-- How large the key, the count and the cooldown's numbers are drawn on a flyout's icons, against their fonts: as the
+-- flyout's bar button draws its own, scaled to the icon. On icons smaller than the button they are smaller, and stay
+-- inside them: his snip (2026-12-10, Forever, "1:46" past both sides of a flyout's icon) and words, "normal
+-- fontsize?", then "yes fix the thing that fixes both". On icons larger than it they are no larger than the button's:
+-- issue 4, "change CD Timer font size", of a flyout at 150%. With no button to go by (one asleep on a page out of
+-- view), no larger than at the game's own flyout size.
+function F.WordScale(flyout, frame, host)
+    local iw, hw = frame and frame:GetWidth(), host and host:GetWidth()
+    local ie, he = frame and frame:GetEffectiveScale(), host and host:GetEffectiveScale()
+    if iw and hw and ie and he and iw > 0 and hw > 0 and ie > 0 and he > 0 then return math.min(he / ie, iw / hw) end
+    return math.min(1, 1 / F.Size(flyout))
+end
+-- The bar button's own lettering for a line of words of an icon, where the button has that line: a bar addon or the
+-- client may draw its key larger than the game's template does. Read on his client (2026-12-10, Forever, /ffdev
+-- shiptest): at 0.67 of the bar the key was drawn 5.8 against the bar's 10.8, in the template's smaller font.
+function F.Lettering(words, theirs)
+    if not (words and words.SetFont and theirs and theirs.GetFont) then return end
+    local ok, file, size, flags = pcall(theirs.GetFont, theirs)
+    if ok and type(file) == "string" and type(size) == "number" and size > 0 then
+        words:SetFont(file, size, flags or "")
+    end
+end
 function F.Words(frame)
-    local scale = F.WordScale(frame.flyout)
+    local unit = frame.flyout and Run(frame.flyout).unit
+    local host = unit and unit.host
+    local scale = F.WordScale(frame.flyout, frame, host)
+    if host then
+        F.Lettering(frame.key, host.HotKey)
+        F.Lettering(frame.count, host.Count)
+    end
     for _, words in ipairs({ frame.key, frame.count }) do
         if words.SetTextScale then words:SetTextScale(scale) end
     end

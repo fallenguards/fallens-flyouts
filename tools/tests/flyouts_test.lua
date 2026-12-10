@@ -785,11 +785,18 @@ check(label(1) == "1" and label(2) == "2" and label(4) == "4", "no controller: e
 -- as the button less 8, one line 10 high, set to the right), so a long name is cut at the icon's edge as on a bar.
 -- His snip and words (2026-12-03, "Mouse Button 4" written across three icons): "you can't be serious with this
 -- text. can you just follow the game defaults?"
+-- The box is the bar's, in the words' own measure: they are drawn as the bar button's own, scaled to the icon
+-- (2026-12-10), so the 8 and the 10 are scaled with them.
+local function boxed(icon)
+    local s = NS.Art.ICON / NS.Art.BUTTON
+    return math.abs(icon.key.w - (icon:GetWidth() - 8 * s)) < 0.001 and math.abs(icon.key.h - 10 * s) < 0.001
+end
 do
     local icon = entry(one, 1)
-    check(icon.key.w == icon:GetWidth() - 8 and icon.key.h == 10 and icon.key.justify == "RIGHT",
-        "an icon's key stands in the game's own box for it: the icon's width less 8, 10 high, set to the right: "
-            .. tostring(icon.key.w) .. " by " .. tostring(icon.key.h) .. ", " .. tostring(icon.key.justify))
+    check(boxed(icon) and icon.key.justify == "RIGHT",
+        "an icon's key stands in the game's own box for it, the bar's, scaled to the icon: the icon's width less 8, "
+            .. "10 high, set to the right: " .. tostring(icon.key.w) .. " by " .. tostring(icon.key.h) .. ", "
+            .. tostring(icon.key.justify))
 end
 -- plugged in and never touched: the game's bars keep showing keys
 W.pad = 1
@@ -812,7 +819,7 @@ end
 W.padInUse = false
 fire("GAME_PAD_ACTIVE_CHANGED", false)
 check(label(1) == "1", "back on keyboard and mouse: the keys again")
-check(entry(one, 1).key.w == entry(one, 1):GetWidth() - 8 and entry(one, 1).key.h == 10, "in their box again")
+check(boxed(entry(one, 1)), "in their box again")
 -- the game switched and no word of it came: nothing stays stuck past the next showing
 W.padInUse = true
 mouse(host)
@@ -9419,7 +9426,9 @@ do
     W.combat = false
     check(refused == false and not F.Hover(), "it is not turned on in a fight")
 
-    -- The words on the icons: at the game's own size and smaller as they were; larger, the bar's size.
+    -- The words on the icons: drawn as the bar button's own, scaled to the icon (2026-12-10): the icons a third smaller
+    -- than the bar's buttons (30 to 45), the words a third smaller than theirs, at every size up to where the icons
+    -- are as large as the buttons; past it, the bar's size (issue 4).
     local function words(size)
         F.SetSize(size)
         for _ = 1, 4 do flushAll() end
@@ -9432,15 +9441,49 @@ do
     end
     local at100, at150, at50 = words(1), words(1.5), words(0.5)
     local near = function(a, b) return math.abs(a - b) < 0.001 end
-    check(at100[1] == 1 and at100[2] == 1 and at100[3] == 1 and at100[4] == Art.ICON - Art.KEY_IN
-        and at100[5] == Art.KEY_H,
-        "at 100% the key, the count and the cooldown's numbers are as they were, the key in the bar's box")
+    local third = Art.ICON / Art.BUTTON
+    check(near(at100[1], third) and near(at100[2], third) and near(at100[3], third)
+        and near(at100[4], Art.ICON - Art.KEY_IN * third) and near(at100[5], Art.KEY_H * third),
+        ("at 100%% the key, the count and the cooldown's numbers are the bar button's scaled to the icon (%.3f), the "
+        .. "key in the bar's box scaled so"):format(at100[1]))
     check(near(at150[1], 1 / 1.5) and near(at150[2], 1 / 1.5) and near(at150[3], 1 / 1.5)
         and near(at150[4], Art.ICON - Art.KEY_IN / 1.5) and near(at150[5], Art.KEY_H / 1.5),
-        ("at 150%% the key, the count and the cooldown's numbers are drawn as large as at 100%%, the bar's size (%.3f, "
-        .. "%.3f, %.3f), the key's box the bar's too"):format(at150[1], at150[2], at150[3]))
-    check(at50[1] == 1 and at50[2] == 1 and at50[3] == 1,
-        "at 50% they are smaller with the icons, as they were")
+        ("at 150%%, the icons as large as the bar's buttons, they are drawn at the bar's size (%.3f, %.3f, %.3f), the "
+        .. "key's box the bar's too"):format(at150[1], at150[2], at150[3]))
+    local at200 = words(2)
+    check(near(at200[1], 0.5) and near(at200[2], 0.5) and near(at200[3], 0.5),
+        ("at 200%%, past the bar's buttons, no larger than the bar's (%.3f): issue 4"):format(at200[1]))
+    check(near(at50[1], third) and near(at50[2], third) and near(at50[3], third),
+        "at 50% they are smaller with the icons, and inside them")
+    -- A bar button larger than the icons (his Forever bars, 2026-12-10: "1:46" past both sides of a flyout's icon):
+    -- the words as the button draws its own, scaled to the icon, and so inside it.
+    local host = W.frames.ActionButton9
+    local wide = host.w
+    host.w = Art.ICON * 1.6
+    local big = words(1)
+    host.w = wide
+    check(near(big[1], 1 / 1.6) and near(big[2], 1 / 1.6) and near(big[3], 1 / 1.6),
+        ("a bar button larger than the icons: the key, the count and the cooldown's numbers drawn as the button's, "
+        .. "scaled to the icon (%.3f, %.3f, %.3f)"):format(big[1], big[2], big[3]))
+    -- The bar's key drawn in a larger lettering than the game's template (his Forever bars, 2026-12-10, /ffdev
+    -- shiptest: the icon's key 5.8 against the bar's 10.8 at 0.67 of it): the icons' key and count in the bar's own
+    -- lettering, scaled to the icon.
+    do
+    host.HotKey, host.Count = host:CreateFontString(nil, "ARTWORK", "NumberFontNormalSmallGray"), host.Count
+    host.HotKey:SetFont("Fonts\\FRIZQT__.TTF", 18, "OUTLINE")
+    host.Count:SetFont("Fonts\\FRIZQT__.TTF", 16, "OUTLINE")
+    F.SetSize(1)
+    for _ = 1, 4 do flushAll() end
+    tap("9")
+    local lettered = unitOn("ActionButton9").entries[1]
+    local _, keySize, keyFlags = lettered.key:GetFont()
+    local _, countSize = lettered.count:GetFont()
+    tap("9")
+    host.HotKey, host.Count.lettering = nil, nil
+    check(keySize == 18 and keyFlags == "OUTLINE" and countSize == 16 and near(lettered.key:GetTextScale(), third),
+        ("the bar's key and count in a lettering of their own: the icons' in the same (key %s, count %s), scaled to "
+        .. "the icon (%.3f)"):format(tostring(keySize), tostring(countSize), lettered.key:GetTextScale()))
+    end
     F.SetSize(1)
     for _ = 1, 4 do flushAll() end
 
@@ -11993,7 +12036,8 @@ do
     ua, ub = unitOf("ActionButton9"), unitOf("ActionButton11")
     check(math.abs(ua.menu:GetScale() / ub.menu:GetScale() - 1.5) < 0.001
         and math.abs(entry(ua.index, 1).count:GetTextScale() - 1 / 1.5) < 0.001
-        and entry(ub.index, 1).count:GetTextScale() == 1 and F.Size(a) == 1.5 and F.Size() == 1,
+        and math.abs(entry(ub.index, 1).count:GetTextScale() - NS.Art.ICON / NS.Art.BUTTON) < 0.001
+        and F.Size(a) == 1.5 and F.Size() == 1,
         ("A drawn half again as large as B, its words at the bar's size: %.2f"):format(
         ua.menu:GetScale() / ub.menu:GetScale()))
     -- A with no background, then a faint one; B's whole

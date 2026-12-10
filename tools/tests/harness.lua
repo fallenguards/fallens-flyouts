@@ -486,6 +486,14 @@ function Frame:CreateFontString(_, _, font)
     words.font, words.parent = font, self
     return words
 end
+-- A line of words' lettering: its file, size and outline, as set, else its font's (the game's numbers' sizes)
+-- (on Frame: the harness and a test are one chunk, at the most local names one chunk can hold)
+Frame.FONT_SIZES = { NumberFontNormalSmallGray = 12, NumberFontNormal = 14 }
+function Frame:SetFont(file, size, flags) self.lettering = { file, size, flags } end
+function Frame:GetFont()
+    if self.lettering then return self.lettering[1], self.lettering[2], self.lettering[3] end
+    return "Fonts\\ARIALN.TTF", Frame.FONT_SIZES[self.font] or 12, ""
+end
 -- a click's wrap is run by click(); any other script's is kept under the script's name, with the body
 -- the client runs after its own handler
 function Frame:WrapScript(frame, script, body, after)
@@ -1747,6 +1755,8 @@ function ReloadUI() wantReload = true end
 local function actionButton(name, slot, parent)
     local b = CreateFrame("CheckButton", name, parent, "ActionBarButtonTemplate, SecureActionButtonTemplate")
     b.attrs.type, b.attrs.action, b.action = "action", slot, slot
+    -- the size the game's template gives a bar button
+    b.w, b.h = 45, 45
     -- where the game writes a macro's name on a bar button, in its own lettering
     b.Name = b:CreateFontString()
     b.Name.font = "GameFontHighlightSmallOutline"
