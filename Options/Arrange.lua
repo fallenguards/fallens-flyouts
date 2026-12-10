@@ -3,6 +3,8 @@ local _, ns = ...
 -- luacheck: read globals CANCEL
 -- luacheck: globals StaticPopupDialogs
 
+-- Flyout settings: General and Flyout keybindings on the addon's page; controller-only ones on Controller.
+-- The Controller page (end of file) also arranges a flyout without a drag: pick an icon, then its place.
 local A = {}
 ns.Arrange = A
 local F, Art, Binds = ns.Flyouts, ns.Art, ns.Binds
@@ -22,16 +24,22 @@ local ROW_H, ROW_IN, ROW_TOP, LABEL_W, KEY_W, KEY_H, ROW_ICON, FOOT = 25, 37, 6,
 local KEY_BUTTON = "KeyBindingFrameBindingButtonTemplate"
 -- the line under the words over the list that says what key is waited for: one line high always
 local WAIT_H = 14
+-- Between the bar of every flyout's spots and the flyouts' own bars: the game's line across its options pages (else
+-- its tooltips' line), how thick, how far under the bar above it, and how far its heading stands under it.
+local SPLIT_ART, SPLIT_FILE = "Options_HorizontalDivider", "Interface/Common/UI-TooltipDivider-Transparent"
+local SPLIT_LINE, SPLIT_DOWN, SPLIT_GAP, SPLIT_TEXT = 2, 12, 10, 14
 -- how much the picked icon grows, as a held one does
 local GROW = 1.25
 local TEXT = {
-    keysHead = "Flyout keys",
+    keysHead = "Flyout keybindings",
     clicksHead = "Clicks on a flyout's button",
     keysNote = "Every flyout picks its icons with the keys of their spots: set those under Default flyout binds. A "
         .. "flyout's own bar gives an icon a key of its own in that flyout. Click a key and press the new one; "
         .. "right-click gives the usual one back.",
     -- The spots of every flyout, above each flyout's own.
     every = "Default flyout binds",
+    -- over the flyouts' own bars, under the line that sets them apart from that one
+    yours = "Your flyouts",
     spot = "Spot %d",
     spotTip = "Click, then press the key that picks this spot of every open flyout. Right-click gives it its "
         .. "usual key, %s.",
@@ -181,9 +189,7 @@ A.KeyName = KeyName
 local opened = setmetatable({}, { __mode = "k" })
 local EVERY = {}
 opened[EVERY] = nil
-local Banner, Row
--- the addon's own picture, on the banner of every flyout's spots
-local ADDON_ICON = "Interface\\AddOns\\FallensFlyouts\\media\\icon"
+local Banner, Row, Split
 
 -- a flyout's own picture and name: those it was given, else its button's ability's
 local function Face(flyout)
@@ -206,13 +212,17 @@ function A.KeysRefresh()
         frame:Show()
         last = frame
     end
+    -- Default flyout binds first, the same rows as the game's key menu, so every key is in one place.
+    -- That bar has no picture, its name in the picture's place, and a game divider with a heading under it.
     local every = w.every
     if not every then
         every = Banner()
         every.every = true
+        every.icon:Hide()
+        every.text:ClearAllPoints()
+        every.text:SetPoint("LEFT", BANNER_IN, BANNER_UP)
         w.every = every
     end
-    every.icon:SetTexture(ADDON_ICON)
     every.text:SetText(TEXT.every)
     local all = opened[EVERY] == true
     every.open = all
@@ -236,6 +246,13 @@ function A.KeysRefresh()
         elseif row then
             row:Hide()
         end
+    end
+    -- the line and its heading, while there is a flyout's bar to stand under them
+    w.split = w.split or Split()
+    if #list > 0 then
+        Under(w.split, -SPLIT_DOWN)
+    else
+        w.split:Hide()
     end
     for n, flyout in ipairs(list) do
         local banner = w.banners[n] or Banner()
@@ -509,6 +526,23 @@ function Banner()
     return banner
 end
 
+-- what sets the flyouts' own bars off from the bar of every flyout's spots: a line across, and a heading under it
+function Split()
+    local split = CreateFrame("Frame", nil, holder)
+    split:Hide()
+    split:SetHeight(SPLIT_LINE + SPLIT_GAP + SPLIT_TEXT)
+    split.line = split:CreateTexture(nil, "ARTWORK")
+    if Art.Known(SPLIT_ART) then split.line:SetAtlas(SPLIT_ART) else split.line:SetTexture(SPLIT_FILE) end
+    split.line:SetHeight(SPLIT_LINE)
+    split.line:SetPoint("TOPLEFT")
+    split.line:SetPoint("TOPRIGHT")
+    split.text = split:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    split.text:SetPoint("BOTTOMLEFT")
+    split.text:SetJustifyH("LEFT")
+    split.text:SetText(TEXT.yours)
+    return split
+end
+
 -- a row under a banner: an icon's picture and name, and its key as the game's own key button
 function Row(banner, i)
     local row = CreateFrame("Frame", nil, holder)
@@ -745,7 +779,40 @@ local function Watch()
     end)
 end
 
--- On the addon's page, under the size: General, the settings for every flyout; what shuts an open flyout, under
+function A.BuildClicks(page, scrolled)
+    if page.clicksPart then return page.clicksPart.foot end
+    local on = scrolled or page
+    local IT = ns.Icon.TEXT
+    local head = on:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    head:SetPoint("TOPLEFT", on, "TOPLEFT", EDGE, -EDGE)
+    head:SetText(TEXT.clicksHead)
+    local part = { head = head, clicks = {}, labels = {} }
+    local labelW = 0
+    for _, key in ipairs(CLICK_ROWS) do
+        local label = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        label:SetText(IT[key])
+        labelW = math.max(labelW, label:GetStringWidth() or 0)
+        part.labels[key] = label
+    end
+    for i, key in ipairs(CLICK_ROWS) do
+        local drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
+        drop:SetWidth(CLICK_W)
+        drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2, -GAP - (i - 1) * CLICK_STEP)
+        part.labels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2), 0)
+        drop.tip = IT[key .. "Tip"]
+        drop:HookScript("OnEnter", ShowTip)
+        drop:HookScript("OnLeave", HideTip)
+        drop:SetupMenu(A.FillClick(key))
+        part.clicks[key] = drop
+    end
+    part.foot = CreateFrame("Frame", nil, on)
+    part.foot:SetSize(FOOT, FOOT)
+    part.foot:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -(GAP + #CLICK_ROWS * CLICK_STEP))
+    page.clicksPart = part
+    return part.foot
+end
+
+-- On the addon's page, under the size: General, the settings for every flyout; what opens and shuts a flyout, under
 -- a heading of its own; then the keys of each flyout.
 function A.Build(page, above, scrolled)
     if page.arrange then return end
@@ -806,29 +873,11 @@ function A.Build(page, above, scrolled)
         w.close.Slider:HookScript("OnEnter", ShowTip)
         w.close.Slider:HookScript("OnLeave", HideTip)
     end
-    local IT = ns.Icon.TEXT
-    local clicksHead = Head(holder, TEXT.clicksHead, w.closeOn, -(GAP * 2.5 + (w.close:GetHeight() or 0)))
-    w.clicks, w.clickLabels = {}, {}
-    local labelW = 0
-    for _, key in ipairs(CLICK_ROWS) do
-        local label = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        label:SetText(IT[key])
-        labelW = math.max(labelW, label:GetStringWidth() or 0)
-        w.clickLabels[key] = label
-    end
-    for i, key in ipairs(CLICK_ROWS) do
-        local drop = CreateFrame("DropdownButton", nil, holder, "WowStyle1DropdownTemplate")
-        drop:SetWidth(CLICK_W)
-        drop:SetPoint("TOPLEFT", clicksHead, "BOTTOMLEFT", labelW + GAP * 2, -GAP - (i - 1) * CLICK_STEP)
-        w.clickLabels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2), 0)
-        drop.tip = IT[key .. "Tip"]
-        drop:HookScript("OnEnter", ShowTip)
-        drop:HookScript("OnLeave", HideTip)
-        drop:SetupMenu(A.FillClick(key))
-        w.clicks[key] = drop
-    end
-    -- (at the heading's edge, under the last drop down)
-    local keysHead = Head(holder, TEXT.keysHead, clicksHead, -(GAP + #CLICK_ROWS * CLICK_STEP + GAP * 2.5))
+    -- the clicks on a flyout's button, built at the page's top before this (A.BuildClicks)
+    local top = page.clicksPart or {}
+    w.clicks, w.clickLabels, w.clicksHead = top.clicks or {}, top.labels or {}, top.head
+    -- Flyout keybindings, under the slider: at the box's edge, as far down as the slider reaches
+    local keysHead = Head(holder, TEXT.keysHead, w.closeOn, -(GAP * 2.5 + (w.close:GetHeight() or 0)))
     w.keysNote = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     w.keysNote:SetPoint("TOPLEFT", keysHead, "BOTTOMLEFT", 0, -GAP)
     w.keysNote:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)
