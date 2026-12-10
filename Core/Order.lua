@@ -16,12 +16,15 @@ local BOUNCE_WAIT = 0.5
 local ATTRS = { "spell", "item", "macro", "toy", "macrotext", "outfit-index", "action", "unit" }
 -- the game's own picks of a unit on a button of the kind: its Self Cast and Focus Cast keys and its Mouseover Cast
 local CHECKS = { "checkselfcast", "checkfocuscast", "checkmouseovercast" }
--- A help or harm flyout's caster, at each press: its choice read as the game's /cast reads one (SlashCommands.lua:
--- SecureCmdOptionParse, then CastSpellByName with the unit it names), the spell picked and that unit set for this
--- press.
+-- Help/harm caster per press: choice read as /cast does (SecureCmdOptionParse, CastSpellByName).
+-- With the mouse on its own bar button "ffhhbar" is read: Self Cast leaves the player as mouseover there.
 local HH_PICK = [[
     local when = self:GetAttribute("ffhh")
     if when then
+        local mine = self:GetAttribute("ffindex")
+        local grip = mine and owner:GetFrameRef("grip" .. mine)
+        local bar = grip and owner:GetAttribute("hostof" .. mine) and grip:GetParent()
+        if bar and bar:IsUnderMouse(true) then when = self:GetAttribute("ffhhbar") or when end
         local pick, unit = SecureCmdOptionParse(when)
         self:SetAttribute("spell", pick and self:GetAttribute("ff" .. pick) or nil)
         self:SetAttribute("unit", unit)
@@ -146,17 +149,30 @@ function F.HelpHarmText(flyout)
     end
     local h, x = Casts(help), Casts(harm)
     if not (h and x) then return nil end
-    local parts = { "[mod:SELFCAST,@player]help", "[mod:FOCUSCAST,@focus,help,nodead]help",
-        "[mod:FOCUSCAST,@focus,harm,nodead]harm" }
-    local mouse = MouseCast()
-    if mouse then
-        parts[#parts + 1] = "[@mouseover," .. mouse .. "help,nodead]help"
-        parts[#parts + 1] = "[@mouseover," .. mouse .. "harm,nodead]harm"
+    -- (`bare`: with no word of the unit under the mouse, for when the mouse is on the flyout's own bar button)
+    local function Text(bare)
+        local parts = { "[mod:SELFCAST,@player]help", "[mod:FOCUSCAST,@focus,help,nodead]help",
+            "[mod:FOCUSCAST,@focus,harm,nodead]harm" }
+        local mouse = not bare and MouseCast() or nil
+        if mouse then
+            parts[#parts + 1] = "[@mouseover," .. mouse .. "help,nodead]help"
+            parts[#parts + 1] = "[@mouseover," .. mouse .. "harm,nodead]harm"
+        end
+        parts[#parts + 1] = "[help]help"
+        parts[#parts + 1] = "[harm]harm"
+        parts[#parts + 1] = "[@player]help"
+        return table.concat(parts, ";")
     end
-    parts[#parts + 1] = "[help]help"
-    parts[#parts + 1] = "[harm]harm"
-    parts[#parts + 1] = "[@player]help"
-    return table.concat(parts, ";"), h, x
+    return Text(false), h, x, Text(true)
+end
+-- whether the mouse is on the flyout's own bar button (a reading the game keeps back in a fight is taken as no)
+local function OnItsButton(flyout)
+    local unit = F.UnitOf and F.UnitOf(flyout)
+    local host = unit and unit.host
+    if type(host) ~= "table" or type(host.IsMouseOver) ~= "function" then return false end
+    local ok, on = pcall(host.IsMouseOver, host)
+    if not ok or (issecretvalue and issecretvalue(on)) then return false end
+    return on == true
 end
 -- Which of its two it casts now, as its /cast picks (for its bar button to show): the helpful one or the harmful one.
 -- (a word the game keeps back in a fight is taken as no)
@@ -180,8 +196,10 @@ function F.HelpHarmNow(flyout)
     local function Of(way) return way == "harm" and harm or help end
     if IsModifiedClick and IsModifiedClick("SELFCAST") then return help, "player" end
     if IsModifiedClick and IsModifiedClick("FOCUSCAST") and Aimed("focus") then return Of(Aimed("focus")), "focus" end
+    -- (the unit under the mouse, but none with the mouse on its own bar button: HH_PICK tells why)
     local mouse = MouseCast()
-    if mouse and (mouse == "" or (IsModifiedClick and IsModifiedClick("MOUSEOVERCAST"))) and Aimed("mouseover") then
+    if mouse and (mouse == "" or (IsModifiedClick and IsModifiedClick("MOUSEOVERCAST"))) and Aimed("mouseover")
+        and not OnItsButton(flyout) then
         return Of(Aimed("mouseover")), "mouseover"
     end
     if Says(UnitExists, "target") then
@@ -291,7 +309,7 @@ local function Next(unit, fresh)
     -- help or harm: its choice and its two spells, set again where they changed (the caster picks at each press)
     if F.HelpHarmOn(flyout) then
         local turn = Turn(flyout)
-        local text, h, x = F.HelpHarmText(flyout)
+        local text, h, x, bare = F.HelpHarmText(flyout)
         local now = text and (text .. "|" .. tostring(h) .. "|" .. tostring(x))
         if fresh or now ~= turn.hhText then
             turn.hhText = now
@@ -302,6 +320,8 @@ local function Next(unit, fresh)
                 caster:SetAttribute("ffhelp", h)
                 caster:SetAttribute("ffharm", x)
                 caster:SetAttribute("ffhh", text)
+                caster:SetAttribute("ffhhbar", bare)
+                caster:SetAttribute("ffindex", unit.index)
                 caster:SetAttribute("type", text and "spell" or nil)
             end
             ns.Log(("order: flyout %d help or harm: %s; help %s, harm %s"):format(unit.index, tostring(text),

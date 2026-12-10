@@ -5004,6 +5004,51 @@ do
             ("Renew and Shadow Word: Pain: no target %s, an enemy %s, each by its own number; its choice at its "
             .. "longest %d letters"):format(renew, pain, longest))
     end
+    -- With the mouse on its own bar button no unit counts as under the mouse.
+    -- Self Cast makes the player the mouseover there until the mouse moves.
+    do
+        local bar = W.frames.ActionButton10
+        local hadKey = W.base["0"]
+        W.base["0"] = "ACTIONBUTTON10"
+        rebound()
+        W.cvars.enableMouseoverCast = "1"
+        fire("CVAR_UPDATE", "enableMouseoverCast")
+        for _ = 1, 2 do flushAll() end
+        local function press()
+            local before = #W.casts
+            tap("0")
+            return #W.casts > before and W.casts[#W.casts] or "nothing"
+        end
+        W.target, W.friend, W.enemy = "enemy", nil, true
+        fire("PLAYER_TARGET_CHANGED")
+        -- the mouse on its button, and the game calling a friend the unit under the mouse, as it leaves the player
+        W.mouseover, W.mouseoverFriend = "friend", true
+        bar.over, W.under = true, bar
+        fire("UPDATE_MOUSEOVER_UNIT")
+        drawn()
+        local onShows, onCasts = shows(), press()
+        local bare = caster().attrs.ffhhbar
+        -- the mouse off its button and that unit still under it: the helpful one on it, as before
+        bar.over, W.under = nil, nil
+        fire("UPDATE_MOUSEOVER_UNIT")
+        drawn()
+        local offShows, offCasts = shows(), press()
+        W.mouseover, W.mouseoverFriend = nil, nil
+        fire("UPDATE_MOUSEOVER_UNIT")
+        drawn()
+        W.target, W.enemy = nil, nil
+        fire("PLAYER_TARGET_CHANGED")
+        W.cvars.enableMouseoverCast = "0"
+        fire("CVAR_UPDATE", "enableMouseoverCast")
+        W.base["0"] = hadKey
+        rebound()
+        for _ = 1, 2 do flushAll() end
+        check(onShows == 9812 and onCasts == "spell:9812" and type(bare) == "string" and not bare:find("mouseover", 1, true)
+            and offShows == 9811 and offCasts == "spell:9811@mouseover",
+            ("the mouse on its own bar button, a unit the game leaves under the mouse counts for nothing: it shows %s and "
+            .. "casts %s (an enemy targeted); off its button that unit counts again: %s, %s"):format(tostring(onShows),
+            tostring(onCasts), tostring(offShows), tostring(offCasts)))
+    end
     -- Its bar button lights while the icon it shows is cast, not for its slot's own ability.
     do
         local bar = W.frames.ActionButton10
