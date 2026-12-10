@@ -11665,6 +11665,126 @@ do
     if not hadPlaced then W.placed = nil end
 end
 
+print("the grip that turns an open flyout is part of it: a press there shuts nothing, and it is not left alone")
+do
+    -- A player's report (GitHub issue 5): "I activated "Click outside to close" and it made my flyouts not draggable
+    -- anymore and locked in their current orientation." Steps: the setting on, "Click on any flyout and try to "Drag
+    -- to turn this flyout"", "Flyouts closes and it's impossible to move it". Their setup also closed a flyout left
+    -- open after 2 seconds; and one opened by the mouse closes once the mouse is off it.
+    local F, Turn = NS.Flyouts, NS.Turn
+    local hadPlaced = W.placed
+    W.placed = W.placed or {}
+    W.base["9"] = "ACTIONBUTTON9"
+    local function start()
+        W.combat, W.guard, W.cursor, W.under = false, nil, nil, nil
+        F.SetAway(false)
+        F.SetCloseAfter(0)
+        F.SetHover(false)
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+        W.placed[9] = 9801
+        fire("ACTIONBAR_SLOT_CHANGED", 9)
+        F.Apply()
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        return select(2, F.At("ActionButton9"))
+    end
+    local function isOpen() return select(2, F.At("ActionButton9")).menu:IsShown() end
+    -- the mouse onto the open flyout, where its grip shows, and on onto the grip
+    local function toGrip(unit)
+        unit.menu.over = true
+        Turn.Poll()
+        local grip = Turn.Grip()
+        mouseEnter(grip)
+        unit.menu.over = nil
+        return grip
+    end
+    -- the left button pressed on the grip: the game tells addon code of the press first, then the grip hears it
+    local function grab(grip)
+        fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        if grip:IsShown() then grip.scripts.OnMouseDown(grip, "LeftButton") end
+    end
+
+    -- "Click elsewhere to shut a flyout" on: the grip is grabbed, and the flyout stays open to be turned
+    local unit = start()
+    F.SetAway(true)
+    tap("9")
+    local grip = toGrip(unit)
+    local over = root().attrs.turngrip
+    grab(grip)
+    local grabbed, open1 = Turn.Turning(), isOpen()
+    grip.scripts.OnMouseUp(grip)
+    local after = isOpen()
+    mouseEnter(nil)
+    fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+    check(over == true and grabbed and open1 and after and not isOpen() and root().attrs.turngrip == nil,
+        ("with a click elsewhere shutting it, a press on its grip starts a turn and the flyout stays open; a press "
+        .. "off both still shuts it (on the grip %s, turning %s, open %s, after %s, then open %s)"):format(
+        tostring(over), tostring(grabbed), tostring(open1), tostring(after), tostring(isOpen())))
+    -- a fight begun with the mouse on the grip: the secure code is told no more of it, as the grip goes
+    tap("9")
+    grip = toGrip(unit)
+    local before = root().attrs.turngrip
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    check(before == true and root().attrs.turngrip == nil and not grip:IsShown(),
+        "a fight begins with the mouse on the grip: the grip goes, and the secure code is told so")
+    W.combat = true
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    F.Shut()
+
+    -- "Close a flyout left open" on: the mouse resting on the grip, and a turn, keep it open
+    unit = start()
+    F.SetCloseAfter(1)
+    tap("9")
+    grip = toGrip(unit)
+    driverPass(20)
+    local resting = isOpen()
+    grab(grip)
+    driverPass(20)
+    local turning = isOpen()
+    grip.scripts.OnMouseUp(grip)
+    mouseEnter(nil)
+    driverPass(20)
+    check(resting and turning and not isOpen(),
+        ("left open, the mouse on its grip or turning it keeps it open; the mouse gone, it closes (%s, %s, %s)")
+        :format(tostring(resting), tostring(turning), tostring(isOpen())))
+
+    -- "Open a flyout on mouseover" on: opened so, the mouse may go on to its grip
+    unit = start()
+    F.SetHover(true)
+    mouseEnter(W.frames.ActionButton9)
+    local hovered = isOpen()
+    grip = toGrip(unit)
+    driverPass(10)
+    local onGrip = isOpen()
+    mouseEnter(nil)
+    driverPass(10)
+    check(hovered and onGrip and not isOpen(),
+        ("opened by the mouse, it stays open with the mouse on its grip, and closes once the mouse is off both "
+        .. "(%s, %s, %s)"):format(tostring(hovered), tostring(onGrip), tostring(isOpen())))
+
+    -- as before this
+    start()
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    if not hadPlaced then W.placed = nil end
+end
+
 -- what ships names nobody else's addon and nothing of the dev folder
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")

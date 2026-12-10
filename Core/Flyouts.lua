@@ -547,6 +547,8 @@ F.AWAY = [[
         return
     end
     if owner:GetFrameRef("menu" .. shown):IsUnderMouse(true) then return end
+    -- the grip that turns it, under the mouse or held (UI/Turn.lua tells of it)
+    if owner:GetAttribute("turngrip") then return end
     local grip = owner:GetFrameRef("grip" .. shown)
     if grip:IsUnderMouse(true) then return end
     local host = owner:GetAttribute("hostof" .. shown) and grip:GetParent()
@@ -584,7 +586,8 @@ F.SENSED = [[
 -- modifier key is pressed or let go, and that one counts for half (it comes anywhere inside a fifth of a second).
 -- Passes the game makes at once for other things (a change of target, of form, of the group) count as whole
 -- ones: each such can bring the close up to a fifth of a second early.
--- The time waits while the mouse is on the flyout, its arrow or its bar button, and while the key that opened it
+-- The time waits while the mouse is on the flyout, its arrow, its bar button or the grip that turns it (or a turn is
+-- under way), and while the key that opened it
 -- is held down. With no flyout open, or none timed, the passes are no longer asked for.
 -- One opened by the mouse moved onto its button (F.HOVER) has the shorter time of that setting ("hoverclose").
 F.BEAT = [[
@@ -600,8 +603,9 @@ F.BEAT = [[
     end
     local grip = owner:GetFrameRef("grip" .. open)
     local host = owner:GetAttribute("hostof" .. open) and grip:GetParent()
+    -- (and while the mouse is on the grip that turns it, or it is being turned: UI/Turn.lua)
     if held == open or owner:GetFrameRef("menu" .. open):IsUnderMouse(true) or grip:IsUnderMouse(true)
-        or (host and host:IsUnderMouse(true)) then
+        or (host and host:IsUnderMouse(true)) or owner:GetAttribute("turngrip") then
         beats = 0
         return
     end

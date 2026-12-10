@@ -40,6 +40,19 @@ local shown, turning
 -- when the mouse was last on the open flyout, its button or the grip
 local seenAt
 
+-- The secure code is told while the mouse is on the grip or a turn is under way (the root's "turngrip"): the grip is
+-- part of the open flyout then. A press on it is no click elsewhere (F.AWAY), and a flyout with the mouse on its grip
+-- or being turned is not one left alone (F.BEAT: "Close a flyout left open", and one opened by the mouse). A player's
+-- report (GitHub issue 5): "I activated "Click outside to close" and it made my flyouts not draggable anymore and
+-- locked in their current orientation." Out of a fight only, as the grip is; as a fight begins it is told no more.
+local function Tell()
+    local root = F.root
+    if not root or InCombatLockdown() then return end
+    local on = (turning ~= nil or (grip ~= nil and grip.over == true and grip:IsShown())) or nil
+    if root:GetAttribute("turngrip") ~= on then root:SetAttribute("turngrip", on) end
+end
+T.Tell = Tell
+
 -- a frame's center and half width on the screen, in the screen's own units
 local function OnScreen(frame)
     local x, y = frame:GetCenter()
@@ -142,6 +155,7 @@ local function Grip()
     end
     grip:SetScript("OnEnter", function(self)
         self.over = true
+        Tell()
         Place()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(TEXT.tip)
@@ -149,6 +163,7 @@ local function Grip()
     end)
     grip:SetScript("OnLeave", function(self)
         self.over = nil
+        Tell()
         Place()
         GameTooltip:Hide()
     end)
@@ -189,6 +204,7 @@ function T.Start(unit)
     end
     if ns.Move and ns.Move.Moving and ns.Move.Moving() then return false end
     turning = { unit = unit, flyout = unit.flyout }
+    Tell()
     GameTooltip:Hide()
     Driver():Show()
     ns.Log(("turn: %s grabbed, it opens %s running %s"):format(tostring(unit.flyout.host), tostring(unit.side),
@@ -237,6 +253,7 @@ function T.Stop()
     turning = nil
     if driver then driver:Hide() end
     if InCombatLockdown() then return false end
+    Tell()
     local flyout = unit.flyout
     -- laid for good: its keys and the D-pad follow the way it runs now
     F.SetShape(flyout, flyout.side, flyout.run, nil, flyout.mid)
@@ -314,7 +331,9 @@ function T.Poll()
         grip:Show()
     elseif grip then
         grip:Hide()
+        grip.over = nil
     end
+    Tell()
     return want
 end
 
@@ -343,6 +362,7 @@ F.Watch(function(what, unit)
         if turning and turning.unit == unit then
             turning = nil
             if driver then driver:Hide() end
+            Tell()
         end
         if shown == unit then Offer(nil) end
     elseif what == "laid" and shown and not turning then
@@ -355,10 +375,15 @@ events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_DISABLED" then
-        -- nothing is laid in a fight: a turn under way stays where it got to
+        -- nothing is laid in a fight: a turn under way stays where it got to; and the secure code is told, in the
+        -- moment before the game calls it a fight, that the grip is gone
         turning = nil
         if driver then driver:Hide() end
-        if grip then grip:Hide() end
+        if grip then
+            grip:Hide()
+            grip.over = nil
+        end
+        Tell()
     else
         T.Poll()
     end
