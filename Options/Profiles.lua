@@ -384,16 +384,13 @@ function UI.Build()
     -- the size, and beside it a button for the bar's own icon size
     local sizeLabel
     panel.slider, sizeLabel = Slider(content, TEXT.size, SIZE_LOW, SIZE_HIGH, SIZE_STEP, UI.SetSize)
-    sizeLabel:SetPoint("TOPLEFT", sizeHead, "BOTTOMLEFT", 0, -GAP * 3)
     local match = Make({ key = "match", label = TEXT.match, tip = TEXT.matchTip,
         run = function() UI.SetSize(ns.Flyouts.BarSize() * 100) end })
     match:SetPoint("LEFT", panel.slider, "RIGHT", GAP * 5, 0)
     local sizeNote = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    sizeNote:SetPoint("TOPLEFT", sizeLabel, "BOTTOMLEFT", 0, -GAP * 2)
     sizeNote:SetText(TEXT.sizeNote)
     -- the background: shown or not, and how opaque
     local back = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
-    back:SetPoint("TOPLEFT", sizeNote, "BOTTOMLEFT", -4, -GAP)
     local backText = back.Text or back.text
     if not backText then
         backText = back:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -407,11 +404,9 @@ function UI.Build()
     panel.back = back
     local alphaLabel
     panel.opacity, alphaLabel = Slider(content, TEXT.alpha, ALPHA_LOW, ALPHA_HIGH, ALPHA_STEP, UI.SetOpacity)
-    alphaLabel:SetPoint("TOPLEFT", back, "BOTTOMLEFT", 4, -GAP * 2)
-    -- the right-click window's opacity, in a row of its own under the flyout background's, with a tip of its own
+    -- the right-click window's opacity, a slider with a tip of its own
     local windowLabel
     panel.window, windowLabel = Slider(content, TEXT.window, WINDOW_LOW, ALPHA_HIGH, ALPHA_STEP, UI.SetWindow)
-    windowLabel:SetPoint("TOPLEFT", alphaLabel, "BOTTOMLEFT", 0, -GAP * 3)
     if panel.window.Slider and panel.window.Slider.HookScript then
         panel.window.Slider.label, panel.window.Slider.tip = TEXT.window, TEXT.windowTip
         panel.window.Slider:HookScript("OnEnter", ShowTip)
@@ -423,10 +418,24 @@ function UI.Build()
         slider:ClearAllPoints()
         slider:SetPoint("LEFT", slider.label, "LEFT", names, 0)
     end
+    -- Rows top to bottom, like kinds grouped: the two sliders, then the background box and its slider.
+    -- Each row: frame, kind, and offset in and down from the row before (the suite checks the grouping).
+    panel.stack = {
+        { frame = sizeLabel, kind = "slider", x = 0, down = -GAP * 3 },
+        { frame = sizeNote, kind = "note", x = 0, down = -GAP * 2 },
+        { frame = windowLabel, kind = "slider", x = 0, down = -GAP * 3 },
+        { frame = back, kind = "check", x = -4, down = -GAP * 2 },
+        { frame = alphaLabel, kind = "slider", with = back, x = 4, down = -GAP * 2 },
+    }
+    local above = sizeHead
+    for _, row in ipairs(panel.stack) do
+        row.frame:SetPoint("TOPLEFT", above, "BOTTOMLEFT", row.x, row.down)
+        above = row.frame
+    end
     -- under it: General and Flyout keys (Options/Arrange.lua), under the last row
     local foot = CreateFrame("Frame", nil, content)
     foot:SetSize(1, 1)
-    foot:SetPoint("TOPLEFT", windowLabel, "BOTTOMLEFT", 0, -GAP)
+    foot:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -GAP)
     ns.Arrange.Build(panel, foot, content)
     panel.built = true
     P.OnChange(UI.Refresh)

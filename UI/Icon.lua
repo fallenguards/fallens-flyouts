@@ -119,9 +119,9 @@ local ADV_X, ADV_Y, ADV_GAP, TIP_W = 24, 79, 8, 470
 local TIP_MODES, TIP_DROP, TIP_BOX_H = { "ability", "name", "text" }, 190, 60
 -- The Advanced side's column: as wide as the side less the game's scroll bar beside it (ns.OptionsScroller); a
 -- heading's height to the first row under it, and the room over a heading after a part; a row's height; a drop down's
--- width and height (WowStyle1DropdownTemplate's); a line of a note; the room between a row's words and its drop down.
+-- width and height (WowStyle1DropdownTemplate's); the room between a row's words and its drop down.
 local CONTENT_W, HEAD_H, HEAD_ABOVE, ROW_H = TIP_W - 24, 18, 8, 27
-local DROP_W, DROP_H, NOTE_H, LABEL_GAP = 240, 24, 16, 8
+local DROP_W, DROP_H, LABEL_GAP = 240, 24, 8
 -- the game's red, for the line over the side
 local RED_R, RED_G, RED_B = 1, 0.125, 0.125
 -- an icon of the keys' row, the room between two and from the heading down to them
@@ -1050,9 +1050,10 @@ local function BuildParts(content)
     local function Head(words, more)
         local head = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         head:SetText(words)
-        stack[#stack + 1] = { frame = head, h = HEAD_H + (more or 0), head = true }
+        stack[#stack + 1] = { frame = head, h = HEAD_H + (more or 0), head = true, kind = "head" }
         return head
     end
+    -- a row: its words, and the drop down; the mouse on either shows the row's tip
     local function Row(words, fill, tip, shown)
         local label = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         label:SetText(words)
@@ -1061,7 +1062,13 @@ local function BuildParts(content)
         drop:HookScript("OnEnter", tip)
         drop:HookScript("OnLeave", HideTip)
         drop:SetupMenu(fill)
-        stack[#stack + 1] = { frame = label, drop = drop, h = ROW_H, shown = shown }
+        local over = CreateFrame("Frame", nil, content)
+        over:SetAllPoints(label)
+        over:EnableMouse(true)
+        over:SetScript("OnEnter", tip)
+        over:SetScript("OnLeave", HideTip)
+        label.over = over
+        stack[#stack + 1] = { frame = label, drop = drop, h = ROW_H, shown = shown, kind = "drop" }
         labels[#labels + 1] = label
         return label, drop
     end
@@ -1073,6 +1080,13 @@ local function BuildParts(content)
         end
     end
     local function Pad() return (F.PadInUse()) == true end
+    -- Opening direction tooltip: what it is, and with the mouse, what the mouse does on the flyout.
+    local function OpensTip(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(TEXT.opensTip, 1, 1, 1, 1, true)
+        if not Pad() then GameTooltip:AddLine(TEXT.opensNote, 1, 1, 1, true) end
+        GameTooltip:Show()
+    end
     advanced.sets, advanced.labels = {}, {}
     local function Set(key)
         local spec = SPEC[key]
@@ -1087,7 +1101,7 @@ local function BuildParts(content)
         local function IsOn(mode) return tipMode == mode end
         for _, mode in ipairs(TIP_MODES) do root:CreateRadio(TEXT.tipModes[mode], IsOn, TipMode, mode) end
     end)
-    stack[#stack + 1] = { frame = advanced.drop, h = ROW_H }
+    stack[#stack + 1] = { frame = advanced.drop, h = ROW_H, kind = "drop" }
     advanced.note = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     advanced.note:SetPoint("LEFT", advanced.drop, "RIGHT", ADV_GAP * 2, 0)
     advanced.note:SetWidth(CONTENT_W - TIP_DROP - ADV_GAP * 2)
@@ -1113,14 +1127,15 @@ local function BuildParts(content)
     advanced.box = scroll
     tipBox:SetAutoFocus(false)
     tipBox:SetMaxLetters(F.TIP_LETTERS)
-    stack[#stack + 1] = { frame = scroll, x = 5, down = 5, h = boxH + 16,
+    stack[#stack + 1] = { frame = scroll, x = 5, down = 5, h = boxH + 16, kind = "box",
         shown = function() return tipMode == "text" end }
 
-    -- opening: on mouseover, whether its key casts its icons in turn, its key pressed again
+    -- Opening: mouseover and double press, then cast in turn; like rows stay grouped (the suite checks).
     advanced.opensHead = Head(TEXT.opensHead)
     Set("hover")
-    -- Whether its key casts its icons in turn, in place of opening it: the game's own box, between the mouse and its
-    -- key pressed again (which is nothing to it, and goes out while it is ticked).
+    Set("twice")
+    -- Whether its key casts its icons in turn, in place of opening it: the game's own box. Its key pressed again is
+    -- nothing to such a flyout, and that drop down goes out while this is ticked.
     local order = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
     -- a little smaller than the template's 32, to stand within its row
     order:SetSize(ORDER_BOX, ORDER_BOX)
@@ -1144,8 +1159,7 @@ local function BuildParts(content)
     end)
     order:SetScript("OnLeave", HideTip)
     advanced.order = order
-    stack[#stack + 1] = { frame = order, h = ROW_H }
-    Set("twice")
+    stack[#stack + 1] = { frame = order, h = ROW_H, kind = "check" }
 
     -- closing: a click elsewhere, another ability's key, left open
     advanced.closingHead = Head(TEXT.closingHead)
@@ -1153,15 +1167,9 @@ local function BuildParts(content)
     Set("other")
     Set("close")
 
-    -- its icons: the way it opens (and under it what the mouse does on the flyout itself, in the look of the tooltip
-    -- part's note), size, background, keys on them, items of none, ranks, and a controller's cross
+    -- its icons: the way it opens, size, background, keys on them, items of none, ranks, and a controller's cross
     advanced.iconsHead = Head(TEXT.iconsHead)
-    advanced.opensLabel, advanced.opens = Row(TEXT.opens, FillShapes, Plain(TEXT.opensTip))
-    advanced.opensNote = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    advanced.opensNote:SetWidth(CONTENT_W)
-    advanced.opensNote:SetJustifyH("LEFT")
-    advanced.opensNote:SetText(TEXT.opensNote)
-    stack[#stack + 1] = { frame = advanced.opensNote, h = NOTE_H, shown = function() return not Pad() end }
+    advanced.opensLabel, advanced.opens = Row(TEXT.opens, FillShapes, OpensTip)
     Set("size")
     Set("back")
     Set("keys")

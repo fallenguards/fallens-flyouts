@@ -1491,6 +1491,23 @@ function toldAll(name)
     if mixed then return "mixed" end
     return value
 end
+-- Whether each part of a stacked list keeps each control kind together, none of another between them.
+-- A note or box goes with the row before, a slider with its box (`with`). False and why, else true.
+function grouped(stack)
+    local broken, part, seen, last = {}, 1, {}, nil
+    for _, item in ipairs(stack) do
+        local kind = item.kind
+        if kind == "head" then
+            part, seen, last = part + 1, {}, nil
+        elseif kind ~= "note" and kind ~= "box" and not item.with then
+            if kind ~= last and seen[kind] then
+                broken[#broken + 1] = ("part %d: a %s again, after a %s"):format(part, tostring(kind), tostring(last))
+            end
+            seen[kind], last = true, kind
+        end
+    end
+    return #broken == 0, table.concat(broken, "; ")
+end
 function driverPass(n)
     for _ = 1, n or 1 do
         local list = {}

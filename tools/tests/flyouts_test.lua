@@ -3108,6 +3108,17 @@ do
     cog()
     local adv = Icon.advanced
     local opens, pad, keys = adv.opens, adv.pad, adv.keys
+    -- whether a frame's tip says what the mouse does on the flyout itself
+    local function dragTip(frame)
+        W.tipLines = nil
+        frame.scripts.OnEnter(frame)
+        local said = false
+        for _, line in ipairs(W.tipLines or {}) do
+            if line[1] == "Or drag the icon that shows past the end of the open flyout." then said = true end
+        end
+        frame.scripts.OnLeave(frame)
+        return said
+    end
     -- Advanced side: condensed, a red per-flyout line, one scrolling column.
     local content = adv.content
     check(adv.only.text == 'For this flyout only. Each "Default" is the setting for every flyout, set in /ff.'
@@ -3160,10 +3171,15 @@ do
     -- No controller in use: no Controller row, and Direction's tip says what the mouse does.
     check(W.pad == nil and not F.PadInUse() and not adv.padLabel:IsShown() and not pad:IsShown(),
         "with no controller the Controller row is not there")
-    check(adv.opensNote:IsShown() and adv.opensNote.text == "Or drag the icon that shows past the end of the open flyout."
-        and adv.opensNote.font == adv.note.font and adv.opensNote.point[4] == 0
-        and down(adv.opensNote) == down(opens) + 27,
-        "under Direction, in the look of the tooltip part's note: " .. tostring(adv.opensNote.text))
+    check(adv.opensNote == nil and dragTip(opens) and dragTip(adv.opensLabel.over),
+        "what the mouse does on the flyout itself is in the tip of Direction's words and of its drop down, no line")
+    W.tipLines = nil
+    adv.labels.away.over.scripts.OnEnter(adv.labels.away.over)
+    local wordsTip = W.tipLines and W.tipLines[1] and W.tipLines[1][1]
+    W.tipLines = nil
+    adv.sets.away.scripts.OnEnter(adv.sets.away)
+    check(wordsTip == "Click elsewhere to shut a flyout" and W.tipLines[1][1] == wordsTip,
+        "each row's words show the same tip as its drop down: " .. tostring(wordsTip))
 
     -- the way it opens
     check(#opens.rows == 16 and opens.dividers == 3 and opens.rows[1].label == "Default (Up)"
@@ -3290,17 +3306,17 @@ do
     open()
     cog()
     check(not F.PadInUse() and not adv.padLabel:IsShown() and not pad:IsShown()
-        and adv.opensNote:IsShown(),
+        and dragTip(opens),
         "a controller the game names, and the mouse in use: no Controller part, and the mouse's line under Direction")
     -- the controller picked up with the window open, and put down again: the two follow
     W.padInUse = true
     fire("GAME_PAD_ACTIVE_CHANGED", true)
     flushAll()
-    local up = pad:IsShown() and adv.padLabel:IsShown() and not adv.opensNote:IsShown()
+    local up = pad:IsShown() and adv.padLabel:IsShown() and not dragTip(opens)
     W.padInUse = false
     fire("GAME_PAD_ACTIVE_CHANGED", false)
     flushAll()
-    check(up and not pad:IsShown() and not adv.padLabel:IsShown() and adv.opensNote:IsShown(),
+    check(up and not pad:IsShown() and not adv.padLabel:IsShown() and dragTip(opens),
         "the controller picked up with the window open: the Controller part is there and the mouse's line is not; the "
         .. "mouse again: as before")
     cancel()
@@ -3308,7 +3324,7 @@ do
     fire("GAME_PAD_ACTIVE_CHANGED", true)
     open()
     cog()
-    check(pad:IsShown() and adv.padLabel:IsShown() and not adv.opensNote:IsShown(),
+    check(pad:IsShown() and adv.padLabel:IsShown() and not dragTip(opens),
         "opened with the controller in use: the Controller part, and no line of the mouse's")
     cancel()
     W.padOff = true
@@ -3389,7 +3405,7 @@ do
     fire("GAME_PAD_DISCONNECTED")
     open()
     cog()
-    check(not pad:IsShown() and adv.opensNote:IsShown(), "the controller put away: the Controller part is gone again")
+    check(not pad:IsShown() and dragTip(opens), "the controller put away: the Controller part is gone again")
     cancel()
 
     -- one name for the setting that is every flyout's, wherever it is shown
@@ -11517,6 +11533,27 @@ do
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     flushAll()
     if not hadPlaced then W.placed = nil end
+end
+
+print("in every part of a column of settings, each kind of control stands together")
+do
+    -- Every column laid out from a list is held to the grouping rule, from that very list.
+    local ok, why = grouped({ { kind = "drop" }, { kind = "check" }, { kind = "drop" } })
+    local fine = grouped({ { kind = "drop" }, { kind = "note" }, { kind = "drop" }, { kind = "check" },
+        { kind = "slider", with = true }, { kind = "head" }, { kind = "check" } })
+    check(not ok and why ~= "" and fine, "the check finds a drop down, a box and a drop down; a note or a box's own "
+        .. "slider goes with its row, and a heading starts a part afresh")
+    NS.ProfileUI.Build()
+    local window = W.frames.FallensFlyoutsIconPopup
+    if not (NS.Icon.advanced and NS.Icon.advanced.stack) then
+        NS.Icon.Open({ kindId = "test", auto = "test", entries = {} })
+        window:CancelButton_OnClick()
+    end
+    for name, stack in pairs({ ["the right-click window's Advanced side"] = NS.Icon.advanced.stack,
+        ["the settings page's Size and background"] = NS.ProfileUI.panel.stack }) do
+        local each, broke = grouped(stack)
+        check(each, name .. ": each kind of control stands together in each part " .. broke)
+    end
 end
 
 -- what ships names nobody else's addon and nothing of the dev folder
