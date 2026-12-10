@@ -896,6 +896,22 @@ fire("SPELL_UPDATE_USABLE")
 drawn()
 check(tint(2) == "0.5,0.5,1" and tint(4) == "0.4,0.4,0.4" and tint(1) == "1,1,1",
     "short of power dims blue, unusable gray, the rest stay full")
+-- A spell the character has not got at all (a talent not taken) is drawn gray, as the game's bar draws a button
+-- holding one, though the game's word on the spell alone is that it can be used; and in full color again once it
+-- has it. His snip and words (2026-12-10), of Inner Focus on a priest without the talent, in full color in its
+-- flyout: "not recognizing when thing aren't talented. why is it not the usual gray when that's the case?"
+do
+    W.unlearned = { [502] = true }
+    fire("SPELLS_CHANGED")
+    drawn()
+    local without = tint(3)
+    W.unlearned = nil
+    fire("SPELLS_CHANGED")
+    drawn()
+    check(without == "0.4,0.4,0.4" and tint(3) == "1,1,1" and tint(1) == "1,1,1",
+        "a spell the character has not got is gray, as on the game's bar, and full again once it has it: "
+        .. tostring(without) .. " then " .. tostring(tint(3)))
+end
 mouse(host)
 W.short[501] = nil
 mouse(host)
