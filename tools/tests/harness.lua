@@ -1403,7 +1403,10 @@ local function askItem(id)
         item.loading = nil
         if not item.unknown or item.held then return end
         item.unknown = nil
-        if not W.wordless then fire("GET_ITEM_INFO_RECEIVED", id, true) end
+        if not W.wordless then
+            fire("GET_ITEM_INFO_RECEIVED", id, true)
+            fire("ITEM_DATA_LOAD_RESULT", id, true)
+        end
     end
 end
 C_Item = {
@@ -1414,7 +1417,14 @@ C_Item = {
     GetItemCooldown = function() return 0, 0, 1 end,
     -- with bags set, an item not in them is one the player has none of
     -- W.counts: how many of an item there are; W.stacks: how many go in one stack (1: it does not stack)
-    IsConsumableItem = function(id) return W.items ~= nil and W.items[id] ~= nil end,
+    -- An item the game has not loaded yet: not in its cache, said to be no consumable, unusable and of no stack size
+    -- whatever the bags hold. Read on his client (2026-12-10, /ffdev itemdata lines): two elixirs, 20 of each in the
+    -- bags, "its data cached false, usable false, stack nil", until ITEM_DATA_LOAD_RESULT came.
+    IsItemDataCachedByID = function(id) return not (W.items and W.items[id] and W.items[id].unknown) end,
+    IsConsumableItem = function(id)
+        if W.items and W.items[id] and W.items[id].unknown then return false end
+        return W.items ~= nil and W.items[id] ~= nil
+    end,
     -- an item's range to the target; in a fight the client keeps this call from addons
     IsItemInRange = function(id, unit)
         assert(not W.combat, "TEST: an item's range asked in a fight")
@@ -1422,7 +1432,10 @@ C_Item = {
         if not W.target then return nil end
         return not (W.farItems and W.farItems[id])
     end,
-    GetItemMaxStackSizeByID = function(id) return W.stacks and W.stacks[id] or 1 end,
+    GetItemMaxStackSizeByID = function(id)
+        if W.items and W.items[id] and W.items[id].unknown then return nil end
+        return W.stacks and W.stacks[id] or 1
+    end,
     GetItemCount = function(id)
         if W.counts and W.counts[id] ~= nil then return W.counts[id] end
         if not W.bags then return 1 end
@@ -1458,6 +1471,7 @@ C_Item = {
     -- a toy is not in the bags: the item calls take it for unusable (seen on his client, /ffdev kinds)
     IsUsableItem = function(id)
         if W.toys and W.toys[id] then return false, false end
+        if W.items and W.items[id] and W.items[id].unknown then return false, false end
         return true, false
     end,
     -- the game's names for its kinds of consumable; one it keeps only for old items says so

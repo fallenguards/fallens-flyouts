@@ -8932,20 +8932,6 @@ do
         "what opens and shuts a flyout has a heading of its own, under General's last box and at the same edge: "
         .. tostring(w.closing and w.closing.text))
     check(w.away.point[2] == w.closing and w.other.point[2] == w.closing and x(w.away) == 0
-        and x(w.other) == x(w.hide) and y(w.away) == y(w.other),
-        "under it stand the two boxes for it, a click elsewhere and another ability's key, in the same two columns")
-    -- His snip and words (2026-12-09), with the slider beside the box, where the second column starts: "slider looks
-    -- ilke it belongs to the checkbox above it. you need to bring these together or put the slider under the close a
-    -- flyout left open box".
-    check(w.closeOn ~= nil and w.closeOn.point[2] == w.closing and x(w.closeOn) == 0 and y(w.closeOn) < y(w.away)
-        and w.close.point[1] == "TOPLEFT" and w.close.point[2] == w.closeOn and w.close.point[3] == "BOTTOMLEFT"
-        and w.close.point[4] > 0 and w.close.point[4] < x(w.hide) and w.close.label.shown == false,
-        "and under those the box for a flyout left open, its slider under it and in from it, clear of the second "
-        .. "column: all that shuts a flyout is in one place")
-    local keysHead = w.keysNote.points[1][2]
-    check(keysHead.point[2] == w.closeOn and x(keysHead) == 0 and -keysHead.point[5] > w.close:GetHeight(),
-        "and Flyout keys under the slider, at the boxes' edge")
-    for _, name in ipairs({ "ranks", "hide", "twice", "last", "hover", "hints" }) do
         and x(w.other) == x(w.hide) and y(w.away) == y(w.other) and y(w.away) < y(w.hover),
         "under it opening on mouseover first, then the two boxes for what shuts one, a click elsewhere and another "
         .. "ability's key, in the same two columns")

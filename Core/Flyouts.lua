@@ -1657,8 +1657,18 @@ local function Dim(icon, kind, id)
         -- the item calls take a toy for one in the bags, and say it is unusable
         usable = Bars.ToyUsable(id)
     elseif kind == "item" then
-        local ask = C_Item.IsUsableItem or IsUsableItem
-        if ask then usable, short = ask(id) end
+        -- An item the client has not loaded yet it says is unusable, of no stack size, whatever the bags hold: read on
+        -- his client (2026-12-10), two elixirs with 20 of each, "its data cached false, usable false, stack nil", drawn
+        -- gray with no count, and still so once their data came. His words: "the icons can be gray and the quantity not
+        -- shown". Such a one is drawn as ready, its data is asked for now, and it is drawn again when the data comes.
+        local cached = C_Item.IsItemDataCachedByID and C_Item.IsItemDataCachedByID(id)
+        if cached == false and not Hidden(cached) then
+            F.awaited[id] = true
+            if C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+        else
+            local ask = C_Item.IsUsableItem or IsUsableItem
+            if ask then usable, short = ask(id) end
+        end
     elseif Bars.Kinds[kind] then
         usable = Bars.Kinds[kind].Usable(id)
     end
@@ -5867,11 +5877,19 @@ for _, event in ipairs({ "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONNECTED", "GAME_
     pcall(events.RegisterEvent, events, event)
 end
 -- what changes an open flyout's sweeps, dimming, numbers and range
+-- items asked for that the client had not loaded, by id: the word that one has come draws them again (Dim)
+F.awaited = {}
+for _, event in ipairs({ "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED" }) do
+    pcall(events.RegisterEvent, events, event)
+end
 local STATE_EVENTS = { SPELL_UPDATE_COOLDOWN = true, SPELL_UPDATE_USABLE = true, BAG_UPDATE_COOLDOWN = true,
     ACTIONBAR_UPDATE_COOLDOWN = true, SPELL_UPDATE_CHARGES = true, BAG_UPDATE_DELAYED = true, SPELL_UPDATE_USES = true,
     PLAYER_TARGET_CHANGED = true }
 for event in pairs(STATE_EVENTS) do pcall(events.RegisterEvent, events, event) end
 events:SetScript("OnEvent", function(_, event, on)
+    -- a word that an item's data has come: of an item this asked for alone (other addons ask of thousands)
+    if event == "ITEM_DATA_LOAD_RESULT" and not F.awaited[on] then return end
+    if event == "GET_ITEM_INFO_RECEIVED" and not F.awaited[on] then return end
     if event == "ACTIONBAR_SLOT_CHANGED" then
         if ready and list and #list > 0 then Lifted() end
         if ready and list and #list > 0 and not moved then
@@ -5923,6 +5941,10 @@ events:SetScript("OnEvent", function(_, event, on)
         -- the game's bars relabel on this too
         sought = nil
         if open then Labels(open) end
+    elseif event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then
+        -- an item drawn before its data came: drawn again now
+        F.awaited[on] = nil
+        F.Looks()
     elseif STATE_EVENTS[event] then
         -- only the open one can be seen; and the bar buttons showing the last one used: once for every such
         -- word of this frame (F.Looks)
