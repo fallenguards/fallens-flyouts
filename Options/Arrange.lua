@@ -16,6 +16,8 @@ ns.Arrange = A
 local F, Art, Binds = ns.Flyouts, ns.Art, ns.Binds
 
 local EDGE, GAP, LINE, BUTTON_FLOOR, CHROME = 16, 8, 22, 70, 20
+-- how far in from its box the slider of a flyout left open stands, under it (as UI/Welcome.lua has it)
+local SLIDER_IN = 30
 -- The keys of each flyout, as the game's Keybindings options show a section: a banner that opens and
 -- shuts, and under it a row for each key. The banner's art and its measures are the game's own
 -- (SettingsExpandableSectionTemplate), and so are a row's (KeyBindingFrameBindingTemplate): its height,
@@ -819,24 +821,27 @@ function A.Build(page, above, scrolled)
     end
     w.closing = groups[2].head
     w.twice.warn = TEXT.twiceWarn
-    -- A flyout left open closes by itself: the box for it is the last of the group's, and beside it, where the
-    -- second column starts, stands the game's slider for the time, one to five seconds, with no name of its own
-    -- (the box has it). The slider moves only while the box is ticked (A.Boxes), and tells of itself as the box
-    -- does.
+    -- A flyout left open closes by itself: the box for it is the last of the group's, and under it, in from it, stands
+    -- the game's slider for the time, one to five seconds, with no name of its own (the box has it), as in the
+    -- first-install window. The slider moves only while the box is ticked (A.Boxes), and tells of itself as the box
+    -- does. It stood beside the box where the second column starts, and so under the box of that column. His snip
+    -- and words (2026-12-09): "slider looks ilke it belongs to the checkbox above it. you need to bring these
+    -- together or put the slider under the close a flyout left open box".
     local unnamed
     w.close, unnamed = ns.OptionsSlider(holder, "", 1, F.WAIT_HIGH, 1, A.Close, function(value)
         return TEXT.seconds:format(math.floor((tonumber(value) or 0) + 0.5))
     end)
     unnamed:Hide()
     w.close:ClearAllPoints()
-    w.close:SetPoint("LEFT", w.closeOn, "LEFT", second, 0)
+    w.close:SetPoint("TOPLEFT", w.closeOn, "BOTTOMLEFT", SLIDER_IN, 0)
     w.close.tip = TEXT.closeTip
     if w.close.Slider and w.close.Slider.HookScript then
         w.close.Slider.tip = TEXT.closeTip
         w.close.Slider:HookScript("OnEnter", ShowTip)
         w.close.Slider:HookScript("OnLeave", HideTip)
     end
-    local keysHead = Head(holder, TEXT.keysHead, w.closeOn, -GAP * 2.5)
+    -- (under the slider: at the box's edge, as far down as the slider reaches)
+    local keysHead = Head(holder, TEXT.keysHead, w.closeOn, -(GAP * 2.5 + (w.close:GetHeight() or 0)))
     w.keysNote = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     w.keysNote:SetPoint("TOPLEFT", keysHead, "BOTTOMLEFT", 0, -GAP)
     w.keysNote:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)

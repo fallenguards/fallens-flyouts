@@ -4,8 +4,8 @@ local _, ns = ...
 -- luacheck: read globals InputUtil SmartNavigation
 -- luacheck: read globals IconDataProviderMixin IconDataProviderExtraType CreateAndInitFromMixin GenerateClosure
 -- luacheck: read globals C_SpellBook C_Spell C_Item C_Container GetNumMacros GetMacroInfo NUM_BAG_SLOTS GameTooltip
--- luacheck: read globals hooksecurefunc geterrorhandler GetCursorInfo C_Timer
--- luacheck: globals FallensFlyouts_TooltipHint
+-- luacheck: read globals hooksecurefunc geterrorhandler GetCursorInfo C_Timer StaticPopup_Show CANCEL
+-- luacheck: globals FallensFlyouts_TooltipHint StaticPopupDialogs
 
 -- The game's own icon window, for the icon a flyout shows on its bar button.
 local I = {}
@@ -38,12 +38,43 @@ local TEXT = {
             .. "shows nothing.",
         text = "The bar button shows what you write here, under the flyout's name if it has one.",
     },
-    tipPrompt = "Tooltip text",
-    -- the Advanced side's parts for this flyout alone
+    -- The Advanced side's parts, each this flyout's own word on it; "Default" goes by the setting for every flyout.
+    -- His words (2026-12-09): "we DO need to make it ABUNDANTLY clear however that these are specific-to-this-flyout,
+    -- and tell them where to go to change the default settings for every flyout that hasn't had its individual
+    -- settings changed or whatever. concisely of course."
+    only = "|cffffd100For this flyout only.|r Each \"Default\" is the setting for every flyout, set in /ff.",
     default = "Default (%s)",
-    opensHead = "Opens",
+    opensHead = "Opening",
     opens = "Direction:",
     opensNote = "Or drag the icon that shows past the end of the open flyout.",
+    closingHead = "Closing",
+    iconsHead = "Icons",
+    on = "On",
+    off = "Off",
+    -- each of the settings the settings page has for every flyout: its words here, and its choices' words where they
+    -- are not on and off
+    hover = "On mouseover:",
+    twice = "Its key again:",
+    twiceShuts = "Shuts it",
+    twiceLast = "Casts the last used",
+    away = "Click elsewhere:",
+    other = "Another ability's key:",
+    close = "Left open:",
+    size = "Size:",
+    back = "Background:",
+    none = "None",
+    keys = "Keys on icons:",
+    shown = "Shown",
+    hidden = "Hidden",
+    hide = "Items I have none of:",
+    grayed = "Grayed",
+    ranks = "Spell ranks:",
+    inOrder = "In rank order",
+    asPlaced = "As placed",
+    percent = "%d%%",
+    seconds = "%d sec",
+    -- under a drop down's tip: where the setting for every flyout is
+    everyTip = "\"Default\" is the setting for every flyout, set in /ff.",
     opensTip = "Which way this flyout opens from its button: straight out from a side, or lying along it. A way "
         .. "that would run off the screen cannot be picked.",
     -- His ask (2026-12-09): a flyout "more akin to a castsequence", its key pressed again and again going through
@@ -64,7 +95,6 @@ local TEXT = {
         LEFTDOWNmid = "Along the left side, centered",
     },
     keysHead = "Icon keys",
-    padHead = "Controller",
     pad = "Picks icons with:",
     padTip = "Which of a controller's crosses picks this flyout's icons while it is open.",
     faces = { dpad = "D-pad", face = "Face buttons" },
@@ -88,17 +118,21 @@ local RESET_X, RESET_Y, RESET_H, RESET_PAD = 12, 13, 22, 30
 -- the window, the room between its parts, and its box for a tooltip's words.
 local TAB_X, TAB_Y, TAB_GAP = -2, -40, 17
 local COG = "Interface\\Icons\\INV_Misc_Gear_01"
-local ADV_X, ADV_Y, ADV_GAP, TIP_W, TIP_H = 24, 79, 8, 470, 90
--- what the tooltip can be, in the order its drop down lists them, and the drop down's width
-local TIP_MODES, TIP_DROP = { "ability", "name", "text" }, 220
--- The Advanced side's parts for this flyout alone, under the tooltip's part with its box: where each heading
--- stands, from a heading down to its row's words, the width of a row's drop down; an icon of the keys' row,
--- the room between two and from the heading down to them
-local OPENS_Y, KEYS_Y, PAD_Y, PART_GAP, PART_DROP = 200, 270, 332, 15, 240
--- the words under the row of the way it opens: how far under its heading
-local NOTE_DOWN = 50
+local ADV_X, ADV_Y, ADV_GAP, TIP_W = 24, 79, 8, 470
+-- what the tooltip can be, in the order its drop down lists them, and the drop down's width; beside it its note, or
+-- for words of one's own the box for them in the note's place, as high as the heading and the drop down together
+local TIP_MODES, TIP_DROP, TIP_BOX_H = { "ability", "name", "text" }, 190, 46
+-- The Advanced side, packed: where each heading stands under the side's top (the line that says these are this
+-- flyout's own stands first), from a heading down to its first row, from a row to the next; its two columns, where
+-- the second starts and where each ends; the room between a row's words and its drop down.
+local TIP_Y, OPENS_Y, ICONS_Y, KEYS_Y = 18, 70, 176, 308
+-- (the second column a little the wider: its words are the longer)
+local HEAD_DOWN, ROW_STEP, COLUMN_2, COLUMN_END, LABEL_GAP = 18, 27, 224, 216, 6
+-- the game's drop down's height (WowStyle1DropdownTemplate), to set a row's words level with its middle
+local DROP_H = 24
+-- an icon of the keys' row, the room between two and from the heading down to them
 local KEY_SLOT, KEY_GAP, KEYS_DOWN = 32, 6, 8
--- the box for whether its key casts its icons in turn
+-- the box for whether its key casts its icons in turn, in a row of its own
 local ORDER_BOX = 26
 -- the shapes a flyout can take, by their names in the turn's own list (UI/Turn.lua), a side's four together; and
 -- a controller's crosses: "rule" stands for no word of the flyout's own
@@ -120,8 +154,9 @@ local chose
 local tabs, advanced, tipBox, side, tipMode
 -- The Advanced side's parts for this flyout alone, as picked in the window: `shape`, the way it opens (a name of
 -- SHAPES; nil while none is picked); `face`, a controller's cross (one of FACES; nil likewise); `order`, whether its
--- key casts its icons in turn (nil while its box is not clicked); `keys`, its icons' keys as they were when the
--- window came up, put back at Cancel.
+-- key casts its icons in turn (nil while its box is not clicked); `sets`, its own word on each setting for every
+-- flyout, by the setting's key (F.SETS), F.DEFAULT for none (a key is there only once its drop down is picked);
+-- `keys`, its icons' keys as they were when the window came up, put back at Cancel.
 local picks = {}
 
 local function Usable(text)
@@ -416,7 +451,9 @@ I.Side = Side
 local function TipMode(mode)
     tipMode = mode
     advanced.note:SetText(TEXT.tipNotes[mode])
+    -- the box and the note stand in one place, beside the drop down: the box for words of one's own, else the note
     advanced.box:SetShown(mode == "text")
+    advanced.note:SetShown(mode ~= "text")
     advanced.drop:GenerateMenu()
 end
 I.TipMode = TipMode
@@ -487,6 +524,126 @@ local function FillFaces(_, root)
     end
 end
 
+-- THE SETTINGS FOR EVERY FLYOUT, FOR THIS ONE. Each has a drop down: "Default" first, naming what the setting for
+-- every flyout gives now, then this flyout's own choices. Picked here, set at Okay (F.SetSets). Each: the setting's
+-- key in a flyout's own (F.SETS), its part of the side (1 opening, 2 closing, 3 its icons), the column and row there,
+-- its words, its choices (a value and its words), the setting for every flyout as one of those values (`every`), and
+-- where the settings page has its name and tip (`page`: the key of both on Options/Arrange.lua's words; or `name`
+-- and `tip` here).
+local function Choices(on, off) return { { true, on or TEXT.on }, { false, off or TEXT.off } } end
+local function Percents(low, high, step, none)
+    local out = {}
+    if none then out[1] = { 0, TEXT.none } end
+    for p = low, high, step do out[#out + 1] = { p / 100, TEXT.percent:format(p) } end
+    return out
+end
+local SECONDS = { { 0, TEXT.off } }
+for s = 1, F.WAIT_HIGH or 5 do SECONDS[#SECONDS + 1] = { s, TEXT.seconds:format(s) } end
+local SET_SPECS = {
+    { key = "hover", part = 1, column = 1, row = 1, words = TEXT.hover, choices = Choices(), page = "hover",
+        every = function() return F.Hover() end },
+    { key = "twice", part = 1, column = 1, row = 3, words = TEXT.twice, page = "twice",
+        choices = { { false, TEXT.twiceShuts }, { true, TEXT.twiceLast } }, every = function() return F.Twice() end },
+    { key = "away", part = 2, column = 2, row = 1, words = TEXT.away, choices = Choices(), page = "away",
+        every = function() return F.Away() end },
+    { key = "other", part = 2, column = 2, row = 2, words = TEXT.other, choices = Choices(), page = "other",
+        every = function() return F.Other() end },
+    { key = "close", part = 2, column = 2, row = 3, words = TEXT.close, choices = SECONDS, page = "close",
+        every = function() return F.CloseAfter() or 0 end },
+    { key = "size", part = 3, column = 2, row = 1, words = TEXT.size, choices = Percents(50, 200, 10),
+        name = "Flyout size", tip = "How large this flyout's icons are. 100% is the size of the game's own flyouts, "
+            .. "150% that of the icons on the action bars.", every = function() return F.Size() end },
+    { key = "back", part = 3, column = 2, row = 2, words = TEXT.back, choices = Percents(25, 100, 25, true),
+        name = "Flyout background", tip = "How opaque the game's flyout background behind this flyout's icons is, "
+            .. "or none.", every = function() return F.Back() and F.BackAlpha() or 0 end },
+    { key = "keys", part = 3, column = 1, row = 3, words = TEXT.keys, choices = Choices(TEXT.shown, TEXT.hidden),
+        page = "keysShow", every = function() return F.ShowKeys() end },
+    { key = "hide", part = 3, column = 2, row = 3, words = TEXT.hide, page = "hide",
+        choices = { { false, TEXT.grayed }, { true, TEXT.hidden } }, every = function() return F.Hiding() end },
+    { key = "ranks", part = 3, column = 1, row = 4, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
+        page = "ranks", every = function() return F.Ranked() end },
+}
+local SPEC = {}
+for _, spec in ipairs(SET_SPECS) do SPEC[spec.key] = spec end
+I.SET_SPECS = SET_SPECS
+-- a value's words: its choice's; a size or a time of the setting for every flyout that is no choice here, as it is
+local function Say(spec, value)
+    for _, choice in ipairs(spec.choices) do
+        if choice[1] == value then return choice[2] end
+    end
+    if type(value) ~= "number" then return tostring(value) end
+    if spec.key == "close" then return TEXT.seconds:format(value) end
+    return TEXT.percent:format(math.floor(value * 100 + 0.5))
+end
+-- what the window holds for a setting: picked in it, else this flyout's own, else F.DEFAULT
+local function Value(key)
+    local picked = picks.sets and picks.sets[key]
+    if picked ~= nil then return picked end
+    local its = target and F.Own(target, key)
+    if its ~= nil then return its end
+    return F.DEFAULT
+end
+-- and what that comes to
+local function Comes(key)
+    local value = Value(key)
+    if value == F.DEFAULT then return SPEC[key].every() end
+    return value
+end
+I.Value = Value
+local function SetPicked(key, value)
+    picks.sets = picks.sets or {}
+    picks.sets[key] = value
+    if advanced and advanced.sets then advanced.sets[key]:GenerateMenu() end
+end
+-- Its key pressed again casting the last one used asks first, saying in red what it costs, as its box on the settings
+-- page does (Options/Arrange.lua). His words (2026-11-24): "we need a popup warning in red text, and tooltip for it
+-- in red text, that lets the user know they will no longer be able to close the flyout with the same key immediately
+-- after opening it".
+local function PickSet(data)
+    local spec, value = data.spec, data.value
+    local words = ns.Arrange and ns.Arrange.TEXT
+    if spec.key == "twice" and words and not Comes("twice")
+        and (value == true or (value == F.DEFAULT and spec.every())) then
+        StaticPopupDialogs.FALLENSFLYOUTS_TWICE_OWN = StaticPopupDialogs.FALLENSFLYOUTS_TWICE_OWN or {
+            text = "%s",
+            button1 = words.twiceOn,
+            button2 = CANCEL,
+            timeout = 0,
+            whileDead = 1,
+            hideOnEscape = 1,
+            preferredIndex = 3,
+            OnAccept = function(_, picked) SetPicked("twice", picked) end,
+        }
+        StaticPopup_Show("FALLENSFLYOUTS_TWICE_OWN", words.twiceAsk:format(words.twice, words.twiceTip,
+            words.twiceWarn), nil, value)
+        -- the drop down shows what is picked still
+        advanced.sets.twice:GenerateMenu()
+        return
+    end
+    SetPicked(spec.key, value)
+end
+I.PickSet = PickSet
+local function FillSet(spec)
+    return function(_, root)
+        local function IsOn(data) return Value(spec.key) == data.value end
+        root:CreateRadio(TEXT.default:format(Say(spec, spec.every())), IsOn, PickSet,
+            { spec = spec, value = F.DEFAULT })
+        for _, choice in ipairs(spec.choices) do
+            root:CreateRadio(choice[2], IsOn, PickSet, { spec = spec, value = choice[1] })
+        end
+    end
+end
+-- the tip of a setting's drop down: the settings page's name for it and its tip, and what it costs in red
+local function SetTip(self, spec)
+    local words = ns.Arrange and ns.Arrange.TEXT or {}
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(spec.name or words[spec.page] or spec.words)
+    local tip = spec.tip or words[(spec.page or "") .. "Tip"]
+    if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
+    if spec.key == "twice" and words.twiceWarn then GameTooltip:AddLine(words.twiceWarn, 1, 0.125, 0.125, true) end
+    GameTooltip:Show()
+end
+
 -- ITS ICONS' KEYS. Each icon with its key written on it as on a bar button; a click and then a key, as on the
 -- settings page (UI/Keys.lua, K.Listen), and the right button gives the icon its spot's key back. A key counts
 -- from the moment it is pressed, as it does there; Cancel puts back the keys the window came up with, as the
@@ -549,10 +706,14 @@ end
 local function Parts()
     advanced.opens:GenerateMenu()
     advanced.pad:GenerateMenu()
+    for _, drop in pairs(advanced.sets) do drop:GenerateMenu() end
     advanced.opens:SetEnabled(target ~= nil and not target.kindId and F.UnitOf(target) ~= nil)
+    -- its key pressed again is nothing to a flyout whose key casts its icons in turn
+    local ordered = picks.order
+    if ordered == nil then ordered = F.InOrder(target) end
+    advanced.sets.twice:SetEnabled(not ordered)
     local pad = (F.PadInUse()) == true
     advanced.opensNote:SetShown(not pad)
-    advanced.padHead:SetShown(pad)
     advanced.padLabel:SetShown(pad)
     advanced.pad:SetShown(pad)
     KeysFill()
@@ -570,11 +731,16 @@ end
 -- At Okay: what was picked is taken out of the window before it is put away, and set after (Set). The keys
 -- pressed stay.
 local function Taken()
-    local shape, face, order = picks.shape, picks.face, picks.order
-    picks.shape, picks.face, picks.keys, picks.order = nil, nil, nil, nil
-    return shape, face, order
+    local shape, face, order, sets = picks.shape, picks.face, picks.order, picks.sets
+    picks.shape, picks.face, picks.keys, picks.order, picks.sets = nil, nil, nil, nil, nil
+    return shape, face, order, sets
 end
-local function Set(flyout, shape, face, order)
+local function Set(flyout, shape, face, order, sets)
+    -- its own words on the settings for every flyout
+    if sets and next(sets) then
+        local ok, why = F.SetSets(flyout, sets)
+        if not ok and why then ns.Warn(why) end
+    end
     if order ~= nil and order ~= F.InOrder(flyout) then
         local ok, why = F.SetInOrder(flyout, order)
         if not ok and why then ns.Warn(why) end
@@ -595,7 +761,7 @@ end
 -- the window put away with no Okay: the keys are as they were when it came up
 local function Dropped(flyout)
     local kept = picks.keys
-    picks.shape, picks.face, picks.keys, picks.order = nil, nil, nil, nil
+    picks.shape, picks.face, picks.keys, picks.order, picks.sets = nil, nil, nil, nil, nil
     if not (kept and flyout) then return end
     local now, changed = F.Keys(flyout), false
     for i, was in ipairs(kept) do
@@ -650,7 +816,7 @@ end
 
 local function OnShow(self)
     side = 1
-    picks.shape, picks.face, picks.order = nil, nil, nil
+    picks.shape, picks.face, picks.order, picks.sets = nil, nil, nil, {}
     advanced.order:SetChecked(F.InOrder(target))
     picks.keys = target.kindId == nil and F.Keys(target) or nil
     TemplateShow(self)
@@ -711,7 +877,7 @@ local function Okay(self)
     local flyout, icon, opened, picked, way = target, Chosen(), self.opened, pending, chose
     local name = self.BorderBox.IconSelectorEditBox:GetText()
     local words, mode = tipBox:GetText(), tipMode
-    local shape, face, order = Taken()
+    local shape, face, order, sets = Taken()
     IconSelectorPopupFrameTemplateMixin.OkayButton_OnClick(self)
     if not flyout then return end
     -- a kind of the player's own (from the settings page): its name and icon, kept with the kind
@@ -727,8 +893,9 @@ local function Okay(self)
     local named, whyNot = F.SetName(flyout, name)
     if not named and whyNot then ns.Warn(whyNot) end
     F.SetTip(flyout, mode, words)
-    -- whether its key casts its icons in turn, the way it opens and a controller's cross, where another was picked
-    Set(flyout, shape, face, order)
+    -- its own words on the settings, whether its key casts its icons in turn, the way it opens and a controller's
+    -- cross, where another was picked
+    Set(flyout, shape, face, order, sets)
     -- What the button shows, where that was picked: the last one used, one of the flyout's own, or a picture.
     -- Each is this flyout's own word on the last one used too: on for the first, off for the others, so what was
     -- picked is what shows whatever the default is.
@@ -844,64 +1011,87 @@ local function BuildRow()
     return row
 end
 
--- The Advanced side's parts for this flyout alone, under the tooltip's. Each has a heading that names it, in the
--- look of the tooltip's; a part of one row has the row's words ending in a colon and the game's drop down beside
--- them, the drop downs in one column (as he settled a row of this side, 2026-11-30: of two rows with no heading,
--- "these aren't clearly related to the same thing ... there's nothing indicating these are related").
+-- The Advanced side's parts, packed under the tooltip's, each under a heading that names it in the look of the
+-- tooltip's (as he settled this side, 2026-11-30: of two rows with no heading, "these aren't clearly related to the
+-- same thing ... there's nothing indicating these are related"): Opening and Closing side by side, then its Icons, in
+-- two columns; a row has its words ending in a colon and the game's drop down beside them, the drop downs of a column
+-- lined up past its longest words. Then its icons' keys. His words (2026-12-09), with a snip of the side: "im not a
+-- fan of the big blank space under the tooltip part. can't we have the settings more condensed, and just make space
+-- when the option that creates a textbox is selected?"
 local function BuildParts()
-    local function Head(words, y)
+    local function Head(words, y, x)
         local head = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        head:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, -y)
+        head:SetPoint("TOPLEFT", advanced, "TOPLEFT", x or 0, -y)
         head:SetText(words)
         return head
     end
-    local function Label(words, head)
-        local label = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        label:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -PART_GAP)
+    local tops = { OPENS_Y, OPENS_Y, ICONS_Y }
+    -- each row's words and drop down, placed once all are made
+    local rows = {}
+    local function Row(part, column, row, words, fill, tip)
+        local label = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         label:SetText(words)
-        return label
-    end
-    local function Drop(label, column, fill, tip)
         local drop = CreateFrame("DropdownButton", nil, advanced, "WowStyle1DropdownTemplate")
-        drop:SetPoint("LEFT", label, "LEFT", column, 0)
-        drop:SetWidth(PART_DROP)
-        drop:HookScript("OnEnter", function(self)
+        drop:HookScript("OnEnter", tip)
+        drop:HookScript("OnLeave", HideTip)
+        drop:SetupMenu(fill)
+        rows[#rows + 1] = { y = tops[part] + HEAD_DOWN + (row - 1) * ROW_STEP, column = column, label = label,
+            drop = drop }
+        return label, drop
+    end
+    local function Plain(tip)
+        return function(self)
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText(tip, 1, 1, 1, 1, true)
             GameTooltip:Show()
-        end)
-        drop:HookScript("OnLeave", HideTip)
-        drop:SetupMenu(fill)
-        return drop
+        end
     end
     advanced.opensHead = Head(TEXT.opensHead, OPENS_Y)
-    advanced.opensLabel = Label(TEXT.opens, advanced.opensHead)
-    -- under the row, in the look of the tooltip part's own note: what the mouse does on the flyout itself
+    advanced.closingHead = Head(TEXT.closingHead, OPENS_Y, COLUMN_2)
+    advanced.iconsHead = Head(TEXT.iconsHead, ICONS_Y)
+    advanced.opensLabel, advanced.opens = Row(3, 1, 1, TEXT.opens, FillShapes, Plain(TEXT.opensTip))
+    advanced.sets, advanced.labels = {}, {}
+    for _, spec in ipairs(SET_SPECS) do
+        advanced.labels[spec.key], advanced.sets[spec.key] = Row(spec.part, spec.column, spec.row, spec.words,
+            FillSet(spec), function(self) SetTip(self, spec) end)
+    end
+    -- a controller's cross, the last of its icons' rows, there only while a controller is the input in use (Parts)
+    advanced.padLabel, advanced.pad = Row(3, 2, 4, TEXT.pad, FillFaces, Plain(TEXT.padTip))
+    local widest = { 0, 0 }
+    for _, row in ipairs(rows) do
+        widest[row.column] = math.max(widest[row.column], row.label:GetStringWidth() or 0)
+    end
+    for _, row in ipairs(rows) do
+        local x = row.column == 1 and 0 or COLUMN_2
+        local from = x + widest[row.column] + LABEL_GAP
+        row.label:SetPoint("LEFT", advanced, "TOPLEFT", x, -(row.y + DROP_H / 2))
+        row.drop:SetPoint("TOPLEFT", advanced, "TOPLEFT", from, -row.y)
+        row.drop:SetWidth((row.column == 1 and COLUMN_END or TIP_W) - from)
+    end
+    -- under the way it opens, in the look of the tooltip part's own note: what the mouse does on the flyout itself
     advanced.opensNote = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    advanced.opensNote:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, -(OPENS_Y + NOTE_DOWN))
-    advanced.opensNote:SetWidth(TIP_W)
+    advanced.opensNote:SetPoint("LEFT", advanced, "TOPLEFT", 0, -(ICONS_Y + HEAD_DOWN + ROW_STEP + DROP_H / 2))
+    advanced.opensNote:SetWidth(COLUMN_END)
     advanced.opensNote:SetJustifyH("LEFT")
-    advanced.opensNote:SetWordWrap(false)
     advanced.opensNote:SetText(TEXT.opensNote)
-    advanced.padHead = Head(TEXT.padHead, PAD_Y)
-    advanced.padLabel = Label(TEXT.pad, advanced.padHead)
-    -- one column for the two drop downs: past the longer of the two rows' words
-    local column = math.max(advanced.opensLabel:GetStringWidth(), advanced.padLabel:GetStringWidth()) + ADV_GAP
-    advanced.opens = Drop(advanced.opensLabel, column, FillShapes, TEXT.opensTip)
-    advanced.pad = Drop(advanced.padLabel, column, FillFaces, TEXT.padTip)
-    -- Whether its key casts its icons in turn, in place of opening it: the game's own box, on the Opens heading's line
-    -- where the drop downs' column starts (the side has no room for a row of its own). Picked here, set at Okay.
+    -- Whether its key casts its icons in turn, in place of opening it: the game's own box, a row of Opening's between
+    -- the mouse and its key pressed again (which is nothing to it, and goes out while it is ticked). Picked here, set
+    -- at Okay.
     local order = CreateFrame("CheckButton", nil, advanced, "UICheckButtonTemplate")
-    -- a little smaller than the template's 32, to stand clear of the drop down under it
+    -- a little smaller than the template's 32, to stand within its row
     order:SetSize(ORDER_BOX, ORDER_BOX)
-    order:SetPoint("LEFT", advanced.opensHead, "LEFT", column, 0)
+    order:SetPoint("LEFT", advanced, "TOPLEFT", 0, -(OPENS_Y + HEAD_DOWN + ROW_STEP + DROP_H / 2))
     local orderText = order.Text or order.text
     if not orderText then
-        orderText = order:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        orderText = order:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         orderText:SetPoint("LEFT", order, "RIGHT", 2, 0)
     end
+    if orderText.SetFontObject then orderText:SetFontObject("GameFontHighlightSmall") end
     orderText:SetText(TEXT.order)
-    order:SetScript("OnClick", function(self) picks.order = self:GetChecked() and true or false end)
+    order:SetScript("OnClick", function(self)
+        picks.order = self:GetChecked() and true or false
+        advanced.sets.twice:SetEnabled(not picks.order)
+    end)
     order:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(TEXT.order)
@@ -1029,36 +1219,45 @@ local function Build()
     advanced:SetPoint("TOPLEFT", popup, "TOPLEFT", ADV_X, -ADV_Y)
     advanced:SetSize(TIP_W, GRID_H)
     advanced:Hide()
+    -- first, that all of this side is this flyout's own, and where the setting for every flyout is
+    advanced.only = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    advanced.only:SetPoint("TOPLEFT")
+    advanced.only:SetWidth(TIP_W)
+    advanced.only:SetJustifyH("LEFT")
+    advanced.only:SetText(TEXT.only)
     advanced.head = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    advanced.head:SetPoint("TOPLEFT")
+    advanced.head:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, -TIP_Y)
     advanced.head:SetText(TEXT.tipHead)
     -- what the tooltip is: the game's drop down, as on the settings pages
     advanced.drop = CreateFrame("DropdownButton", nil, advanced, "WowStyle1DropdownTemplate")
-    advanced.drop:SetPoint("TOPLEFT", advanced.head, "BOTTOMLEFT", 0, -ADV_GAP)
+    advanced.drop:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, -(TIP_Y + HEAD_DOWN))
     advanced.drop:SetWidth(TIP_DROP)
     advanced.drop:SetupMenu(function(_, root)
         local function IsOn(mode) return tipMode == mode end
         for _, mode in ipairs(TIP_MODES) do root:CreateRadio(TEXT.tipModes[mode], IsOn, TipMode, mode) end
     end)
+    -- beside it, what the pick does; for words of one's own the box for them stands there in its place (TipMode)
+    local beside, wide = TIP_DROP + ADV_GAP * 2, TIP_W - TIP_DROP - ADV_GAP * 2
     advanced.note = advanced:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    advanced.note:SetPoint("TOPLEFT", advanced.drop, "BOTTOMLEFT", 0, -ADV_GAP)
-    advanced.note:SetWidth(TIP_W)
+    advanced.note:SetPoint("LEFT", advanced.drop, "RIGHT", ADV_GAP * 2, 0)
+    advanced.note:SetWidth(wide)
     advanced.note:SetJustifyH("LEFT")
     local made, scroll = pcall(CreateFrame, "ScrollFrame", nil, advanced, "InputScrollFrameTemplate")
     tipBox = made and scroll and scroll.EditBox or nil
     if tipBox then
         -- its border lies 5 outside it
-        scroll:SetPoint("TOPLEFT", advanced.note, "BOTTOMLEFT", 5, -(ADV_GAP + 5))
-        scroll:SetSize(TIP_W - 10, TIP_H)
-        tipBox:SetWidth(TIP_W - 28)
+        scroll:SetPoint("TOPLEFT", advanced, "TOPLEFT", beside + 5, -(TIP_Y + 5))
+        scroll:SetSize(wide - 10, TIP_BOX_H - 10)
+        tipBox:SetWidth(wide - 28)
+        -- in it while it is empty, the note it stands in place of
         if tipBox.Instructions then
-            tipBox.Instructions:SetWidth(TIP_W - 28)
-            tipBox.Instructions:SetText(TEXT.tipPrompt)
+            tipBox.Instructions:SetWidth(wide - 28)
+            tipBox.Instructions:SetText(TEXT.tipNotes.text)
         end
     else
         tipBox = CreateFrame("EditBox", nil, advanced, "InputBoxTemplate")
-        tipBox:SetPoint("TOPLEFT", advanced.note, "BOTTOMLEFT", 5, -ADV_GAP)
-        tipBox:SetSize(TIP_W - 10, SEARCH_H)
+        tipBox:SetPoint("LEFT", advanced.drop, "RIGHT", ADV_GAP * 2 + 5, 0)
+        tipBox:SetSize(wide - 10, SEARCH_H)
         scroll = tipBox
     end
     -- the box as a whole (the game's has a frame of its own around it), shown for words of one's own alone

@@ -564,6 +564,8 @@ function CreateMinimalSliderFormatter(_, value)
     return function(v) return value == nil and v or value end
 end
 local function minimalSlider(f)
+    -- its size as the template has it (MinimalSlider.xml)
+    f:SetSize(250, 40)
     f.Slider = CreateFrame("Slider", nil, f)
     f.Back, f.Forward = CreateFrame("Button", nil, f), CreateFrame("Button", nil, f)
     f.LeftText, f.RightText = f:CreateFontString(), f:CreateFontString()
@@ -1470,6 +1472,20 @@ end
 function UnregisterUnitWatch(frame)
     if W.watched then W.watched[frame] = nil end
 end
+-- What the secure code was told of a setting it reads by the open flyout (twice, away, other, hover, autoclose: each
+-- flyout's own word on it, else the one for every flyout): its value where every flyout laid out was told the same,
+-- "mixed" where they differ, nil with none laid out.
+function toldAll(name)
+    local root = W.frames.FallensFlyoutsRoot
+    local value, mixed = nil, false
+    for f = 1, root and root.attrs.units or 0 do
+        local one = root.attrs[name .. f]
+        if f > 1 and one ~= value then mixed = true end
+        value = one
+    end
+    if mixed then return "mixed" end
+    return value
+end
 function driverPass(n)
     for _ = 1, n or 1 do
         local list = {}
@@ -2343,7 +2359,8 @@ local function acceptPopup()
     local p = W.popup
     assert(p, "no popup to accept")
     W.popup = nil
-    StaticPopupDialogs[p.which].OnAccept()
+    -- as the game calls it (StaticPopup.lua): the dialog, and the data it was shown with
+    StaticPopupDialogs[p.which].OnAccept(region(), p.data)
     return p.text
 end
 local function lastChat(pattern)

@@ -138,7 +138,7 @@ F.SPOT = [[
 local SHOW = [[
     owner:SetAttribute("open", mine)
     owner:GetFrameRef("menu" .. mine):Show()
-    if owner:GetAttribute("away") and not owner:GetAttribute("binding") and PlayerInCombat() then
+    if owner:GetAttribute("away" .. mine) and not owner:GetAttribute("binding") and PlayerInCombat() then
         -- At once only where the mouse is known to be free, with no button of it held down on the world
         -- (F.AwayWrap tells why): with the mouse on the flyout's arrow or its bar button, or with a unit under
         -- the mouse, which the game counts none while a mouse button is held. With the mouse anywhere else the
@@ -158,7 +158,7 @@ local SHOW = [[
     -- Asking runs one pass at once: it is counted as the half pass that the wait for the first real one comes to.
     -- The frame's attribute is given a value first, so that the game's setting of it at each pass is a change.
     -- Opened by the mouse moved onto its button (F.HOVER), it closes once the mouse has left it (the same passes).
-    local beat = (owner:GetAttribute("autoclose") or (hovered == mine and owner:GetAttribute("hoverclose")))
+    local beat = (owner:GetAttribute("autoclose" .. mine) or (hovered == mine and owner:GetAttribute("hoverclose")))
         and not owner:GetAttribute("binding") and owner:GetFrameRef("beat")
     if beat and RegisterUnitWatch then
         beats, beatMods = -1, nil
@@ -186,10 +186,10 @@ local BIND = [[
     -- key of a button that holds a flyout of the game's own: that one opens at its button, by the game alone.
     -- The key pressed last (`otherkey`) is the addon's button's until it is let go, the flyout shut by then. (A
     -- name no other code here has: this is run inside the code of an opener's click too, which has a `kept` of
-    -- its own.)
+    -- its own.) The setting is the open flyout's: its own word on it, else the one for every flyout (F.SetsLay).
     do
-        local other = owner:GetAttribute("other") and owner:GetFrameRef("other")
-        if other and owner:GetAttribute("open") and not owner:GetAttribute("binding")
+        local other, shown = owner:GetFrameRef("other"), owner:GetAttribute("open")
+        if other and shown and owner:GetAttribute("other" .. shown) and not owner:GetAttribute("binding")
             and not owner:GetAttribute("petbattle") then
             for i = 1, owner:GetAttribute("akeys") or 0 do
                 local key = owner:GetAttribute("akey" .. i)
@@ -238,7 +238,7 @@ local BIND = [[
         -- icon picked last from it: a player's ask (2026-11-23), "double tapping a flyout keybind hits the
         -- last used spell from it". A key that is one of its picks stays that pick's.
         -- (Not for a flyout whose key casts its icons in turn: its key is that.)
-        local last = owner:GetAttribute("twice") and held ~= open and not owner:GetAttribute("caster" .. open)
+        local last = owner:GetAttribute("twice" .. open) and held ~= open and not owner:GetAttribute("caster" .. open)
             and owner:GetAttribute("last" .. open)
         local icon = last and owner:GetFrameRef(last)
         if icon and icon:IsShown() then
@@ -272,7 +272,7 @@ local OPENER_WRAP = [[
             if picked then
                 picked = nil
 ]] .. SHUT .. BIND .. [[
-            elseif kept or owner:GetAttribute("twice") then
+            elseif kept or owner:GetAttribute("twice" .. mine) then
 ]] .. BIND .. [[
             end
         end
@@ -322,11 +322,14 @@ local HOST_WRAP = [[
     -- With "Press another ability's key to shut a flyout" on, such a key shuts the open one, and the button
     -- does what it does: a click with the mouse not on the button, or one that is no mouse button's. (The keys
     -- of the game's own bar buttons click no button, and come by the addon's own: F.OTHER.)
-    if not mine and owner:GetAttribute("open") and not owner:GetAttribute("binding") then
+    -- (Each the open flyout's: its own word on it, else the one for every flyout.)
+    local shown = owner:GetAttribute("open")
+    if not mine and shown and not owner:GetAttribute("binding") then
         local on = self:IsUnderMouse(true)
         local main = button == "LeftButton" or button == "RightButton"
         local mouse = on and (main or button == "MiddleButton" or strmatch(button, "^Button%d+$"))
-        if (on and main and owner:GetAttribute("away")) or (not mouse and owner:GetAttribute("other")) then
+        if (on and main and owner:GetAttribute("away" .. shown))
+            or (not mouse and owner:GetAttribute("other" .. shown)) then
             armed, held, picked, own = nil, nil, nil, nil
 ]] .. SHUT .. BIND .. [[
         end
@@ -537,8 +540,8 @@ F.HOST_LIFT = [[
 F.AWAY = [[
     local owner = self
     local shown = owner:GetAttribute("open")
-    if not shown or owner:GetAttribute("binding") then
-        -- no flyout to shut: the two mouse buttons are not kept for one
+    if not shown or owner:GetAttribute("binding") or not owner:GetAttribute("away" .. shown) then
+        -- no flyout to shut, or none that a press elsewhere shuts: the two mouse buttons are not kept for one
         local away = owner:GetFrameRef("away")
         if away then away:ClearBindings() end
         return
@@ -558,8 +561,8 @@ F.SENSED = [[
     for i = 1, owner:GetAttribute("sensors") or 0 do owner:GetFrameRef("sense" .. i):Hide() end
     local spot = owner:GetFrameRef("spot")
     if spot then spot:Hide() end
-    if owner:GetAttribute("open") and owner:GetAttribute("away") and not owner:GetAttribute("binding")
-        and PlayerInCombat() then
+    local open = owner:GetAttribute("open")
+    if open and owner:GetAttribute("away" .. open) and not owner:GetAttribute("binding") and PlayerInCombat() then
         local away = owner:GetFrameRef("away")
         away:SetBindingClick(true, "BUTTON1", away:GetName(), "LeftButton")
         away:SetBindingClick(true, "BUTTON2", away:GetName(), "RightButton")
@@ -586,7 +589,8 @@ F.SENSED = [[
 -- One opened by the mouse moved onto its button (F.HOVER) has the shorter time of that setting ("hoverclose").
 F.BEAT = [[
     local owner = self
-    local open, limit = owner:GetAttribute("open"), owner:GetAttribute("autoclose")
+    local open = owner:GetAttribute("open")
+    local limit = open and owner:GetAttribute("autoclose" .. open)
     local soon = open and hovered == open and owner:GetAttribute("hoverclose")
     if soon and (not limit or soon < limit) then limit = soon end
     if not open or not limit or owner:GetAttribute("binding") then
@@ -629,7 +633,8 @@ F.HOVER = [[
         return
     end
     local mine = self:GetAttribute("ffindex") or owner:GetAttribute("host-" .. self:GetName())
-    if not mine or owner:GetAttribute("open") == mine then return end
+    -- the flyout's own word on it, else the one for every flyout (F.SetsLay)
+    if not mine or owner:GetAttribute("open") == mine or not owner:GetAttribute("hover" .. mine) then return end
     armed, held, picked, own = nil, nil, nil, nil
 ]] .. SHUT .. [[
     hovered = mine
@@ -2190,7 +2195,7 @@ function F.RingSpot(i, reach)
 end
 -- the first ring's distance from the button's middle, in the flyout's own measure; and the plate's
 -- reach where `top` is the outermost spot in use
-function F.RingReach() return Art.BUTTON / 2 / F.Size() + RING_GAP + Art.ICON / 2 end
+function F.RingReach(flyout) return Art.BUTTON / 2 / F.Size(flyout) + RING_GAP + Art.ICON / 2 end
 function F.Rings(top) return math.max(1, math.min(RINGS, math.ceil(top / DPAD))) end
 function F.PlateReach(top, reach)
     local rings = F.Rings(top)
@@ -2299,8 +2304,8 @@ function Labels(unit)
     local pad = PadInUse()
     local style = pad and PadStyle()
     -- with "Show keys on flyout icons" off, none: in Quick Keybind Mode all the same (F.ShowKeys)
-    local shown = F.ShowKeys() or (ns.Keys ~= nil and ns.Keys.On())
-    local scale = F.WordScale()
+    local shown = F.ShowKeys(unit.flyout) or (ns.Keys ~= nil and ns.Keys.On())
+    local scale = F.WordScale(unit.flyout)
     for i, frame in ipairs(unit.entries) do
         local pick = shown and unit.picks[i]
         local text, symbol = "", false
@@ -2779,14 +2784,14 @@ local function Lay(unit)
     Art.LayDots(unit.dots, host, unit.radial)
     unit.arrow:SetShown(not unit.dots.shown)
     opener:Show()
-    -- the bar's scale times the size picked in the settings (1 is the game's own)
-    menu:SetScale(scale * F.Size())
+    -- the bar's scale times the size picked for it (1 is the game's own): its own, else the one for every flyout
+    menu:SetScale(scale * F.Size(flyout))
     Layer(unit)
     menu:ClearAllPoints()
     if unit.radial then
         -- the first ring a step off the button, in the menu's own measure; the frame holds two rings,
         -- and a third when icons stand on it
-        unit.reach = F.RingReach()
+        unit.reach = F.RingReach(flyout)
         unit.spots = Spots(flyout.entries)
         local rings = math.max(2, F.Rings(TopSpot(flyout.entries)))
         local span = 2 * (unit.reach + (rings - 1) * (Art.ICON + RING_GAP) + Art.ICON / 2)
@@ -2794,10 +2799,10 @@ local function Lay(unit)
         menu:SetSize(span, span)
         Art.HideStrip(unit.strip)
         -- the plate, where wanted, and the button's icon at its middle, as large as the button
-        Art.LayDisc(unit.plate, menu, F.Plate() and F.Back() and F.PlateReach(TopSpot(flyout.entries), unit.reach)
-            or nil)
+        Art.LayDisc(unit.plate, menu, F.Plate() and F.Back(flyout)
+            and F.PlateReach(TopSpot(flyout.entries), unit.reach) or nil)
         unit.hub:SetShown(unit.plate.radius ~= nil)
-        unit.hub:SetScale(Art.BUTTON / F.Size() / Art.ICON)
+        unit.hub:SetScale(Art.BUTTON / F.Size(flyout) / Art.ICON)
         unit.hub.icon:SetTexture(flyout.icon or (flyout.main and F.Icon(flyout.main)) or nil)
     elseif sideName == runName or centered then
         -- straight out, or lying along the side with its middle at the button's middle
@@ -2814,9 +2819,9 @@ local function Lay(unit)
         menu:SetSize(upright and Art.STRIP or long, upright and long or Art.STRIP)
         -- lying along the side, neither end opens onto the button: both are closed
         Art.LayStrip(unit.strip, menu, runName, sideName ~= runName)
-        if not F.Back() then Art.HideStrip(unit.strip) end
+        if not F.Back(flyout) then Art.HideStrip(unit.strip) end
     end
-    Art.Fade(unit.strip, unit.plate, F.BackAlpha())
+    Art.Fade(unit.strip, unit.plate, F.BackAlpha(flyout))
 
     for i, frame in ipairs(unit.entries) do
         local entry = flyout.entries[i]
@@ -2887,6 +2892,7 @@ local function Lay(unit)
     root:SetAttribute("still" .. unit.index, still)
     -- a flyout whose key casts its icons in turn: its key's button, and what that casts (Core/Order.lua)
     if F.OrderLay then F.OrderLay(unit) end
+    F.SetsLay(unit)
 end
 
 -- Before 1.1.4 each flyout on the bars had a heading in the game's key menu with a row for each of six
@@ -3086,7 +3092,7 @@ local function Rekey()
     -- a key set or taken off in the game's key menu counts at once
     if Binds.State() ~= menuKeys then grown = true end
     -- and so does a bar button's key that is another's now, with the setting on that takes those keys
-    if F.Other() and F.OtherStale() then grown = true end
+    if F.AnyOn(F.Other) and F.OtherStale() then grown = true end
     if not grown and GetTime() < patient then return end
     local was = Signature()
     Carry()
@@ -3244,7 +3250,6 @@ function F.Apply()
     root:Execute("armed, held, picked = nil, nil, nil")
     local taken, leads, pages, sleeping = {}, {}, {}, {}
     used = 0
-    local ranked, hiding = F.Ranked(), F.Hiding()
     -- the bars' layers are read once for every flyout laid here (Layer)
     F.tops = {}
     for _, flyout in ipairs(list or {}) do
@@ -3252,10 +3257,11 @@ function F.Apply()
         if flyout.auto and ns.Auto then
             flyout.entries = (ns.Auto.Entries(flyout.auto))
         else
+            -- ranks kept in order, and items of none left out: its own word on each, else the one for every flyout
             local full = Full(flyout)
-            if ranked then Order(full) end
+            if F.Ranked(flyout) then Order(full) end
             flyout.have = nil
-            if hiding then
+            if F.Hiding(flyout) then
                 -- only what the player has now; the whole is kept beside it
                 flyout.all = full
                 flyout.entries = F.Held(flyout)
@@ -3336,7 +3342,6 @@ function F.Apply()
         if name then root:SetAttribute("slot-" .. name, Bars.Slot(button)) end
     end
     root:SetAttribute("paging", Bars.MainBar() ~= nil or nil)
-    root:SetAttribute("twice", F.Twice() or nil)
     F.PageWrap()
     F.AwayWrap()
     F.OtherWrap()
@@ -3784,9 +3789,10 @@ do
     end
     -- at each layout, out of a fight: the secure code is told of the setting, presses are listened for only
     -- with it on, and the two mouse buttons are the game's
+    -- (on for any flyout on the bars: each flyout's own word is read where it is open, F.SetsLay)
     function F.AwayWrap()
         if InCombatLockdown() or not root then return end
-        local on = F.Away()
+        local on = F.AnyOn(F.Away)
         root:SetAttribute("away", on or nil)
         for _, event in ipairs({ "GLOBAL_MOUSE_DOWN", "GLOBAL_MOUSE_UP" }) do
             if on then presses:RegisterEvent(event) else presses:UnregisterEvent(event) end
@@ -3799,7 +3805,8 @@ do
     function F.AwayFight(begun)
         if not away or InCombatLockdown() then return end
         HandBack()
-        if begun and F.Away() and F.Open() and not root:GetAttribute("binding") then
+        local shown = F.Open()
+        if begun and shown and F.Away(shown.flyout) and not root:GetAttribute("binding") then
             if not IsMouseButtonDown("LeftButton") and not IsMouseButtonDown("RightButton") then
                 -- both are up: here addon code may ask
                 SetOverrideBindingClick(away, true, "BUTTON1", AWAY, "LeftButton")
@@ -3911,9 +3918,10 @@ do
         other = frame
     end
     -- at each layout, out of a fight: the secure code is told of the setting
+    -- (on for any flyout on the bars: each flyout's own word is read where it is open, F.SetsLay)
     function F.OtherWrap()
         if InCombatLockdown() or not root then return end
-        local on = F.Other()
+        local on = F.AnyOn(F.Other)
         if on and not other then Make() end
         -- turned off: no key is kept for a release
         if not on and root:GetAttribute("other") then root:Execute("otherkey = nil") end
@@ -3982,7 +3990,7 @@ do
         if not root or InCombatLockdown() then return end
         local begun = event == "PET_BATTLE_OPENING_START"
         root:SetAttribute("petbattle", begun or nil)
-        if begun and F.Other() and F.Open() then F.Shut() end
+        if begun and F.AnyOn(F.Other) and F.Open() then F.Shut() end
     end)
     for _, event in ipairs({ "PET_BATTLE_OPENING_START", "PET_BATTLE_CLOSE" }) do
         pcall(battles.RegisterEvent, battles, event)
@@ -3999,11 +4007,13 @@ do
     local beat
     -- at each layout, out of a fight: the secure code is told the time, in half passes of a fifth of a second
     -- `laid`: from a layout, after which no flyout is open
+    -- (made for a time set for any flyout on the bars: each flyout's own time is told to the code as it is laid out,
+    -- F.SetsLay, and read where it is open)
     function F.CloseWrap(laid)
         if InCombatLockdown() or not root then return end
-        local wait = F.CloseAfter()
+        local hover = F.AnyOn(F.Hover)
         -- a flyout opened by the mouse (F.HOVER) is counted on it too
-        if (wait or F.Hover()) and not beat then
+        if (F.AnyOn(F.CloseAfter) or hover) and not beat then
             beat = CreateFrame("Frame", "FallensFlyoutsBeat", UIParent, "SecureHandlerAttributeTemplate")
             beat:SetSize(1, 1)
             beat:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -8, 8)
@@ -4018,8 +4028,7 @@ do
             root:SetFrameRef("beat", beat)
             root.Timed = function() Tell("timed") end
         end
-        root:SetAttribute("autoclose", wait and beat and wait * 10 or nil)
-        root:SetAttribute("hoverclose", F.Hover() and beat and F.HOVER_LEFT * 10 or nil)
+        root:SetAttribute("hoverclose", hover and beat and F.HOVER_LEFT * 10 or nil)
         -- No flyout is open after a layout: no pass is asked for. With the time alone changed, a flyout that is
         -- open goes on being counted, to the new time; with none set, its next pass ends the asking (F.BEAT).
         if laid and beat then UnregisterUnitWatch(beat) end
@@ -4036,14 +4045,15 @@ do
     local entered = {}
     -- one bar button, out of a fight, with the setting on
     function F.HoverHost(host, name)
-        if entered[name] or not F.Hover() or InCombatLockdown() or not root then return end
+        if entered[name] or InCombatLockdown() or not root or not F.AnyOn(F.Hover) then return end
         entered[name] = pcall(root.WrapScript, root, host, "OnEnter", F.HOVER)
     end
     -- at each layout and at the setting's tick, out of a fight: the secure code is told of the setting, and with it
     -- on every bar button wrapped for its click has its mouse coming onto it wrapped as well
+    -- (on for any flyout on the bars: each flyout's own word is read where its button is entered, F.SetsLay)
     function F.HoverWrap()
         if InCombatLockdown() or not root then return end
-        local on = F.Hover()
+        local on = F.AnyOn(F.Hover)
         root:SetAttribute("hover", on or nil)
         if not on then return end
         for name, done in pairs(wrapped) do
@@ -4260,11 +4270,95 @@ function F.Pause(on) paused = on end
 function F.PadInUse() return PadInUse(), witness end
 function F.Wrapped(name) return wrapped[name] == true end
 
--- flyout size against the game's own (1), kept with the profile
+-- EACH FLYOUT'S OWN SETTINGS. A flyout may have its own word on most settings, set in its icon window's Advanced
+-- side and kept with it (`sets`); where it has none it goes by the setting for every flyout, the profile's, as
+-- before. His words (2026-12-09): "right clicking a flyout and going into advanced options, it should have maybe every
+-- option available, but for SPECIFICALLY that flyout, so ppl can tune flyouts easily one by one", and "we DO need to
+-- make it ABUNDANTLY clear however that these are specific-to-this-flyout, and tell them where to go to change the
+-- default settings for every flyout that hasn't had its individual settings changed".
+-- Each setting's key in `sets`, and what it holds: hover, twice, away, other, keys, hide and ranks true or false;
+-- close the seconds it stays open when left (0 for never); size against the game's own; back the background's
+-- opacity (0 for none). Those that change what is laid out are in SETS_LAID.
+F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks" }
+F.SETS_LAID = { size = true, back = true, hide = true, ranks = true }
+-- what a choice of "Default" is given as, in F.SetSets
+F.DEFAULT = "default"
+-- this flyout's own word on a setting, or nil
+function F.Own(flyout, key)
+    local sets = type(flyout) == "table" and flyout.sets
+    if type(sets) == "table" then return sets[key] end
+    return nil
+end
+-- `get`, one of the getters below, says on for the setting for every flyout or for one on the bars: what is made
+-- ready for a setting (the frames, the listening) is made for that
+function F.AnyOn(get)
+    if get() then return true end
+    for f = 1, used do
+        if units[f].flyout and get(units[f].flyout) then return true end
+    end
+    return false
+end
+-- The secure code is told each flyout's own word, or the setting for every flyout, on the settings it reads where a
+-- flyout is open: by the flyout's place among those laid out, at each layout of it (Lay) and at a change of either.
+function F.SetsLay(unit)
+    if not root or InCombatLockdown() or not unit then return end
+    local f, flyout = unit.index, unit.flyout
+    local wait = F.CloseAfter(flyout)
+    root:SetAttribute("twice" .. f, F.Twice(flyout) or nil)
+    root:SetAttribute("away" .. f, F.Away(flyout) or nil)
+    root:SetAttribute("other" .. f, F.Other(flyout) or nil)
+    root:SetAttribute("hover" .. f, F.Hover(flyout) or nil)
+    root:SetAttribute("autoclose" .. f, wait and wait * 10 or nil)
+end
+-- After a change of those that lays nothing out: told to the secure code, and that is all (F.ToldAlone tells why). The
+-- keys of the game's own bar buttons are bound afresh only where another ability's key shuts a flyout now and those
+-- keys changed since the secure code was told them (F.SetOther).
+function F.TellSets()
+    if InCombatLockdown() or not root then return end
+    for f = 1, used do F.SetsLay(units[f]) end
+    F.AwayWrap()
+    F.OtherWrap()
+    F.HoverWrap()
+    F.CloseWrap()
+    for f = 1, used do Labels(units[f]) end
+    if F.AnyOn(F.Other) and F.OtherStale() then
+        F.Shut()
+        Rebind()
+    else
+        F.ToldAlone()
+    end
+end
+-- This flyout's own words, from its icon window at Okay: `changes` gives each setting's key its value, or F.DEFAULT
+-- for none of its own. Out of a fight. A change of size, background, ranks or items of none is laid out; the rest is
+-- told to the secure code alone.
+function F.SetSets(flyout, changes)
+    if InCombatLockdown() then return false, TEXT.fight end
+    if not (list and flyout and type(changes) == "table") then return false end
+    local sets, laid, changed = type(flyout.sets) == "table" and flyout.sets or {}, false, false
+    for _, key in ipairs(F.SETS) do
+        local value = changes[key]
+        if value == F.DEFAULT then value = nil end
+        if changes[key] ~= nil and sets[key] ~= value then
+            sets[key] = value
+            changed = true
+            if F.SETS_LAID[key] then laid = true end
+        end
+    end
+    flyout.sets = next(sets) ~= nil and sets or nil
+    if not changed then return true end
+    if laid then
+        F.Apply()
+    else
+        F.TellSets()
+    end
+    return true
+end
+
+-- flyout size against the game's own (1): the flyout's own, else the profile's
 F.SIZE_MIN, F.SIZE_MAX = SIZE_MIN, SIZE_MAX
-function F.Size()
+function F.Size(flyout)
     local data = P.Data()
-    local size = data and tonumber(data.size) or 1
+    local size = tonumber(F.Own(flyout, "size")) or (data and tonumber(data.size)) or 1
     return math.max(SIZE_MIN, math.min(SIZE_MAX, size))
 end
 
@@ -4275,9 +4369,9 @@ end
 -- increases as well, which does not make it look coherent to wow's UI"; (issue 4) "to be able to adjust the font
 -- size of the i.e. CD Timer", both with flyouts at 150%. The whole flyout is drawn larger by its scale (Lay): its
 -- words are drawn smaller again by as much, by the game's own text scale.
-function F.WordScale() return math.min(1, 1 / F.Size()) end
+function F.WordScale(flyout) return math.min(1, 1 / F.Size(flyout)) end
 function F.Words(frame)
-    local scale = F.WordScale()
+    local scale = F.WordScale(frame.flyout)
     for _, words in ipairs({ frame.key, frame.count }) do
         if words.SetTextScale then words:SetTextScale(scale) end
     end
@@ -4382,7 +4476,9 @@ end
 -- button itself as well. His words (2026-11-30), of a bandage he had none of on a button and a drink dragged
 -- onto it: "i still want it in the flyout unless i'm using an auto flyout that updates what shows in flyout
 -- automatically." (Until 1.1.10 a profile kept `showLacking` for the box unticked: read no more.)
-function F.Hiding()
+function F.Hiding(flyout)
+    local own = F.Own(flyout, "hide")
+    if own ~= nil then return own == true end
     local data = P.Data()
     return data ~= nil and data.hideLacking == true
 end
@@ -4425,7 +4521,10 @@ end
 -- we should have a button for \"match base icon size\" (which does what you would think) and maybe a box
 -- nearby to toggle whether the flyout background is shown at all, and an opacity for the flyout
 -- background."
-function F.Back()
+-- A flyout's own word on it is one number, the opacity, 0 for none.
+function F.Back(flyout)
+    local own = tonumber(F.Own(flyout, "back"))
+    if own then return own > 0 end
     local data = P.Data()
     return not (data and data.noBack)
 end
@@ -4437,9 +4536,10 @@ function F.SetBack(on)
     F.Apply()
     return true
 end
-function F.BackAlpha()
+function F.BackAlpha(flyout)
     local data = P.Data()
-    local alpha = data and tonumber(data.backAlpha) or 1
+    local own = tonumber(F.Own(flyout, "back"))
+    local alpha = own and own > 0 and own or (data and tonumber(data.backAlpha)) or 1
     return math.max(0, math.min(1, alpha))
 end
 function F.SetBackAlpha(alpha)
@@ -4566,7 +4666,9 @@ end
 -- Whether a flyout's key pressed again while it is open casts the icon picked last from it: the
 -- profile's, off unless turned on. A player's ask (2026-11-23): "double tapping a flyout keybind hits the
 -- last used spell from it". The secure code has no clock: a second press while open, as such addons do.
-function F.Twice()
+function F.Twice(flyout)
+    local own = F.Own(flyout, "twice")
+    if own ~= nil then return own == true end
     local data = P.Data()
     return data ~= nil and data.twice == true
 end
@@ -4582,14 +4684,15 @@ function F.SetTwice(on)
     local data = P.Data()
     if not data then return false end
     data.twice = on and true or nil
-    if root then root:SetAttribute("twice", F.Twice() or nil) end
-    F.ToldAlone()
+    F.TellSets()
     return true
 end
 
 -- Whether a press of the mouse anywhere off an open flyout shuts it (F.AWAY): the profile's, off unless turned
 -- on, as the game's own flyouts stay open until their button or Escape.
-function F.Away()
+function F.Away(flyout)
+    local own = F.Own(flyout, "away")
+    if own ~= nil then return own == true end
     local data = P.Data()
     return data ~= nil and data.away == true
 end
@@ -4598,9 +4701,10 @@ end
 -- to five seconds. His words (2026-12-07) on a slider that went to thirty: "30s is crazy. why not have it be
 -- from like 1s-5s?" A time saved above five is held to five.
 F.WAIT_HIGH = 5
-function F.CloseAfter()
+function F.CloseAfter(flyout)
     local data = P.Data()
-    local wait = data and tonumber(data.closeAfter)
+    local wait = tonumber(F.Own(flyout, "close"))
+    if wait == nil then wait = data and tonumber(data.closeAfter) end
     if not wait or wait < 1 then return nil end
     return math.min(F.WAIT_HIGH, math.floor(wait + 0.5))
 end
@@ -4625,7 +4729,7 @@ function F.SetCloseAfter(seconds)
     -- The secure code is told the time, and that is all: nothing is laid out for it. A layout at every step of
     -- the slider made a hitch of each. His words (2026-12-07), with a report of thirteen stutters of 100 to 578
     -- ms in six seconds: "why does this have to cause hitches when changing?"
-    F.CloseWrap()
+    F.TellSets()
     return true
 end
 function F.SetAway(on)
@@ -4634,12 +4738,14 @@ function F.SetAway(on)
     if not data then return false end
     data.away = on and true or nil
     -- told to the secure code alone (F.ToldAlone tells why)
-    F.AwayWrap()
+    F.TellSets()
     return true
 end
 -- Whether the key of another bar button shuts an open flyout (F.OTHER): the profile's, off unless turned on, as
 -- the game's own flyouts stay open until their button or Escape.
-function F.Other()
+function F.Other(flyout)
+    local own = F.Own(flyout, "other")
+    if own ~= nil then return own == true end
     local data = P.Data()
     return data ~= nil and data.other == true
 end
@@ -4650,19 +4756,15 @@ function F.SetOther(on)
     data.other = on and true or nil
     -- Told to the secure code alone (F.ToldAlone tells why): the bar buttons' keys are listed for it already. Only
     -- if those have changed since, with the setting off and nobody looking, are the keys bound afresh for it, no
-    -- flyout open.
-    F.OtherWrap()
-    if on and root and F.OtherStale() then
-        F.Shut()
-        Rebind()
-    else
-        F.ToldAlone()
-    end
+    -- flyout open (F.TellSets).
+    F.TellSets()
     return true
 end
 -- Whether the mouse moved onto a flyout's bar button or its arrow opens the flyout (F.HOVER): the profile's, off
 -- unless turned on, as the game's own flyouts open only on a click.
-function F.Hover()
+function F.Hover(flyout)
+    local own = F.Own(flyout, "hover")
+    if own ~= nil then return own == true end
     local data = P.Data()
     return data ~= nil and data.hover == true
 end
@@ -4672,15 +4774,16 @@ function F.SetHover(on)
     if not data then return false end
     data.hover = on and true or nil
     -- told to the secure code alone (F.ToldAlone tells why), with the time a flyout opened so stays open
-    F.HoverWrap()
-    F.CloseWrap()
+    F.TellSets()
     return true
 end
 
 -- Whether an icon of an open flyout shows its key, or its pad button's symbol: the profile's, on unless turned
 -- off, as the game's bar buttons show theirs. A player's ask (issue 3): "a way to not display the keybinds in the
 -- flyouts to gain legibility". In the game's Quick Keybind Mode they show all the same: there a key is being set.
-function F.ShowKeys()
+function F.ShowKeys(flyout)
+    local own = F.Own(flyout, "keys")
+    if own ~= nil then return own == true end
     local data = P.Data()
     return not (data and data.noKeys == true)
 end
@@ -4879,7 +4982,9 @@ do
 end
 
 -- whether the ranks of one spell are kept in rank order: the profile's, on unless turned off
-function F.Ranked()
+function F.Ranked(flyout)
+    local own = F.Own(flyout, "ranks")
+    if own ~= nil then return own == true end
     local data = P.Data()
     return not (data and data.unranked)
 end

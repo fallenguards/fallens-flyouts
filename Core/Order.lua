@@ -310,9 +310,10 @@ local function Caster(unit)
     caster:SetAttribute("checkselfcast", true)
     caster:SetAttribute("checkfocuscast", true)
     caster:SetAttribute("checkmouseovercast", true)
+    -- (the open flyout's own word on that setting, else the one for every flyout)
     root:WrapScript(caster, "OnClick", [[
-        if down and owner:GetAttribute("open") and owner:GetAttribute("other")
-            and not owner:GetAttribute("binding") then
+        local shown = owner:GetAttribute("open")
+        if down and shown and owner:GetAttribute("other" .. shown) and not owner:GetAttribute("binding") then
             armed, held, picked, own = nil, nil, nil, nil
 ]] .. F.SHUT .. F.BIND .. [[
         end

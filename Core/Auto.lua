@@ -675,7 +675,7 @@ function A.Refresh()
                 F.Forget(flyout)
                 changed = true
             end
-        elseif F.Hiding() then
+        elseif F.Hiding(flyout) then
             -- one made by hand: it shows what the player has of it
             if not Alike(F.Held(flyout), flyout.entries or {}) then changed = true end
         end

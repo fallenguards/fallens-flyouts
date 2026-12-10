@@ -3223,28 +3223,66 @@ do
     cog()
     local adv = Icon.advanced
     local opens, pad, keys = adv.opens, adv.pad, adv.keys
-    check(adv.opensHead.text == "Opens" and adv.opensLabel.text == "Direction:" and adv.keysHead.text == "Icon keys"
-        and adv.padHead.text == "Controller" and adv.padLabel.text == "Picks icons with:"
-        and adv.opensHead.font == adv.head.font and adv.keysHead.font == adv.head.font and adv.padHead.font == adv.head.font
-        and adv.opensLabel.font ~= adv.head.font,
-        "under the tooltip's part: Opens, Icon keys and Controller, each a heading in the look of the tooltip's")
-    check(opens.point[1] == "LEFT" and opens.point[2] == adv.opensLabel and pad.point[2] == adv.padLabel
-        and opens.point[4] == pad.point[4] and opens.point[4] > adv.padLabel:GetStringWidth() and opens.w == pad.w,
-        "the two rows' drop downs stand in one column, clear of the longer row's words, and are as wide as each other")
-    check(adv.opensHead.point[5] > adv.keysHead.point[5] and adv.keysHead.point[5] > adv.padHead.point[5]
-        and -adv.opensHead.point[5] >= 200 and -adv.padHead.point[5] + 46 <= 379,
-        "the parts stand one under the other: the first clear of the tooltip's box, the last with room over Okay")
-    -- With no controller there is no Controller part; and under Direction a line says what the mouse does on the
-    -- flyout itself. His words (2026-12-06): "shouldn't we only show the controller part for ppl with detected
-    -- controller? and shouldnt we indicate, for those not using controller, that they can just drag by the edge
-    -- icon that appears beyond end of flyout to change orientation, somehow, succintly?"
-    check(W.pad == nil and not F.PadInUse() and not adv.padHead:IsShown() and not adv.padLabel:IsShown()
-        and not pad:IsShown(), "with no controller the Controller part is not there")
+    -- His words (2026-12-09), with a snip of this side: "im not a fan of the big blank space under the tooltip part.
+    -- can't we have the settings more condensed, and just make space when the option that creates a textbox is
+    -- selected?", and of what it holds: "we DO need to make it ABUNDANTLY clear however that these are
+    -- specific-to-this-flyout, and tell them where to go to change the default settings".
+    check(adv.only.text:find("For this flyout only.", 1, true) ~= nil and adv.only.text:find("in /ff.", 1, true) ~= nil
+        and adv.only.point[1] == "TOPLEFT" and (adv.only.point[5] or 0) == 0,
+        "first on the side, that it is this flyout's alone and where the setting for every flyout is: " .. adv.only.text)
+    check(adv.opensHead.text == "Opening" and adv.closingHead.text == "Closing" and adv.iconsHead.text == "Icons"
+        and adv.keysHead.text == "Icon keys" and adv.opensLabel.text == "Direction:"
+        and adv.padLabel.text == "Picks icons with:" and adv.opensHead.font == adv.head.font
+        and adv.closingHead.font == adv.head.font and adv.iconsHead.font == adv.head.font
+        and adv.keysHead.font == adv.head.font and adv.opensLabel.font ~= adv.head.font,
+        "under the tooltip's part: Opening and Closing, Icons and Icon keys, each a heading in the look of the tooltip's")
+    -- the rows of each of the two columns: words, and the drop downs lined up past the longest of them
+    local columns = { {}, {} }
+    local function Column(label, drop)
+        local at = label.point[4] == 0 and 1 or 2
+        columns[at][#columns[at] + 1] = { label = label, drop = drop }
+    end
+    Column(adv.opensLabel, opens)
+    Column(adv.padLabel, pad)
+    for key, drop in pairs(adv.sets) do Column(adv.labels[key], drop) end
+    local lined = #columns[1] == 5 and #columns[2] == 7
+    for c, rows in ipairs(columns) do
+        local x, widest = rows[1].drop.point[4], 0
+        for _, row in ipairs(rows) do widest = math.max(widest, row.label:GetStringWidth()) end
+        for _, row in ipairs(rows) do
+            local right = row.drop.point[4] + row.drop.w
+            lined = lined and row.drop.point[4] == x and x > row.label.point[4] + widest
+                and math.abs(row.label.point[5] - (row.drop.point[5] - 12)) < 0.01
+                and (c == 1 and right <= adv.closingHead.point[4] - 4 or c == 2 and right <= 470)
+        end
+    end
+    check(lined, "two columns, the second where Closing starts; in each, every row's drop down past the column's "
+        .. "longest words and level with its own, none running into the next column or past the side")
+    -- packed: each part stands right under the one before it, the box for words of one's own beside the tooltip's drop
+    -- down in its note's place, and the last part with room over Okay
+    local tipEnd = -adv.drop.point[5] + 24
+    check(-adv.opensHead.point[5] - tipEnd <= 12 and adv.closingHead.point[5] == adv.opensHead.point[5]
+        and -adv.iconsHead.point[5] - (-adv.opensHead.point[5] + 18 + 2 * 27 + 24) <= 12
+        and -adv.keysHead.point[5] - (-adv.iconsHead.point[5] + 18 + 3 * 27 + 24) <= 12
+        and -adv.keysHead.point[5] + 14 + 8 + 32 <= 379,
+        ("no room left empty: the tooltip's part ends at %d, Opening starts at %d, Icons at %d, Icon keys at %d"):format(
+            tipEnd, -adv.opensHead.point[5], -adv.iconsHead.point[5], -adv.keysHead.point[5]))
+    -- (the game's box of several lines, or the plain box of a client without it)
+    local boxBeside = (adv.box.point[2] == adv.drop and adv.box.point[3] == "RIGHT")
+        or (adv.box.point[4] > adv.drop.point[4] + adv.drop.w
+            and -adv.box.point[5] - 5 + adv.box.h + 10 <= -adv.opensHead.point[5])
+    check(adv.note.point[1] == "LEFT" and adv.note.point[2] == adv.drop and adv.note.point[3] == "RIGHT" and boxBeside,
+        "the note, and for words of one's own the box in its place, beside the tooltip's drop down, over Opening")
+    -- With no controller its row is not there; and under Direction a line says what the mouse does on the flyout
+    -- itself. His words (2026-12-06): "shouldn't we only show the controller part for ppl with detected controller?
+    -- and shouldnt we indicate, for those not using controller, that they can just drag by the edge icon that appears
+    -- beyond end of flyout to change orientation, somehow, succintly?"
+    check(W.pad == nil and not F.PadInUse() and not adv.padLabel:IsShown() and not pad:IsShown(),
+        "with no controller the Controller row is not there")
     check(adv.opensNote:IsShown() and adv.opensNote.text == "Or drag the icon that shows past the end of the open flyout."
-        and adv.opensNote.font == adv.note.font and -adv.opensNote.point[5] >= 200 + 46
-        and -adv.opensNote.point[5] + 10 <= -adv.keysHead.point[5],
-        "under Direction, in the look of the tooltip part's note and clear of the row and of Icon keys: "
-        .. tostring(adv.opensNote.text))
+        and adv.opensNote.font == adv.note.font and adv.opensNote.point[4] == 0
+        and -adv.opensNote.point[5] == -adv.opensLabel.point[5] + 27,
+        "under Direction, in the look of the tooltip part's note, in the row under it: " .. tostring(adv.opensNote.text))
 
     -- the way it opens
     check(#opens.rows == 16 and opens.dividers == 3 and opens.rows[1].label == "Default (Up)"
@@ -3370,18 +3408,18 @@ do
     fire("GAME_PAD_CONNECTED")
     open()
     cog()
-    check(not F.PadInUse() and not adv.padHead:IsShown() and not adv.padLabel:IsShown() and not pad:IsShown()
+    check(not F.PadInUse() and not adv.padLabel:IsShown() and not pad:IsShown()
         and adv.opensNote:IsShown(),
         "a controller the game names, and the mouse in use: no Controller part, and the mouse's line under Direction")
     -- the controller picked up with the window open, and put down again: the two follow
     W.padInUse = true
     fire("GAME_PAD_ACTIVE_CHANGED", true)
     flushAll()
-    local up = pad:IsShown() and adv.padHead:IsShown() and adv.padLabel:IsShown() and not adv.opensNote:IsShown()
+    local up = pad:IsShown() and adv.padLabel:IsShown() and not adv.opensNote:IsShown()
     W.padInUse = false
     fire("GAME_PAD_ACTIVE_CHANGED", false)
     flushAll()
-    check(up and not pad:IsShown() and not adv.padHead:IsShown() and adv.opensNote:IsShown(),
+    check(up and not pad:IsShown() and not adv.padLabel:IsShown() and adv.opensNote:IsShown(),
         "the controller picked up with the window open: the Controller part is there and the mouse's line is not; the "
         .. "mouse again: as before")
     cancel()
@@ -3389,13 +3427,13 @@ do
     fire("GAME_PAD_ACTIVE_CHANGED", true)
     open()
     cog()
-    check(pad:IsShown() and adv.padHead:IsShown() and not adv.opensNote:IsShown(),
+    check(pad:IsShown() and adv.padLabel:IsShown() and not adv.opensNote:IsShown(),
         "opened with the controller in use: the Controller part, and no line of the mouse's")
     cancel()
     W.padOff = true
     open()
     cog()
-    check(not F.PadInUse() and not pad:IsShown() and not adv.padHead:IsShown(),
+    check(not F.PadInUse() and not pad:IsShown() and not adv.padLabel:IsShown(),
         "the game's own controller support turned off: no Controller part")
     cancel()
     W.padOff = nil
@@ -6673,18 +6711,18 @@ do
     tick(up.other, true)
     tick(up.waitOn, true)
     check(F17.CloseAfter() == 2 and up.waitOn:GetChecked() and up.wait:IsSliderEnabled()
-        and root().attrs.autoclose == 20,
+        and W.frames.FallensFlyoutsBeat ~= nil,
         "its box ticked, flyouts close after the two seconds the slider stands at, and the slider can be moved")
     up.wait:SetValue(4)
     check(F17.Away() and F17.Other() and F17.CloseAfter() == 4 and up.away:GetChecked() and up.other:GetChecked()
-        and root().attrs.away == true and root().attrs.other == true and root().attrs.autoclose == 40
+        and root().attrs.away == true and root().attrs.other == true
         and up.wait.RightText:GetText() == "4 sec" and laid17 == 0,
         ("set there, each is the setting at once, and nothing is laid out for it: a click elsewhere %s, another "
         .. "ability's key %s, left open %s sec, %d layouts"):format(tostring(F17.Away()), tostring(F17.Other()),
         tostring(F17.CloseAfter()), laid17))
     tick(up.waitOn, false)
     local off = F17.CloseAfter() == nil and not up.wait:IsSliderEnabled() and up.wait:GetValue() == 4
-        and root().attrs.autoclose == nil
+        and toldAll("autoclose") == nil
     tick(up.waitOn, true)
     check(off and F17.CloseAfter() == 4 and up.wait:IsSliderEnabled(),
         "its box unticked, no flyout closes by itself, and the slider keeps its time and cannot be moved; ticked "
@@ -8420,10 +8458,17 @@ do
     check(w.away.point[2] == w.closing and w.other.point[2] == w.closing and x(w.away) == 0
         and x(w.other) == x(w.hide) and y(w.away) == y(w.other),
         "under it stand the two boxes for it, a click elsewhere and another ability's key, in the same two columns")
+    -- His snip and words (2026-12-09), with the slider beside the box, where the second column starts: "slider looks
+    -- ilke it belongs to the checkbox above it. you need to bring these together or put the slider under the close a
+    -- flyout left open box".
     check(w.closeOn ~= nil and w.closeOn.point[2] == w.closing and x(w.closeOn) == 0 and y(w.closeOn) < y(w.away)
-        and w.close.point[2] == w.closeOn and w.close.point[4] == x(w.hide) and w.close.label.shown == false,
-        "and under those the box for a flyout left open, its slider beside it where the second column starts: all "
-        .. "that shuts a flyout is in one place")
+        and w.close.point[1] == "TOPLEFT" and w.close.point[2] == w.closeOn and w.close.point[3] == "BOTTOMLEFT"
+        and w.close.point[4] > 0 and w.close.point[4] < x(w.hide) and w.close.label.shown == false,
+        "and under those the box for a flyout left open, its slider under it and in from it, clear of the second "
+        .. "column: all that shuts a flyout is in one place")
+    local keysHead = w.keysNote.points[1][2]
+    check(keysHead.point[2] == w.closeOn and x(keysHead) == 0 and -keysHead.point[5] > w.close:GetHeight(),
+        "and Flyout keys under the slider, at the boxes' edge")
     for _, name in ipairs({ "ranks", "hide", "twice", "last", "hover", "hints" }) do
         and x(w.other) == x(w.hide) and y(w.away) == y(w.other) and y(w.away) < y(w.hover),
         "under it opening on mouseover first, then the two boxes for what shuts one, a click elsewhere and another "
@@ -8505,15 +8550,15 @@ do
     end
 
     start()
-    check(F.CloseAfter() == nil and W.frames.FallensFlyoutsBeat == nil and root().attrs.autoclose == nil,
+    check(F.CloseAfter() == nil and W.frames.FallensFlyoutsBeat == nil and toldAll("autoclose") == nil,
         "as shipped a flyout never closes by itself, and nothing is made for it")
     tap("9")
     driverPass(200)
     check(openOn() == "ActionButton9" and watched() == 0,
         "with no time set a flyout left open stays open, and no pass of the game's is asked for")
     tap("9")
-    check(F.SetCloseAfter(3) == true and F.CloseAfter() == 3 and root().attrs.autoclose == 30,
-        "set to three seconds: the root holds the time in half passes: " .. tostring(root().attrs.autoclose))
+    check(F.SetCloseAfter(3) == true and F.CloseAfter() == 3 and toldAll("autoclose") == 30,
+        "set to three seconds: the root holds the time in half passes: " .. tostring(toldAll("autoclose")))
     local beat = W.frames.FallensFlyoutsBeat
     check(beat ~= nil and beat.template == "SecureHandlerAttributeTemplate" and beat.attrs.unit == "player"
         and beat.mouse ~= true and (beat.w or 0) <= 1 and watched() == 0,
@@ -8615,7 +8660,7 @@ do
         "ten passes brought by a modifier key count for five: it is open at nineteen passes and shut at the twentieth")
 
     -- another time set: one second, five passes
-    check(F.SetCloseAfter(1) == true and root().attrs.autoclose == 10, "set to one second")
+    check(F.SetCloseAfter(1) == true and toldAll("autoclose") == 10, "set to one second")
     start()
     tap("9")
     driverPass(4)
@@ -8641,23 +8686,23 @@ do
         .. tostring(shown))
     w.closeOn.checked = false
     w.closeOn.scripts.OnClick(w.closeOn)
-    check(F.CloseAfter() == nil and root().attrs.autoclose == nil and not w.close:IsSliderEnabled()
+    check(F.CloseAfter() == nil and toldAll("autoclose") == nil and not w.close:IsSliderEnabled()
         and w.close.RightText:GetText() == "1 sec" and F.CloseTime() == 1,
         "its box unticked, no flyout closes by itself; the slider keeps its time and cannot be moved: "
         .. tostring(w.close.RightText:GetText()))
     w.closeOn.checked = true
     w.closeOn.scripts.OnClick(w.closeOn)
-    check(F.CloseAfter() == 1 and root().attrs.autoclose == 10 and w.close:IsSliderEnabled(),
+    check(F.CloseAfter() == 1 and toldAll("autoclose") == 10 and w.close:IsSliderEnabled(),
         "ticked again, it is the time it was, and the slider can be moved")
     w.close:SetValue(4)
-    check(F.CloseAfter() == 4 and root().attrs.autoclose == 40 and w.close.RightText:GetText() == "4 sec",
+    check(F.CloseAfter() == 4 and toldAll("autoclose") == 40 and w.close.RightText:GetText() == "4 sec",
         "moved to four it is four seconds")
     -- One to five seconds. His words (2026-12-07) on a slider that went to thirty: "30s is crazy. why not have it
     -- be from like 1s-5s?" The slider ends at five, and a time saved above it from before is held to five.
     local low, high = w.close.Slider:GetMinMaxValues()
     NS.Profiles.Data().closeAfter = 30
     F.Apply()
-    check(low == 1 and high == 5 and F.WAIT_HIGH == 5 and F.CloseAfter() == 5 and root().attrs.autoclose == 50
+    check(low == 1 and high == 5 and F.WAIT_HIGH == 5 and F.CloseAfter() == 5 and toldAll("autoclose") == 50
         and F.SetCloseAfter(12) == true and F.CloseAfter() == 5,
         ("the slider runs from one to five seconds (%s to %s), and a longer time, saved before or asked for, is "
         .. "five: %s"):format(tostring(low), tostring(high), tostring(F.CloseAfter())))
@@ -8684,7 +8729,7 @@ do
         w.close:SetValue(2)
     end
     w.close:SetValue(1)
-    check(lays == 0 and refreshes == 0 and F.CloseAfter() == 1 and root().attrs.autoclose == 10
+    check(lays == 0 and refreshes == 0 and F.CloseAfter() == 1 and toldAll("autoclose") == 10
         and openOn() == "ActionButton9" and w.close.RightText:GetText() == "1 sec",
         ("the slider moved through fifty-seven steps lays nothing out and draws no page anew (%d layouts, %d of the "
         .. "page's keys), and the flyout open meanwhile stays open: %s"):format(lays, refreshes, openOn()))
@@ -8866,7 +8911,7 @@ do
     driverPass(2)
     local shorter = openOn()
     driverPass(1)
-    check(shorter == "ActionButton9" and openOn() == "none" and root().attrs.autoclose == 30,
+    check(shorter == "ActionButton9" and openOn() == "none" and toldAll("autoclose") == 30,
         "with \"Close a flyout left open\" set to three seconds, one opened by the mouse still closes half a second on")
     tap("9")
     driverPass(14)
@@ -10961,7 +11006,7 @@ do
             if name == "twice" and now then acceptPopup() end
             took[#took + 1] = ("%s %s: box %s, setting %s, the secure code told %s"):format(name, tostring(now),
                 tostring(w[name]:GetChecked()), tostring(({ away = F.Away(), other = F.Other(), twice = F.Twice(),
-                hints = NS.Profiles.Hints() })[name]), tostring(root().attrs[name]))
+                hints = NS.Profiles.Hints() })[name]), tostring(toldAll(name)))
             now = not now
         end
     end
@@ -11291,6 +11336,332 @@ do
     F.Apply()
     for _ = 1, 4 do flushAll() end
     W.base["9"] = hadNine
+    if not hadPlaced then W.placed = nil end
+end
+
+print("each flyout's own settings, on its Advanced side, \"Default\" going by the setting for every flyout")
+do
+    -- His words (2026-12-09): "right clicking a flyout and going into advanced options, it should have maybe every
+    -- option available, but for SPECIFICALLY that flyout, so ppl can tune flyouts easily one by one", and "we DO need
+    -- to make it ABUNDANTLY clear however that these are specific-to-this-flyout, and tell them where to go to change
+    -- the default settings for every flyout that hasn't had its individual settings changed".
+    local F, Icon = NS.Flyouts, NS.Icon
+    local hadPlaced = W.placed
+    W.placed = W.placed or {}
+    W.base["9"], W.base["0"], W.base["-"] = "ACTIONBUTTON9", "ACTIONBUTTON10", "ACTIONBUTTON11"
+    local nine, eleven = W.frames.ActionButton9, W.frames.ActionButton11
+    -- the settings for every flyout, as shipped
+    local function shipped()
+        F.SetAway(false)
+        F.SetOther(false)
+        F.SetTwice(false)
+        F.SetHover(false)
+        F.SetCloseAfter(0)
+        F.SetShowKeys(true)
+        F.SetSize(1)
+        F.SetBack(true)
+        F.SetBackAlpha(1)
+        F.SetHiding(false)
+        F.SetRanked(true)
+    end
+    -- The same start each time: a flyout of three on button 9 (A), an ability alone on button 10, a flyout of two on
+    -- button 11 (B); none open, nothing carried, the settings as shipped, and no flyout with a word of its own.
+    local function start()
+        W.combat, W.guard, W.cursor, W.under = false, nil, nil, nil
+        shipped()
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+        W.placed[9], W.placed[10], W.placed[11] = 9801, 9850, 9860
+        for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+        F.Apply()
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+        stack("ActionButton11", 9861)
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        rebound()
+        for _ = 1, 4 do flushAll() end
+        return F.At("ActionButton9"), F.At("ActionButton11")
+    end
+    local function unitOf(name) return select(2, F.At(name)) end
+    local function openOn()
+        for _, unit in ipairs(F.Units()) do
+            if unit.menu:IsShown() then return unit.host and unit.host:GetName() or "no button" end
+        end
+        return "none"
+    end
+    -- what the secure code was told of a setting for the flyout on a button
+    local function told(name, button) return root().attrs[name .. unitOf(button).index] end
+    local function fight(on)
+        if on then
+            W.guard = true
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+            flushAll()
+        else
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 6 do flushAll() end
+            W.guard = nil
+        end
+    end
+    local function ids(flyout)
+        local out = {}
+        for i, one in ipairs(flyout.entries) do out[i] = tostring(one.id) end
+        return table.concat(out, " ")
+    end
+    local laid = 0
+    F.Watch(function(what)
+        if what == "laid" then laid = laid + 1 end
+    end)
+
+    local a, b = start()
+    local none = a.sets == nil and b.sets == nil
+    for _, key in ipairs(F.SETS) do none = none and F.Own(a, key) == nil and F.Own(b, key) == nil end
+    check(none and told("away", "ActionButton9") == nil and told("autoclose", "ActionButton9") == nil,
+        "as shipped no flyout has a word of its own, and each goes by the setting for every flyout")
+
+    -- A's own words on the five the secure code reads where a flyout is open: told for A alone, nothing laid out
+    laid = 0
+    check(F.SetSets(a, { away = true, other = true, twice = true, hover = true, close = 3 }) == true,
+        "A given words of its own")
+    a, b = F.At("ActionButton9"), F.At("ActionButton11")
+    check(F.Away(a) and F.Other(a) and F.Twice(a) and F.Hover(a) and F.CloseAfter(a) == 3
+        and not F.Away(b) and not F.Other(b) and not F.Twice(b) and not F.Hover(b) and F.CloseAfter(b) == nil
+        and not F.Away() and not F.Other() and F.CloseAfter() == nil,
+        "they are A's alone: B and the setting for every flyout are as they were")
+    check(told("away", "ActionButton9") == true and told("other", "ActionButton9") == true
+        and told("twice", "ActionButton9") == true and told("hover", "ActionButton9") == true
+        and told("autoclose", "ActionButton9") == 30 and told("away", "ActionButton11") == nil
+        and told("other", "ActionButton11") == nil and told("twice", "ActionButton11") == nil
+        and told("hover", "ActionButton11") == nil and told("autoclose", "ActionButton11") == nil and laid == 0,
+        ("the secure code is told them for A alone, and nothing is laid out for them (%d layouts)"):format(laid))
+
+    -- a click elsewhere shuts A, and leaves B open: out of a fight and in one
+    for _, inFight in ipairs({ false, true }) do
+        if inFight then fight(true) end
+        mousePress(nine, "LeftButton")
+        local aOpen = openOn()
+        mousePress(nil, "LeftButton")
+        local aAfter = openOn()
+        mousePress(eleven, "LeftButton")
+        local bOpen = openOn()
+        mousePress(nil, "LeftButton")
+        local bAfter = openOn()
+        mousePress(eleven, "LeftButton")
+        if inFight then fight(false) end
+        check(aOpen == "ActionButton9" and aAfter == "none" and bOpen == "ActionButton11"
+            and bAfter == "ActionButton11",
+            ("%s, a click on the world shuts A and leaves B open: A %s then %s, B %s then %s"):format(
+            inFight and "in a fight" or "out of a fight", aOpen, aAfter, bOpen, bAfter))
+    end
+    -- left open, A closes after its own three seconds, and B stays open
+    W.under = nil
+    tap("9")
+    driverPass(20)
+    local aTimed = openOn()
+    tap("-")
+    driverPass(40)
+    local bTimed = openOn()
+    tap("-")
+    check(aTimed == "none" and bTimed == "ActionButton11",
+        ("left open with the mouse away, A closes after its own time and B stays open: %s, %s"):format(aTimed, bTimed))
+    -- another ability's key shuts A, and leaves B open
+    tap("9")
+    tap("0")
+    local aOther = openOn()
+    tap("-")
+    tap("0")
+    local bOther = openOn()
+    tap("-")
+    check(aOther == "none" and bOther == "ActionButton11",
+        ("another ability's key shuts A and leaves B open: %s, %s"):format(aOther, bOther))
+    -- its key pressed again casts the last one used from A; from B it shuts it
+    tap("9")
+    tap("2")
+    tap("9")
+    local againA = tostring(GetBindingAction("9", true))
+    local casts = #W.casts
+    tap("9")
+    local aAgain, aCast = openOn(), W.casts[casts + 1]
+    tap("-")
+    tap("2")
+    tap("-")
+    local againB = tostring(GetBindingAction("-", true))
+    tap("-")
+    check(againA:find("FallensFlyoutsEntry", 1, true) ~= nil and aAgain == "none" and aCast == "spell:9802"
+        and againB:find("FallensFlyoutsOpener", 1, true) ~= nil and openOn() == "none",
+        ("its key again casts the last one used from A (%s, %s), and shuts B (%s)"):format(againA, tostring(aCast),
+        againB))
+    -- the mouse onto B's button opens nothing; onto A's, A
+    W.under = nil
+    mouseEnter(eleven)
+    local bHover = openOn()
+    mouseEnter(nine)
+    local aHover = openOn()
+    F.Shut()
+    W.under = nil
+    check(bHover == "none" and aHover == "ActionButton9",
+        ("the mouse moved onto B's button opens nothing, onto A's it opens A: %s, %s"):format(bHover, aHover))
+
+    -- the keys on A's icons hidden, B's shown; nothing laid out for it
+    laid = 0
+    F.SetSets(a, { keys = false })
+    local ua, ub = unitOf("ActionButton9"), unitOf("ActionButton11")
+    check(entry(ua.index, 1).key.text == "" and entry(ub.index, 1).key.text == "1" and laid == 0,
+        ("A's icons show no keys, B's do, and nothing is laid out for it (%s, %s, %d layouts)"):format(
+        tostring(entry(ua.index, 1).key.text), tostring(entry(ub.index, 1).key.text), laid))
+    -- A half again as large, its words at the bar's size; B as it was
+    F.SetSets(a, { size = 1.5 })
+    ua, ub = unitOf("ActionButton9"), unitOf("ActionButton11")
+    check(math.abs(ua.menu:GetScale() / ub.menu:GetScale() - 1.5) < 0.001
+        and math.abs(entry(ua.index, 1).count:GetTextScale() - 1 / 1.5) < 0.001
+        and entry(ub.index, 1).count:GetTextScale() == 1 and F.Size(a) == 1.5 and F.Size() == 1,
+        ("A drawn half again as large as B, its words at the bar's size: %.2f"):format(
+        ua.menu:GetScale() / ub.menu:GetScale()))
+    -- A with no background, then a faint one; B's whole
+    local function strip(unit)
+        local shown = false
+        for _, key in ipairs({ "first", "last", "upright", "level" }) do
+            shown = shown or unit.strip[key]:IsShown()
+        end
+        return shown, unit.strip.first:GetAlpha()
+    end
+    F.SetSets(a, { back = 0 })
+    ua, ub = unitOf("ActionButton9"), unitOf("ActionButton11")
+    local aBare, bBack = strip(ua), strip(ub)
+    F.SetSets(a, { back = 0.5 })
+    ua, ub = unitOf("ActionButton9"), unitOf("ActionButton11")
+    local aShown, aAlpha = strip(ua)
+    local _, bAlpha = strip(ub)
+    check(not aBare and bBack and aShown and aAlpha == 0.5 and bAlpha == 1,
+        "A with no background, then one at half its opacity; B's as it was")
+
+    -- an item B has none of: B leaves it out on its own word; A goes by the setting for every flyout
+    W.bags = {}
+    W.cursor = { "item", 601 }
+    fire("ACTIONBAR_SHOWGRID")
+    local tab = tabOf("ActionButton11")
+    tab.scripts.OnReceiveDrag(tab)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    b = F.At("ActionButton11")
+    local kept = ids(b)
+    F.SetSets(b, { hide = true })
+    b = F.At("ActionButton11")
+    check(kept == "9860 9861 601" and ids(b) == "9860 9861" and not F.Hiding() and F.Hiding(b),
+        ("B, told to, leaves out an item of none, which it held, grayed: %s, then %s"):format(kept, ids(b)))
+    -- ranks of one spell: A's left as placed on its own word, B's in rank order as every flyout's
+    F.SetSets(a, { ranks = false })
+    W.ranks = { [9803] = { "Mend", 1 }, [9802] = { "Mend", 2 }, [9861] = { "Heal", 1 }, [9860] = { "Heal", 2 } }
+    F.Apply()
+    a, b = F.At("ActionButton9"), F.At("ActionButton11")
+    check(ids(a) == "9801 9802 9803" and ids(b) == "9861 9860",
+        ("A's ranks as placed, B's in rank order: %s, %s"):format(ids(a), ids(b)))
+    W.ranks = nil
+    F.Apply()
+
+    -- "Default": back to the setting for every flyout, which it follows from then on; an own word stands over it
+    a, b = F.At("ActionButton9"), F.At("ActionButton11")
+    F.SetSets(a, { away = F.DEFAULT })
+    local back = F.Own(a, "away") == nil and not F.Away(a)
+    F.SetAway(true)
+    local both = F.Away(a) and F.Away(b) and told("away", "ActionButton9") == true
+        and told("away", "ActionButton11") == true
+    F.SetSets(b, { away = false })
+    check(back and both and F.Away(a) and not F.Away(b) and F.Away() and told("away", "ActionButton11") == nil,
+        "Default goes by the setting for every flyout, as it changes; a flyout's own Off stands over it")
+    F.SetAway(false)
+    -- in a fight nothing is changed
+    W.combat = true
+    local refused, why = F.SetSets(a, { twice = false })
+    W.combat = false
+    check(refused == false and why ~= nil and F.Twice(F.At("ActionButton9")), "in a fight it is not changed")
+    -- the status report names each flyout's own
+    check(NS.FeedbackUI.Text(false):find("its own settings: hover true", 1, true) ~= nil,
+        "the status report names a flyout's own words on the settings")
+
+    -- ITS WINDOW. The Advanced side: a drop down for each, "Default" first, naming what the setting for every flyout
+    -- gives now; set at Okay, Cancel leaving it.
+    a = start()
+    shipped()
+    F.SetAway(true)
+    rightClick(nine)
+    local window = W.frames.FallensFlyoutsIconPopup
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    local adv = Icon.advanced
+    local away, twice, size, close = adv.sets.away, adv.sets.twice, adv.sets.size, adv.sets.close
+    check(#away.rows == 3 and away.rows[1].label == "Default (On)" and away.rows[2].label == "On"
+        and away.rows[3].label == "Off" and away.Text.text == "Default (On)" and adv.labels.away.text
+        == "Click elsewhere:",
+        "Click elsewhere: Default first, naming the setting for every flyout as it is now, then On and Off: "
+        .. tostring(away.rows[1].label))
+    check(#size.rows == 17 and size.rows[1].label == "Default (100%)" and size.rows[2].label == "50%"
+        and size.rows[17].label == "200%" and #close.rows == 7 and close.rows[1].label == "Default (Off)"
+        and close.rows[2].label == "Off" and close.rows[3].label == "1 sec" and close.rows[7].label == "5 sec",
+        "a size from 50% to 200%, and a time from Off to five seconds, each after its Default")
+    local labels = {}
+    for _, spec in ipairs(Icon.SET_SPECS) do labels[#labels + 1] = adv.labels[spec.key].text end
+    check(table.concat(labels, " | ") == "On mouseover: | Its key again: | Click elsewhere: | Another ability's key: | "
+        .. "Left open: | Size: | Background: | Keys on icons: | Items I have none of: | Spell ranks:",
+        "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
+    away.rows[3].pick()
+    window:CancelButton_OnClick()
+    local cancelled = F.Own(F.At("ActionButton9"), "away") == nil
+    rightClick(nine)
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    away.rows[3].pick()
+    size.rows[12].pick()
+    window:OkayButton_OnClick()
+    flushAll()
+    a = F.At("ActionButton9")
+    check(cancelled and F.Own(a, "away") == false and not F.Away(a) and F.Away() and F.Size(a) == 1.5,
+        "Off and 150% picked: Cancel leaves it, Okay makes them this flyout's own")
+    rightClick(nine)
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    local shows = away.Text.text == "Off" and size.Text.text == "150%"
+    away.rows[1].pick()
+    window:OkayButton_OnClick()
+    flushAll()
+    a = F.At("ActionButton9")
+    check(shows and F.Own(a, "away") == nil and F.Away(a) and F.Size(a) == 1.5,
+        "opened again it shows them; Default picked, it goes by the setting for every flyout again")
+    -- its key pressed again for the last one used asks first, saying in red what it costs, as its box does
+    rightClick(nine)
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    twice.rows[3].pick()
+    local asked = twice.Text.text == "Default (Shuts it)"
+    acceptPopup()
+    local took = twice.Text.text == "Casts the last used"
+    -- and a flyout whose key casts its icons in turn has none: the drop down goes out while that box is ticked
+    local order = adv.order
+    order.checked = true
+    order.scripts.OnClick(order)
+    local out = not twice:IsEnabled()
+    order.checked = false
+    order.scripts.OnClick(order)
+    window:OkayButton_OnClick()
+    flushAll()
+    check(asked and took and out and twice:IsEnabled() and F.Twice(F.At("ActionButton9")) and not F.Twice(),
+        ("its key again asks first, then is this flyout's; while its key casts its icons in turn it cannot be picked "
+        .. "(%s %s %s %s %s %s)"):format(tostring(asked), tostring(took), tostring(out), tostring(twice:IsEnabled()),
+        tostring(F.Twice(F.At("ActionButton9"))), tostring(F.Twice())))
+    check(adv.only.text:find("For this flyout only.", 1, true) ~= nil,
+        "the side says first that all of it is this flyout's own: " .. adv.only.text)
+
+    -- as before this
+    start()
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9], W.placed[10], W.placed[11] = false, false, false
+    for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    W.bags = nil
     if not hadPlaced then W.placed = nil end
 end
 

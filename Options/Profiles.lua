@@ -594,12 +594,19 @@ do
         local unit = F.UnitOf(flyout)
         local shape = unit and (unit.radial and "around its button" or ("opens " .. tostring(unit.side) .. ", runs "
             .. tostring(unit.way))) or "not laid out"
-        return ("%s: led by %s; %d icons (%s); %s%s%s%s%s"):format(tostring(flyout.host ~= "" and flyout.host or "?"),
+        -- its own words on the settings for every flyout, from its Advanced side
+        local sets = {}
+        for _, key in ipairs(F.SETS or {}) do
+            local value = F.Own(flyout, key)
+            if value ~= nil then sets[#sets + 1] = key .. " " .. tostring(value) end
+        end
+        return ("%s: led by %s; %d icons (%s); %s%s%s%s%s%s"):format(tostring(flyout.host ~= "" and flyout.host or "?"),
             lead, #F.Full(flyout), table.concat(kinds, ", "), shape,
             own > 0 and ("; " .. own .. " own keys") or "",
             flyout.auto and ("; fills itself (" .. tostring(flyout.auto) .. ")") or "",
             F.Sleeps(flyout) and "; on another page of its bar" or "",
-            F.InOrder(flyout) and "; its key casts its icons in turn" or "")
+            F.InOrder(flyout) and "; its key casts its icons in turn" or "",
+            #sets > 0 and ("; its own settings: " .. table.concat(sets, ", ")) or "")
     end
 
     -- Everything, line by line. `cut`, for a link that would be too long (FB.Link): "addons", the other addons
