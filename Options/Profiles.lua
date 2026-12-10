@@ -22,10 +22,27 @@ local EDGE, GAP, LINE = 16, 8, 22
 -- from the page's top and bottom; and how far a turn of the wheel goes where the game's bar is missing
 local BAR_ROOM, BAR_GAP, BAR_INSET, WHEEL = 24, 8, 4, 30
 -- floors: each grows to the text it holds
-local BUTTON_FLOOR, CHROME = 70, 40
+local DROP_FLOOR, BUTTON_FLOOR, CHROME = 200, 70, 40
 
 local TEXT = {
     general = "General",
+    -- His words (2026-12-10), of what a profile is for: "we need to make clear exactly what it's for, which as far as i
+    -- understand is just for saving default behavior???" It holds the settings on this page alone.
+    head = "Profile",
+    intro = "A profile is a set of the settings on this page. Each character uses one. Flyouts are not in profiles: "
+        .. "they are on the Your Flyouts page.",
+    own = "%s (this character)",
+    class = "%s (this class)",
+    all = "%s (every character)",
+    onlyMe = "Only this character uses it.",
+    users = "Used by %s.",
+    askNew = "Name the new profile. Its settings start as shipped.",
+    askCopy = "Name the new profile. It starts with this one's settings.",
+    askRename = "A new name for the profile %s.",
+    askDelete = "Delete the profile %s? Characters on it go back to their own.",
+    askReset = "Put every setting of the profile %s back as shipped?",
+    askCopyFrom = "Replace the settings of %s with those of %s?",
+    noOthers = "There is no other profile to copy from.",
     -- the home page: what a flyout is made and kept with, and where the rest is
     homeIntro = "General holds the settings for every flyout. Your Flyouts lists each flyout you have made, to put "
         .. "on a bar from there.",
@@ -61,6 +78,46 @@ local panel, category, home
 
 local Warn = ns.Warn
 
+-- a name popup's box, under whichever name this client gives it
+local function Box(dialog)
+    if dialog.GetEditBox then return dialog:GetEditBox() end
+    local name = dialog.GetName and dialog:GetName()
+    return dialog.EditBox or dialog.editBox or (name and _G[name .. "EditBox"])
+end
+
+-- a refused name keeps the box open
+local function Named(dialog, data)
+    local box = Box(dialog)
+    local name, why = data.run(box and box:GetText())
+    if name then return false end
+    Warn(why)
+    return true
+end
+
+StaticPopupDialogs.FALLENSFLYOUTS_NAME = {
+    text = "%s",
+    button1 = OKAY,
+    button2 = CANCEL,
+    hasEditBox = 1,
+    maxLetters = 32,
+    timeout = 0,
+    whileDead = 1,
+    hideOnEscape = 1,
+    preferredIndex = 3,
+    OnShow = function(self, data)
+        local box = Box(self)
+        if not box then return end
+        box:SetText(data and data.start or "")
+        box:HighlightText()
+    end,
+    OnAccept = Named,
+    EditBoxOnEnterPressed = function(self, data)
+        local dialog = self:GetParent()
+        if not Named(dialog, data) then dialog:Hide() end
+    end,
+    EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
+}
+
 StaticPopupDialogs.FALLENSFLYOUTS_CONFIRM = {
     text = "%s",
     button1 = YES,
@@ -75,6 +132,79 @@ StaticPopupDialogs.FALLENSFLYOUTS_CONFIRM = {
     end,
 }
 
+local function AskName(text, start, run)
+    StaticPopup_Show("FALLENSFLYOUTS_NAME", text, nil, { start = start, run = run })
+end
+
+local function Confirm(text, run)
+    StaticPopup_Show("FALLENSFLYOUTS_CONFIRM", text, nil, run)
+end
+
+function UI.Label(entry)
+    if entry.kind == "own" then return TEXT.own:format(entry.name) end
+    if entry.kind == "class" then return TEXT.class:format(entry.name) end
+    if entry.kind == "all" then return TEXT.all:format(entry.name) end
+    return entry.name
+end
+
+local function IsOn(name) return name == P.Profile() end
+
+function UI.Pick(name)
+    local ok, why = P.UseProfile(name)
+    if not ok then Warn(why) end
+end
+
+-- the rows: every character's three, then the rest
+function UI.Fill(_, root)
+    for _, entry in ipairs(P.ProfileNames()) do
+        root:CreateRadio(UI.Label(entry), IsOn, UI.Pick, entry.name)
+    end
+end
+
+-- every made profile but the one in use
+local function Others()
+    local out = {}
+    for _, entry in ipairs(P.ProfileNames()) do
+        if entry.made and entry.name ~= P.Profile() then out[#out + 1] = entry end
+    end
+    return out
+end
+
+local function CopyFromMenu(owner)
+    local others = Others()
+    if #others == 0 then return Warn(TEXT.noOthers) end
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        for _, entry in ipairs(others) do
+            root:CreateButton(UI.Label(entry), function()
+                Confirm(TEXT.askCopyFrom:format(P.Profile(), entry.name),
+                    function() return P.CopyProfileFrom(entry.name) end)
+            end)
+        end
+    end)
+end
+
+local BUTTONS = {
+    { key = "new", label = "New", tip = "A new profile for this character, every setting as shipped.",
+        run = function() AskName(TEXT.askNew, "", function(text) return P.NewProfile(text, false) end) end },
+    { key = "copy", label = "Copy", tip = "A new profile that starts with this one's settings.",
+        run = function() AskName(TEXT.askCopy, "", function(text) return P.NewProfile(text, true) end) end },
+    { key = "from", label = "Copy From", tip = "Replaces this profile's settings with another profile's.",
+        run = CopyFromMenu },
+    { key = "rename", label = "Rename", tip = "Renames the profile in use.",
+        run = function()
+            local old = P.Profile()
+            AskName(TEXT.askRename:format(old), old, function(text) return P.RenameProfile(old, text) end)
+        end },
+    { key = "delete", label = "Delete",
+        tip = "Deletes the profile in use. Characters on it go back to their own.",
+        run = function()
+            local old = P.Profile()
+            Confirm(TEXT.askDelete:format(old), function() return P.DeleteProfile(old) end)
+        end },
+    { key = "reset", label = "Reset", tip = "Puts every setting of the profile in use back as shipped.",
+        run = function() Confirm(TEXT.askReset:format(P.Profile()), function() return P.ResetProfile() end) end },
+}
+
 local function ShowTip(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(self.label)
@@ -84,8 +214,30 @@ end
 
 local function HideTip() GameTooltip:Hide() end
 
+-- wide enough for the longest row
+local function DropWidth()
+    local widest = 0
+    for _, entry in ipairs(P.ProfileNames()) do
+        panel.measure:SetText(UI.Label(entry))
+        widest = math.max(widest, panel.measure:GetStringWidth() or 0)
+    end
+    return math.max(DROP_FLOOR, widest + CHROME)
+end
+
 function UI.Refresh()
     if not (panel and panel.built) then return end
+    local active = P.Profile()
+    panel.dropdown:SetWidth(DropWidth())
+    panel.dropdown:GenerateMenu()
+    local users = P.ProfileUsers(active)
+    if #users > 1 then
+        panel.users:SetText(TEXT.users:format(table.concat(users, ", ")))
+    else
+        panel.users:SetText(TEXT.onlyMe)
+    end
+    panel.rename:SetEnabled(P.ProfileKind(active) == nil)
+    panel.delete:SetEnabled(active ~= P.Own())
+    -- the size and the background belong to the profile in use
     local F = ns.Flyouts
     local percent = math.floor(F.Size() * 100 + 0.5)
     panel.syncing = true
@@ -202,6 +354,28 @@ function UI.Build()
     ns.Start()
     -- everything the page holds hangs on this, and scrolls with it
     local content = Scroller(panel)
+    local head = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    head:SetPoint("TOPLEFT", content, "TOPLEFT", EDGE, -EDGE)
+    head:SetText(TEXT.head)
+    local intro = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    intro:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -GAP)
+    intro:SetPoint("RIGHT", content, "RIGHT", -EDGE, 0)
+    intro:SetJustifyH("LEFT")
+    intro:SetText(TEXT.intro)
+    panel.intro = intro
+    panel.measure = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    panel.measure:Hide()
+
+    local dropdown = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
+    dropdown:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -GAP * 2)
+    dropdown:SetWidth(DropWidth())
+    dropdown:SetupMenu(UI.Fill)
+    panel.dropdown = dropdown
+
+    local users = content:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+    users:SetPoint("TOPLEFT", dropdown, "BOTTOMLEFT", 0, -GAP)
+    users:SetJustifyH("LEFT")
+    panel.users = users
 
     local function Make(spec)
         local button = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
@@ -214,8 +388,19 @@ function UI.Build()
         panel[spec.key] = button
         return button
     end
+    local last
+    for _, spec in ipairs(BUTTONS) do
+        local button = Make(spec)
+        if last then
+            button:SetPoint("LEFT", last, "RIGHT", GAP / 2, 0)
+        else
+            button:SetPoint("TOPLEFT", users, "BOTTOMLEFT", 0, -GAP * 2)
+        end
+        last = button
+    end
+
     local sizeHead = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    sizeHead:SetPoint("TOPLEFT", content, "TOPLEFT", EDGE, -EDGE)
+    sizeHead:SetPoint("TOPLEFT", panel.new, "BOTTOMLEFT", 0, -GAP * 3)
     sizeHead:SetText(TEXT.sizeHead)
     -- the size, and beside it a button for the bar's own icon size
     local sizeLabel
@@ -551,6 +736,9 @@ do
         Add(("Input: %s%s"):format(F.PadInUse() and "a controller" or "mouse and keyboard",
             pad and ", controller support on" or ""))
         Add(("Bars locked: %s"):format(F.BarsLocked() and "yes" or "no"))
+        local NAME_OF = { own = "this character's own", class = "this class's", all = "every character's" }
+        Add(("Profile: %s, of %d"):format(NAME_OF[P.ProfileKind(P.Profile()) or ""] or "one named by the player",
+            #P.ProfileNames()))
         local changed = Changed()
         Add("Settings changed: " .. (#changed > 0 and table.concat(changed, "; ") or "none, all as shipped"))
         local list = F.List() or {}

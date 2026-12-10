@@ -10,12 +10,19 @@ local _, ns = ...
 -- His words (2026-12-10): "what i really meant was like a grid of all your flyouts. and ability to have both
 -- general, and char specific, class specific", "would be cumbersome to make ppl decide this every time they make a
 -- flyout", and of the profiles this replaces: "im genuinely confused what our profiles even do".
--- The settings are the account's (each flyout keeps settings of its own besides).
+-- The settings are a profile's: a named set of the settings for every flyout, which each character picks (its own at
+-- first; its class's, everyone's, or one named). Flyouts are in no profile. His words (2026-12-10): "i think ppl asked
+-- for profiles awhile back so maybe should keep that in then... but we need to make clear exactly what it's for, which
+-- as far as i understand is just for saving default behavior???", and to that: "ok yes do that". Each flyout keeps
+-- settings of its own besides.
 local P = {}
 ns.Profiles = P
 
 local db, me
 local listeners = {}
+-- everyone's profile, the longest a name may be, and why a profile is not changed in a fight
+local ALL, NAME_MAX = "Default", 32
+local FIGHT = "Profiles change only out of a fight."
 -- this character's flyouts on its bars (what the rest of the addon calls the list), and the view of the settings
 -- it reads them through
 local list, view = {}, nil
@@ -37,6 +44,10 @@ end
 P.Copy = Copy
 
 local function Record() return db.chars[me.id] end
+-- the profile this character is on: its settings (and, for an older release, the flyouts it held before the list)
+local function Settings() return db.profiles[Record().profile] end
+-- A new profile. Its empty list of flyouts is for an older release of the addon, which drops a profile with none.
+local function Fresh() return { flyouts = {} } end
 
 -- a listener that fails is reported; the rest are still told
 local function Fire()
@@ -65,6 +76,145 @@ function P.Hints() return not (db and db.hintsOff) end
 function P.SetHints(on)
     if not db then return false end
     db.hintsOff = not on or nil
+    return true
+end
+-- Whether deleting a flyout asks first: for the whole account, as the hints are; on until its window's box says not.
+function P.DeleteAsks() return not (db and db.deleteAskOff) end
+function P.SetDeleteAsks(on)
+    if not db then return false end
+    db.deleteAskOff = not on or nil
+    return true
+end
+
+-- PROFILES: the settings for every flyout, by name. Each character is offered three, its own, its class's and
+-- everyone's, made at their first pick, and any the player named.
+function P.Profile() return Record().profile end
+local function Standard()
+    return { { name = P.Own(), kind = "own" }, { name = me.class, kind = "class" }, { name = ALL, kind = "all" } }
+end
+-- "own", "class" or "all" for this character's three
+function P.ProfileKind(name)
+    for _, entry in ipairs(Standard()) do
+        if entry.name == name then return entry.kind end
+    end
+end
+-- the three first, then the rest by name; each { name, kind, made }
+function P.ProfileNames()
+    local out, seen, rest = Standard(), {}, {}
+    for _, entry in ipairs(out) do
+        entry.made = db.profiles[entry.name] ~= nil
+        seen[entry.name] = true
+    end
+    for name in pairs(db.profiles) do
+        if not seen[name] then rest[#rest + 1] = name end
+    end
+    table.sort(rest, function(a, b) return a:lower() < b:lower() end)
+    for _, name in ipairs(rest) do out[#out + 1] = { name = name, made = true } end
+    return out
+end
+-- the characters on a profile, by name
+function P.ProfileUsers(name)
+    local out = {}
+    for _, record in pairs(db.chars) do
+        if type(record) == "table" and record.profile == name and record.name then out[#out + 1] = record.name end
+    end
+    table.sort(out)
+    return out
+end
+-- a trimmed name, or nil and why not
+function P.CheckProfileName(text, except)
+    local name = type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
+    if name == "" then return nil, "Type a name." end
+    if #name > NAME_MAX then return nil, ("Names are at most %d letters."):format(NAME_MAX) end
+    local low = name:lower()
+    for _, entry in ipairs(P.ProfileNames()) do
+        if entry.name ~= except and entry.name:lower() == low then return nil, "A profile has that name already." end
+    end
+    return name
+end
+-- the settings of the one in use, to start another with
+local function SettingsCopy()
+    local out = Fresh()
+    for key, value in pairs(Settings() or {}) do
+        if key ~= "flyouts" then out[key] = Copy(value) end
+    end
+    return out
+end
+function P.UseProfile(name)
+    if type(name) ~= "string" then return false end
+    if name == P.Profile() then return true end
+    if P.Busy() then return false, FIGHT end
+    if not db.profiles[name] then
+        -- one of the three, first picked: starts as the one in use
+        if not P.ProfileKind(name) then return false end
+        db.profiles[name] = SettingsCopy()
+        db.moved[name] = nil
+    end
+    Record().profile = name
+    Fire()
+    return true
+end
+-- copy: of the one in use, else every setting as shipped. In use at once.
+function P.NewProfile(text, copy)
+    if P.Busy() then return nil, FIGHT end
+    local name, why = P.CheckProfileName(text)
+    if not name then return nil, why end
+    db.profiles[name] = copy and SettingsCopy() or Fresh()
+    db.moved[name] = nil
+    P.UseProfile(name)
+    return name
+end
+function P.RenameProfile(old, text)
+    if P.Busy() then return nil, FIGHT end
+    if not db.profiles[old] then return nil, "No such profile." end
+    if P.ProfileKind(old) then return nil, "That profile keeps its name." end
+    local name, why = P.CheckProfileName(text, old)
+    if not name then return nil, why end
+    if name == old then return name end
+    db.profiles[name], db.profiles[old] = db.profiles[old], nil
+    -- characters on it follow at their next login
+    db.moved[old], db.moved[name] = name, nil
+    if Record().profile == old then Record().profile = name end
+    Fire()
+    return name
+end
+-- a character on it goes back to its own, so that one stays
+function P.DeleteProfile(name)
+    if P.Busy() then return false, FIGHT end
+    if not db.profiles[name] then return false, "No such profile." end
+    if name == P.Own() then return false, "This character's own profile stays. Reset puts its settings back." end
+    if name == P.Profile() then
+        db.profiles[P.Own()] = db.profiles[P.Own()] or Fresh()
+        Record().profile = P.Own()
+    end
+    db.profiles[name] = nil
+    db.moved[name] = nil
+    Fire()
+    return true
+end
+-- the one in use takes another's settings
+function P.CopyProfileFrom(name)
+    if P.Busy() then return false, FIGHT end
+    local from = db.profiles[name]
+    if not from or name == P.Profile() then return false, "No such profile." end
+    local into = Settings()
+    for key in pairs(into) do
+        if key ~= "flyouts" then into[key] = nil end
+    end
+    for key, value in pairs(from) do
+        if key ~= "flyouts" then into[key] = Copy(value) end
+    end
+    Fire()
+    return true
+end
+-- every setting of the one in use as shipped
+function P.ResetProfile()
+    if P.Busy() then return false, FIGHT end
+    local into = Settings()
+    for key in pairs(into) do
+        if key ~= "flyouts" then into[key] = nil end
+    end
+    Fire()
     return true
 end
 
@@ -230,8 +380,8 @@ local function Build()
         end
     end
     view = setmetatable({ flyouts = list }, {
-        __index = function(_, key) return db.settings[key] end,
-        __newindex = function(_, key, value) db.settings[key] = value end,
+        __index = function(_, key) return Settings()[key] end,
+        __newindex = function(_, key, value) Settings()[key] = value end,
     })
 end
 
@@ -284,12 +434,12 @@ function P.Reload()
     Fire()
 end
 
--- Profiles became the library (2026-12-10), once: each profile's flyouts are each a flyout of the library,
--- placed for every character that was on that profile where it stood, and listed by what it holds for the class
--- and the character the profile was of. The settings are those of the profile this character was on. The
--- profiles stay in the saved data as they were, for an older release of the addon to read.
+-- Profiles' flyouts became the list (2026-12-10), once: each profile's flyouts are each a flyout of the list, placed
+-- for every character that was on that profile where it stood, and listed by what it holds for the class and the
+-- character the profile was of. Each profile keeps its settings, and every character stays on the one it was on; the
+-- flyouts the profiles held stay in them as they were, for an older release of the addon to read.
 local function Migrate()
-    db.library, db.settings = {}, {}
+    db.library = {}
     local users, names = {}, {}
     for id, record in pairs(db.chars) do
         if type(record) == "table" and type(record.profile) == "string" then
@@ -331,10 +481,6 @@ local function Migrate()
             end
         end
     end
-    local from = db.profiles[Record().profile] or db.profiles[P.Own()]
-    for key, value in pairs(type(from) == "table" and from or {}) do
-        if key ~= "flyouts" then db.settings[key] = Copy(value) end
-    end
 end
 
 -- who: id (never repeats), name, realm, class, classToken
@@ -343,6 +489,7 @@ function P.Load(saved, who)
     if type(db.profiles) ~= "table" then db.profiles = {} end
     if type(db.chars) ~= "table" then db.chars = {} end
     if type(db.chars[who.id]) ~= "table" then db.chars[who.id] = {} end
+    if type(db.moved) ~= "table" then db.moved = {} end
     local record = Record()
     record.name, record.class, record.classToken = who.name, who.class, who.classToken
     -- a damaged profile is passed over
@@ -352,7 +499,34 @@ function P.Load(saved, who)
         end
     end
     if type(db.library) ~= "table" then Migrate() end
-    if type(db.settings) ~= "table" then db.settings = {} end
+    -- one saved with an empty realm: the name alone (after the list is made, whose places go by the old name)
+    local dashed = who.name .. " - "
+    if not who.realm and db.profiles[dashed] and not db.profiles[who.name] then
+        db.profiles[who.name], db.profiles[dashed] = db.profiles[dashed], nil
+        db.moved[dashed] = who.name
+    end
+    -- the profile it is on: a renamed one followed; a new character, or one whose profile is gone, its own
+    local name = record.profile
+    for _ = 1, 10 do
+        if name == nil or db.profiles[name] or not db.moved[name] then break end
+        name = db.moved[name]
+    end
+    if type(name) ~= "string" or not db.profiles[name] then name = P.Own() end
+    db.profiles[name] = db.profiles[name] or Fresh()
+    record.profile = name
+    -- The account's one set of settings, which the list had for a while before profiles were kept for them
+    -- (2026-12-10): what of it the profile in use has no word on is taken into it, once, and it goes.
+    if type(db.settings) == "table" then
+        local into = db.profiles[name]
+        for key, value in pairs(db.settings) do
+            if key == "deleteAskOff" then
+                db.deleteAskOff = db.deleteAskOff or value or nil
+            elseif key ~= "flyouts" and into[key] == nil then
+                into[key] = Copy(value)
+            end
+        end
+    end
+    db.settings = nil
     OneOfEachKind()
     Build()
     return view

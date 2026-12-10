@@ -38,10 +38,12 @@ end
 
 print("a new character")
 local lock = login("G1", "Fallen Guard", "Warlock", "WARLOCK")
-check(type(saved.library) == "table" and #saved.library == 0 and type(saved.settings) == "table"
-    and #lock.Data().flyouts == 0, "an empty list of flyouts, and the account's settings")
+check(type(saved.library) == "table" and #saved.library == 0 and lock.Profile() == "Fallen Guard - Realm"
+    and type(saved.profiles["Fallen Guard - Realm"]) == "table" and #lock.Data().flyouts == 0,
+    "an empty list of flyouts, and a profile of its own for the settings")
 lock.Data().size = 1.2
-check(saved.settings.size == 1.2 and lock.Data().size == 1.2, "a setting is the account's")
+check(saved.profiles["Fallen Guard - Realm"].size == 1.2 and lock.Data().size == 1.2 and saved.settings == nil,
+    "a setting is the profile's")
 local fear = made(lock, "spell", 5782)
 check(#saved.library == 0 and #lock.Library() == 1 and type(fear.uid) == "string" and fear.class == "WARLOCK"
     and fear.owner == "G1", "a flyout made on the bars is taken into the list, with a name of its own and whose it is")
@@ -111,7 +113,13 @@ check(lock.Placed(mine) and mine.host == "ActionButton1" and mine.owner == "A" a
     "on its character's bars where it stood, that character's")
 check(saved.chars.B.placed[shared.uid] and saved.chars.C.placed[shared.uid] and shared.class == "DEATHKNIGHT",
     "one two characters shared is placed for both, of their class")
-check(saved.settings.size == 1.3, "the settings are those of the profile this character was on")
+check(lock.Data().size == 1.3 and lock.Profile() == "Fallen Guard - Realm",
+    "each character keeps the profile it was on, and its settings")
+do
+    local two = login("B", "Fallen Bull", "Death Knight", "DEATHKNIGHT")
+    check(two.Profile() == "Shared" and two.Data().size == 0.9, "another on a profile it shared keeps that one's")
+    lock = login("A", "Fallen Guard", "Warlock", "WARLOCK")
+end
 check(saved.profiles["Fallen Guard - Realm"].flyouts[1].uid == nil and saved.profiles.Shared.size == 0.9,
     "the profiles are left as they were, for an older release to read")
 check(saved.profiles.Broken == nil, "a damaged profile is passed over")
@@ -151,9 +159,9 @@ check(drinks == 2 and named and named.icon == 132794 and named.sets.size == 1.3
 print("damaged data")
 saved.library[#saved.library + 1] = "text"
 saved.library[#saved.library + 1] = { main = { kind = "spell", id = 1 } }
-saved.settings, saved.chars.A = 5, nil
+saved.chars.A = nil
 lock = login("A", "Fallen Guard", "Warlock", "WARLOCK")
-check(#saved.library == 5 and type(saved.settings) == "table" and type(saved.chars.A) == "table",
+check(#saved.library == 5 and saved.settings == nil and type(saved.chars.A) == "table",
     "what is damaged is dropped or made again")
 
 print("a client that gives no realm")
@@ -165,6 +173,54 @@ check(plain.Own() == "Fallen Naturalist" and #plain.Data().flyouts == 1 and save
     "its own profile, saved with a dangling dash, is its own: its flyout is on its bars")
 check(plain.Token("Death Knight") == "DEATHKNIGHT" and plain.Token("Shared") == nil,
     "a class's word from its name in the client's language; none for another word")
+
+print("profiles: the settings for every flyout, one for each character, made at its first pick")
+-- His words (2026-12-10): "i think ppl asked for profiles awhile back so maybe should keep that in then... but we need
+-- to make clear exactly what it's for, which as far as i understand is just for saving default behavior???"
+do
+    saved = {}
+    local lockP = login("G1", "Fallen Guard", "Warlock", "WARLOCK")
+    local fear = made(lockP, "spell", 5782)
+    lockP.Data().size = 1.4
+    lockP.Sync()
+    local names = {}
+    for _, entry in ipairs(lockP.ProfileNames()) do names[#names + 1] = entry.name .. (entry.made and "" or "?") end
+    check(table.concat(names, ", ") == "Fallen Guard - Realm, Warlock?, Default?",
+        "offered its own, its class's and everyone's: " .. table.concat(names, ", "))
+    check(lockP.UseProfile("Warlock") and lockP.Profile() == "Warlock" and lockP.Data().size == 1.4
+        and #lockP.Data().flyouts == 1 and lockP.Data().flyouts[1] == fear,
+        "the class's, first picked, starts as the one in use; the flyouts on the bars stay as they are")
+    lockP.Data().size = 0.8
+    local other = login("G2", "Fallen Soul", "Warlock", "WARLOCK")
+    check(other.Profile() == "Fallen Soul - Realm" and other.Data().size == nil and #other.Data().flyouts == 0,
+        "another of the class starts on its own, every setting as shipped")
+    check(other.UseProfile("Warlock") and other.Data().size == 0.8, "and picked, the class's is shared")
+    local busy = true
+    other.Busy = function() return busy end
+    check(not other.UseProfile("Default") and other.Profile() == "Warlock", "no profile change in a fight")
+    busy = false
+    check(other.NewProfile("Raids", true) == "Raids" and other.Data().size == 0.8, "a new one, copied")
+    check(other.RenameProfile("Raids", "Dungeons") == "Dungeons" and other.Profile() == "Dungeons",
+        "renamed, and still in use")
+    check(other.ResetProfile() and other.Data().size == nil, "Reset puts every setting back as shipped")
+    check(other.CopyProfileFrom("Warlock") and other.Data().size == 0.8, "Copy From takes another's settings")
+    check(other.DeleteProfile("Dungeons") and other.Profile() == "Fallen Soul - Realm" and saved.profiles.Dungeons == nil,
+        "deleted, its character goes back to its own")
+    check(not other.DeleteProfile("Fallen Soul - Realm"), "a character's own profile stays")
+    check(other.ProfileUsers("Warlock")[1] == "Fallen Guard", "who uses a profile is told")
+    check(saved.profiles.Warlock.flyouts and #saved.profiles.Warlock.flyouts == 0,
+        "a profile keeps an empty list of flyouts, for an older release, which drops one with none")
+end
+
+print("the account's one set of settings, from before profiles were kept for them")
+do
+    saved = { library = {}, settings = { size = 1.5, hover = true, deleteAskOff = true },
+        profiles = { ["Fallen Guard - Realm"] = { flyouts = {}, size = 1.1 } },
+        chars = { G1 = { profile = "Fallen Guard - Realm", name = "Fallen Guard", class = "Warlock" } } }
+    local P = login("G1", "Fallen Guard", "Warlock", "WARLOCK")
+    check(P.Data().size == 1.1 and P.Data().hover == true and not P.DeleteAsks() and saved.settings == nil,
+        "taken into the profile in use where it had no word of its own, once; asking before a delete, the account's")
+end
 
 print("a code of flyouts: to another computer or another player")
 -- His words (2026-12-10): one player asked for "some way to be able to use the same flyouts when they log into same

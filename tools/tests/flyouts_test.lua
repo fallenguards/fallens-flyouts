@@ -4544,6 +4544,40 @@ do
     check(general ~= nil, "it has General")
 end
 
+print("profiles: the settings for every flyout, on the General page")
+-- His words (2026-12-10): "i think ppl asked for profiles awhile back so maybe should keep that in then... but we need
+-- to make clear exactly what it's for, which as far as i understand is just for saving default behavior???"
+login("Player-1-0000000A")
+do
+    NS.ProfileUI.Build()
+    NS.ProfileUI.Refresh()
+    local panel = NS.ProfileUI.panel
+    check(panel.intro.text == "A profile is a set of the settings on this page. Each character uses one. Flyouts are "
+        .. "not in profiles: they are on the Your Flyouts page.", "the page says what a profile holds, and what not")
+    check(reads() == "Tester A - Realm (this character)" and panel.dropdown.rows[2].label == "MAGE (this class)"
+        and panel.dropdown.rows[3].label == "Default (every character)", "a character is on its own, offered the three")
+    local flyouts = #NS.Flyouts.List()
+    NS.Flyouts.SetSize(1.4)
+    flushAll()
+    check(pick("MAGE (this class)") and NS.Flyouts.Size() == 1.4 and #NS.Flyouts.List() == flyouts,
+        "the class's, first picked, starts with the settings in use; the flyouts on the bars stay as they are")
+    login("Player-1-0000000B")
+    check(NS.Flyouts.Size() == 1 and NS.Profiles.Profile() == "Tester B - Realm",
+        "another of the class starts on its own, as shipped")
+    NS.ProfileUI.Build()
+    NS.ProfileUI.Refresh()
+    check(pick("MAGE (this class)") and NS.Flyouts.Size() == 1.4, "and picked, the class's settings are shared")
+    pick("Tester B - Realm (this character)")
+    login("Player-1-0000000A")
+    NS.ProfileUI.Build()
+    NS.ProfileUI.Refresh()
+    pick("Tester A - Realm (this character)")
+    NS.Profiles.DeleteProfile("MAGE")
+    NS.Flyouts.SetSize(1)
+    flushAll()
+    check(NS.Profiles.Profile() == "Tester A - Realm" and NS.Flyouts.Size() == 1, "back on its own, as it was")
+end
+
 print("profiles from before become Your Flyouts, once")
 do
     local kept = FallensFlyoutsDB
@@ -4573,13 +4607,15 @@ do
         .host == "ActionButton4", "on the character of its profile, where it stood")
     check(db.chars["Player-1-00000002"].placed[shared.uid] ~= nil and db.chars["Player-1-00000003"].placed[shared.uid]
         ~= nil, "one of a profile two characters shared is placed for both")
-    check(db.settings.size == 1.3 and NS.Flyouts.Size() == 1.3, "the settings are those of this character's profile")
+    check(NS.Profiles.Profile() == "Tester 1 - Realm" and NS.Flyouts.Size() == 1.3 and db.settings == nil,
+        "each character keeps the profile it was on, and its settings")
     check(db.profiles["Tester 1 - Realm"].flyouts[1].uid == nil and db.profiles.Shared.flyouts[1].host == "ActionButton6",
         "the profiles stay as they were, for an older release to read")
     check(NS.Profiles.Scope(own) == "class" and own.class == "DRUID" and NS.Profiles.Scope(shared) == "general",
         "a flyout of spells is the class's, one of items every character's")
     login("Player-1-00000002", "DRUID")
     check(#FallensFlyoutsDB.library == 2 and NS.Profiles.Placed(shared), "it is done once; the next character has its own")
+    check(NS.Profiles.Profile() == "Shared" and NS.Flyouts.Size() == 0.8, "and the settings of the profile it was on")
     FallensFlyoutsDB = kept
     login("Player-1-0000000A")
 end
