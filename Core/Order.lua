@@ -109,6 +109,11 @@ local function Arm(caster, entry)
     for _, name in ipairs(ATTRS) do caster:SetAttribute(name, nil) end
     if entry then caster:SetAttribute(attribute, casts) end
 end
+-- the caster and the button its bar button's click is handed to (Caster), each set the same
+local function ArmBoth(unit, entry)
+    Arm(unit.caster, entry)
+    if unit.clicker then Arm(unit.clicker, entry) end
+end
 
 -- What the key casts, worked out again out of a fight and set where it changed; `fresh`: set whatever it was.
 local function Next(unit, fresh)
@@ -119,7 +124,7 @@ local function Next(unit, fresh)
     local entry = i and flyout.entries[i]
     if not fresh and i == turn.pick and entry == turn.armed then return end
     turn.pick, turn.armed = i, entry
-    Arm(unit.caster, entry)
+    ArmBoth(unit, entry)
     ns.Log(("order: flyout %d casts %s next (%s)"):format(unit.index, entry and F.Name(entry) or "nothing",
         tostring(i)))
     F.Face(unit)
@@ -179,10 +184,11 @@ local function Fight(unit)
         return
     end
     turn.text, turn.list = "reset=combat " .. table.concat(names, ", "), list
-    local caster = unit.caster
-    caster:SetAttribute("type", "macro")
-    for _, name in ipairs(ATTRS) do caster:SetAttribute(name, nil) end
-    caster:SetAttribute("macrotext", "/castsequence " .. turn.text)
+    for _, caster in ipairs({ unit.caster, unit.clicker }) do
+        caster:SetAttribute("type", "macro")
+        for _, name in ipairs(ATTRS) do caster:SetAttribute(name, nil) end
+        caster:SetAttribute("macrotext", "/castsequence " .. turn.text)
+    end
     ns.Log(("order: flyout %d in a fight: /castsequence %s"):format(unit.index, turn.text))
     F.Face(unit)
 end
@@ -329,6 +335,17 @@ local function Caster(unit)
         end
     end)
     unit.caster = caster
+    local clicker = CreateFrame("Button", CASTER .. unit.index .. "Click", UIParent, "SecureActionButtonTemplate")
+    clicker:SetSize(1, 1)
+    clicker:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -8, 8)
+    clicker:RegisterForClicks("AnyUp")
+    clicker:SetAttribute("useOnKeyDown", false)
+    clicker:SetAttribute("checkselfcast", true)
+    clicker:SetAttribute("checkfocuscast", true)
+    clicker:SetAttribute("checkmouseovercast", true)
+    clicker:SetScript("PostClick", function() pressedAt, pressedBy = GetTime(), unit.flyout end)
+    root:SetFrameRef("clicker" .. unit.index, clicker)
+    unit.clicker = clicker
     return caster
 end
 
