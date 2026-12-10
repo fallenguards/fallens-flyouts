@@ -18,6 +18,7 @@ Core\Binds.lua
 Core\Flyouts.lua
 Core\Order.lua
 Core\Auto.lua
+Core\Share.lua
 UI\Move.lua
 UI\Turn.lua
 UI\Drop.lua

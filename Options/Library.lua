@@ -1,5 +1,6 @@
 local _, ns = ...
 -- luacheck: read globals CreateFrame GameTooltip C_Spell C_Item issecretvalue UIParent CANCEL UISpecialFrames
+-- luacheck: read globals InCombatLockdown LOCALIZED_CLASS_NAMES_MALE MenuResponse
 
 -- Your Flyouts: every flyout made, in the game's own icon picker grid, under General, this character's class or
 -- this character, picked from a drop down. Each shows its own picture and, on it, the name given it, as its bar
@@ -33,6 +34,28 @@ local TEXT = {
     askDelete = "Delete this flyout? It goes from Your Flyouts and from every character's bars.",
     delete = "Delete",
     dontAsk = "Don't show this again",
+    -- a code of them, to another computer or another player (Core/Share.lua)
+    shareHead = "Export and import",
+    shareIntro = "A code of your flyouts, to take them to another computer or give them to someone. On the same "
+        .. "characters, it puts them on the same bars.",
+    include = "Include",
+    everything = "Everything",
+    toggleAll = "Toggle All",
+    some = "%d of %d",
+    nothing = "Nothing picked",
+    export = "Export",
+    import = "Import",
+    exportTitle = "Export flyouts",
+    importTitle = "Import flyouts",
+    exportHint = "Copy this code with Ctrl+C. Paste it into Import on the other computer.",
+    importHint = "Paste a code with Ctrl+V, then press Import.",
+    codeHolds = "It holds %d flyouts.",
+    leftOut = " %d of your own automatic kinds are left out: a kind of your own stays with this account.",
+    empty = "There are no flyouts in what is picked.",
+    bad = "That is not a code of flyouts this addon can read.",
+    reads = "It holds %d flyouts: %s.",
+    bars = " It has where %d of your characters keep them on their bars.",
+    close = "Close",
 }
 L.TEXT = TEXT
 
@@ -42,12 +65,19 @@ local SLOT, STRIDE, SPACE, PAD = 36, 10, 10, 5
 -- the x on one, as on the player's own on the Automatic Flyouts part (Options/Auto.lua): its size, how far past the
 -- corner its middle stands; the window that asks: its width, its margins, the room between its parts
 local CLOSE, CLOSE_OUT = 18, 2
+-- the window a code is shown or pasted in: its width and height, margins, where its words start, its box, its buttons
+local SHARE_W, SHARE_H, SHARE_EDGE, SHARE_TOP, SHARE_BOX_H = 460, 300, 20, 40, 150
+local SHARE_BUTTON_W, SHARE_BUTTON_H = 110, 22
+-- the Include list no taller than this, the rest scrolling as the game's long menus do
+local INCLUDE_H = 300
 local ASK_W, ASK_EDGE, ASK_GAP, ASK_BUTTON_W, ASK_BUTTON_H, ASK_BOX = 360, 20, 10, 110, 22, 26
 local GAP, DROP_W, NONE_H = 8, 220, 20
 local NAME_FONT, NAME_UP = "GameFontHighlightSmallOutline", 2
 local VIEWS = { "general", "class", "char" }
 
-local page, ask
+local page, ask, share
+-- the parts of a code picked (Core/Share.lua's keys); each part is in until it is taken out
+local picked = {}
 
 -- an icon's name, as the addon's windows name it
 local function EntryName(entry)
@@ -294,6 +324,180 @@ local function Picked(parts)
     return "class"
 end
 
+-- Whether a part of a code is picked: each is until it is taken out
+local function Included(key) return picked[key] ~= false end
+
+local function PartName(part)
+    if part.kind == "general" then return TEXT.general end
+    if part.kind == "class" then
+        local names = LOCALIZED_CLASS_NAMES_MALE
+        return type(names) == "table" and names[part.token] or part.token
+    end
+    return part.name or part.id
+end
+
+-- The window a code is shown in to copy, or pasted in to take: the game's flat panel, a box of the game's own for the
+-- code, what it holds under it, and its buttons. Escape shuts it.
+local function BuildShare()
+    if share then return share end
+    local made, frame = pcall(CreateFrame, "Frame", "FallensFlyoutsShare", UIParent, "DefaultPanelFlatTemplate")
+    if not made or not frame then frame = CreateFrame("Frame", "FallensFlyoutsShare", UIParent) end
+    frame:Hide()
+    frame:SetFrameStrata("DIALOG")
+    frame:SetToplevel(true)
+    frame:EnableMouse(true)
+    frame:SetSize(SHARE_W, SHARE_H)
+    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
+    frame.title = frame.TitleContainer and frame.TitleContainer.TitleText
+    if not frame.title then
+        frame.title = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        frame.title:SetPoint("TOP", frame, "TOP", 0, -GAP)
+    end
+    frame.close = CreateFrame("Button", nil, frame, "UIPanelCloseButtonDefaultAnchors")
+    frame.close:SetScript("OnClick", function() frame:Hide() end)
+    frame.hint = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    frame.hint:SetPoint("TOPLEFT", frame, "TOPLEFT", SHARE_EDGE, -SHARE_TOP)
+    frame.hint:SetWidth(SHARE_W - SHARE_EDGE * 2)
+    frame.hint:SetJustifyH("LEFT")
+    local ok, scroll = pcall(CreateFrame, "ScrollFrame", nil, frame, "InputScrollFrameTemplate")
+    local box
+    if ok and scroll and scroll.EditBox then
+        box = scroll.EditBox
+        -- its border lies 5 outside it
+        scroll:SetSize(SHARE_W - SHARE_EDGE * 2 - 10, SHARE_BOX_H)
+        scroll:SetPoint("TOPLEFT", frame.hint, "BOTTOMLEFT", 5, -GAP - 5)
+        box:SetWidth(SHARE_W - SHARE_EDGE * 2 - 28)
+        if scroll.CharCount then scroll.CharCount:Hide() end
+    else
+        box = CreateFrame("EditBox", nil, frame, "InputBoxTemplate")
+        box:SetSize(SHARE_W - SHARE_EDGE * 2, 20)
+        box:SetPoint("TOPLEFT", frame.hint, "BOTTOMLEFT", 0, -GAP)
+        scroll = box
+    end
+    box:SetMaxLetters(0)
+    box:SetAutoFocus(false)
+    box:SetScript("OnEscapePressed", function() frame:Hide() end)
+    frame.box, frame.scroll = box, scroll
+    frame.says = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    frame.says:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", -5, -GAP - 5)
+    frame.says:SetWidth(SHARE_W - SHARE_EDGE * 2)
+    frame.says:SetJustifyH("LEFT")
+    frame.take = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    frame.take:SetSize(SHARE_BUTTON_W, SHARE_BUTTON_H)
+    frame.take:SetText(TEXT.import)
+    frame.take:SetPoint("BOTTOMRIGHT", frame, "BOTTOM", -GAP / 2, SHARE_EDGE)
+    frame.shut = CreateFrame("Button", nil, frame, "UIPanelButtonTemplate")
+    frame.shut:SetSize(SHARE_BUTTON_W, SHARE_BUTTON_H)
+    frame.shut:SetText(TEXT.close)
+    frame.shut:SetScript("OnClick", function() frame:Hide() end)
+    -- What a pasted code holds, read as it is pasted; the code shown to copy stays as it is.
+    box:SetScript("OnTextChanged", function(self, typed)
+        if frame.mode == "export" then
+            if typed and self:GetText() ~= frame.code then
+                self:SetText(frame.code or "")
+                self:HighlightText()
+            end
+            return
+        end
+        local payload = ns.Share.Read(self:GetText())
+        frame.payload = payload
+        frame.take:SetEnabled(payload ~= nil)
+        if not payload then
+            frame.says:SetText(self:GetText():find("%S") and TEXT.bad or "")
+            return
+        end
+        local seen = ns.Share.Inspect(payload)
+        local parts = {}
+        if seen.general > 0 then parts[#parts + 1] = ("%s %d"):format(TEXT.general, seen.general) end
+        local tokens = {}
+        for token in pairs(seen.classes) do tokens[#tokens + 1] = token end
+        table.sort(tokens)
+        for _, token in ipairs(tokens) do
+            parts[#parts + 1] = ("%s %d"):format(PartName({ kind = "class", token = token }), seen.classes[token])
+        end
+        if seen.own > 0 then parts[#parts + 1] = ("%s %d"):format(ViewName("char"), seen.own) end
+        frame.says:SetText(TEXT.reads:format(seen.total, table.concat(parts, ", "))
+            .. (seen.here > 0 and TEXT.bars:format(seen.here) or ""))
+    end)
+    frame.take:SetScript("OnClick", function()
+        local payload = frame.payload
+        if not payload then return end
+        if InCombatLockdown() then return ns.Warn(ns.Flyouts.TEXT and ns.Flyouts.TEXT.fight) end
+        ns.Share.Take(payload)
+        frame:Hide()
+        L.Refresh()
+    end)
+    if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "FallensFlyoutsShare") end
+    share = frame
+    L.share = frame
+    return frame
+end
+
+function L.Export()
+    local want = {}
+    for _, part in ipairs(ns.Share.Parts()) do want[part.key] = Included(part.key) end
+    local code, count, left = ns.Share.Export(want)
+    if not code then return ns.Warn(TEXT.empty) end
+    local frame = BuildShare()
+    frame.mode, frame.code = "export", code
+    frame.title:SetText(TEXT.exportTitle)
+    frame.hint:SetText(TEXT.exportHint)
+    frame.says:SetText(TEXT.codeHolds:format(count) .. (left > 0 and TEXT.leftOut:format(left) or ""))
+    frame.take:Hide()
+    frame.shut:ClearAllPoints()
+    frame.shut:SetPoint("BOTTOM", frame, "BOTTOM", 0, SHARE_EDGE)
+    frame:Show()
+    frame.box:SetText(code)
+    frame.box:SetFocus()
+    frame.box:HighlightText()
+end
+
+function L.Import()
+    local frame = BuildShare()
+    frame.mode, frame.code, frame.payload = "import", nil, nil
+    frame.title:SetText(TEXT.importTitle)
+    frame.hint:SetText(TEXT.importHint)
+    frame.says:SetText("")
+    frame.take:Show()
+    frame.take:SetEnabled(false)
+    frame.shut:ClearAllPoints()
+    frame.shut:SetPoint("BOTTOMLEFT", frame, "BOTTOM", GAP / 2, SHARE_EDGE)
+    frame:Show()
+    frame.box:SetText("")
+    frame.box:SetFocus()
+end
+
+-- The parts a code can hold, each with a box, under Toggle All, which picks them all or takes them all out when they
+-- all are. A search box stood above it, and was taken out: the keys typed into it reached the game's keybinds. His
+-- words (2026-12-10): "keybinds are getting activated while typing in the search", "just keep the toggle all and the
+-- scrolling". The drop down reads Everything, or how many are picked.
+local function FillInclude(_, root)
+    -- His snip and words (2026-12-10): "why the dropdown so long and not fixed height with scroll like usual?"
+    if root.SetScrollMode then root:SetScrollMode(INCLUDE_H) end
+    local parts = ns.Share.Parts()
+    root:CreateButton(TEXT.toggleAll, function()
+        local all = true
+        for _, part in ipairs(parts) do all = all and Included(part.key) end
+        for _, part in ipairs(parts) do picked[part.key] = not all end
+        return MenuResponse and MenuResponse.Refresh
+    end)
+    root:CreateDivider()
+    for _, part in ipairs(parts) do
+        root:CreateCheckbox(PartName(part), function(key) return Included(key) end,
+            function(key) picked[key] = not Included(key) end, part.key)
+    end
+end
+local function IncludeText()
+    local parts = ns.Share.Parts()
+    local n = 0
+    for _, part in ipairs(parts) do
+        if Included(part.key) then n = n + 1 end
+    end
+    if n == #parts then return TEXT.everything end
+    if n == 0 then return TEXT.nothing end
+    return TEXT.some:format(n, #parts)
+end
+
 function L.Refresh()
     if not (page and page.drop) then return end
     local parts = Parts()
@@ -355,7 +559,38 @@ function L.Build(content, above)
     page.none:SetText(TEXT.none)
     page.foot = CreateFrame("Frame", nil, content)
     page.foot:SetSize(1, 1)
-    page.after = page.foot
+    -- Export and import: a heading, a line on what a code is for, what it holds, and the two buttons
+    local head = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    head:SetPoint("TOPLEFT", page.foot, "BOTTOMLEFT", 0, -GAP * 3)
+    head:SetText(TEXT.shareHead)
+    local intro = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    intro:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -GAP)
+    intro:SetPoint("RIGHT", content, "RIGHT", -GAP * 2, 0)
+    intro:SetJustifyH("LEFT")
+    intro:SetText(TEXT.shareIntro)
+    local include = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
+    include:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -GAP * 2)
+    include:SetWidth(DROP_W)
+    if include.SetDefaultText then include:SetDefaultText(TEXT.include) end
+    -- The whole of what it reads, once: Everything, or how many are picked. It was given as SetSelectionTranslator's,
+    -- which the game asks of each box ticked and joins: his snip (2026-12-10) read "Everything, Everything, ..."
+    -- once for each, and his words "wtf is this?!?!?".
+    if include.SetSelectionText then include:SetSelectionText(function() return IncludeText() end) end
+    include:SetupMenu(FillInclude)
+    local export = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    export:SetSize(SHARE_BUTTON_W, SHARE_BUTTON_H)
+    export:SetText(TEXT.export)
+    export:SetPoint("LEFT", include, "RIGHT", GAP, 0)
+    export:SetScript("OnClick", L.Export)
+    local import = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    import:SetSize(SHARE_BUTTON_W, SHARE_BUTTON_H)
+    import:SetText(TEXT.import)
+    import:SetPoint("LEFT", export, "RIGHT", GAP / 2, 0)
+    import:SetScript("OnClick", L.Import)
+    page.shareHead, page.include, page.export, page.import = head, include, export, import
+    page.after = CreateFrame("Frame", nil, content)
+    page.after:SetSize(1, 1)
+    page.after:SetPoint("TOPLEFT", include, "BOTTOMLEFT", 0, 0)
     L.page = page
     L.Refresh()
     -- kept up as flyouts are made, put on bars or taken off them

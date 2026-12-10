@@ -166,5 +166,200 @@ check(plain.Own() == "Fallen Naturalist" and #plain.Data().flyouts == 1 and save
 check(plain.Token("Death Knight") == "DEATHKNIGHT" and plain.Token("Shared") == nil,
     "a class's word from its name in the client's language; none for another word")
 
+print("a code of flyouts: to another computer or another player")
+-- His words (2026-12-10): one player asked for "some way to be able to use the same flyouts when they log into same
+-- char on pc and laptop", and "make sure exporting is possible to do for just class, just specific char, just
+-- general, or a combination of them."
+local function share(P, ns)
+    FallensFlyoutsDB = saved
+    assert(loadfile("Core/Share.lua"))("FallensFlyouts", ns)
+    return ns.Share
+end
+do
+    local probe = {}
+    assert(loadfile("Core/Share.lua"))("FallensFlyouts", { Profiles = {} })
+    local ok = true
+    for size = 0, 7 do
+        local raw = {}
+        for i = 1, size do raw[i] = string.char((i * 97 + size * 31) % 256) end
+        raw = table.concat(raw)
+        local ns2 = { Profiles = {} }
+        assert(loadfile("Core/Share.lua"))("FallensFlyouts", ns2)
+        ok = ok and ns2.Share.Decode(ns2.Share.Encode(raw)) == raw
+        probe[size] = ns2.Share.Encode(raw)
+    end
+    local all = {}
+    for i = 0, 255 do all[#all + 1] = string.char(i) end
+    local ns3 = { Profiles = {} }
+    assert(loadfile("Core/Share.lua"))("FallensFlyouts", ns3)
+    all = table.concat(all)
+    check(ok and ns3.Share.Decode(ns3.Share.Encode(all)) == all and not ns3.Share.Encode(all):find("[^%w%+/=]"),
+        "a code is letters, digits, plus and slash alone, and reads back to the byte")
+end
+saved = {}
+local guard, gns = login("PC1", "Fallen Guard", "Warlock", "WARLOCK")
+local pcFear = made(guard, "spell", 5782)
+local stone = made(guard, "item", 5512)
+local gear = made(guard, "equipmentset", 4)
+pcFear.host, stone.host, gear.host = "ActionButton1", "ActionButton2", "ActionButton3"
+pcFear.name, pcFear.sets = "Fears", { size = 1.2 }
+table.insert(pcFear.entries, { kind = "spell", id = 6789, key = "SHIFT-1" })
+guard.Sync()
+local pcDruid, dns = login("PC2", "Fallen Naturalist", "Druid", "DRUID")
+local bark = made(pcDruid, "spell", 22812)
+bark.host = "ActionButton5"
+pcDruid.Sync()
+local Share = share(pcDruid, dns)
+local parts = {}
+for _, part in ipairs(Share.Parts()) do parts[part.key] = part.count end
+check(parts.general == 1 and parts["class:WARLOCK"] == 1 and parts["class:DRUID"] == 1 and parts["char:PC1"] == 1
+    and parts["char:PC2"] == 0, "the parts a code can hold: General, each class, each character")
+local function codeOf(picked)
+    local code, n = Share.Export(picked)
+    local read = code and Share.Read(code)
+    local got = {}
+    for _, flyout in ipairs(read and read.flyouts or {}) do got[#got + 1] = flyout.main.id end
+    table.sort(got)
+    return code, n, table.concat(got, " "), read
+end
+local _, n1, ids1 = codeOf({ general = true })
+local _, n2, ids2 = codeOf({ ["class:WARLOCK"] = true })
+local _, n3, ids3 = codeOf({ ["char:PC1"] = true })
+local _, n4, ids4 = codeOf({ general = true, ["class:DRUID"] = true })
+check(n1 == 1 and ids1 == "5512" and n2 == 1 and ids2 == "5782" and n3 == 1 and ids3 == "4" and n4 == 2
+    and ids4 == "5512 22812", "General alone, a class alone, a character alone, or any of them together: " .. ids1
+    .. " | " .. ids2 .. " | " .. ids3 .. " | " .. ids4)
+check(Share.Export({}) == nil, "nothing picked, no code")
+local all = { general = true, ["class:WARLOCK"] = true, ["class:DRUID"] = true, ["char:PC1"] = true,
+    ["char:PC2"] = true }
+local code, _, _, read = codeOf(all)
+local fears
+for _, flyout in ipairs(read.flyouts) do
+    if flyout.main.id == 5782 then fears = flyout end
+end
+check(code:find("^FallensFlyouts:1:") and fears and fears.name == "Fears" and fears.sets.size == 1.2
+    and fears.entries[2].key == "SHIFT-1" and fears.host == nil and read.chars.PC1.placed[pcFear.uid].host
+    == "ActionButton1", "a flyout keeps its name, settings and keys, and the code has where each character keeps it")
+check(Share.Read("FallensFlyouts:1:@@@") == nil and Share.Read("nothing") == nil and Share.Read(code:sub(1, -6))
+    == nil, "a damaged code, or one of something else, is not read")
+-- one that holds what no flyout holds: an icon of an unknown kind is left out, a flyout of none is refused
+do
+    local bad = "TS7:flyoutsTN1;TS7:entriesTN1;TS4:kindS6:scriptS2:idS10:os.exit()EEEEE"
+    local good = "TS7:flyoutsTN1;TS7:entriesTN1;TS4:kindS5:spellS2:idN688;EEEEE"
+    local read = Share.Read("FallensFlyouts:1:" .. Share.Encode(good))
+    check(Share.Read("FallensFlyouts:1:" .. Share.Encode(bad)) == nil and read and read.flyouts[1].main.id == 688,
+        "a flyout of no icon a flyout can hold is refused; the same written with a spell is read")
+end
+
+-- the laptop: the same account and characters, none of the flyouts; the code puts them back where they were
+local pc = saved
+saved = { chars = { PC1 = { name = "Fallen Guard", class = "Warlock", classToken = "WARLOCK" },
+    PC2 = { name = "Fallen Naturalist", class = "Druid", classToken = "DRUID" } } }
+local laptop, lns = login("PC2", "Fallen Naturalist", "Druid", "DRUID")
+local Laptop = share(laptop, lns)
+local payload = Laptop.Read(code)
+local seen = Laptop.Inspect(payload)
+check(seen.total == 4 and seen.general == 1 and seen.here == 2, "before it is taken, what it holds is told")
+local added, updated, placed = Laptop.Take(payload)
+check(added == 4 and updated == 0 and placed == 4 and #laptop.Data().flyouts == 1
+    and laptop.Data().flyouts[1].host == "ActionButton5", "taken: every flyout, each character's on its bars where it was")
+added, updated = Laptop.Take(Laptop.Read(code))
+check(added == 0 and updated == 4 and #saved.library == 4, "taken again: brought up to date, none twice")
+local guardHere = login("PC1", "Fallen Guard", "Warlock", "WARLOCK")
+check(#guardHere.Data().flyouts == 3, "the other character too has its own on its bars")
+
+-- another player: the character's own flyout is listed for the one who takes it
+saved = {}
+local friend, fns = login("F1", "Someone Else", "Warlock", "WARLOCK")
+local Friend = share(friend, fns)
+Friend.Take(Friend.Read(code))
+local listedHere = 0
+for _, flyout in ipairs(saved.library) do
+    if friend.Scope(flyout) == "char" and flyout.owner == "F1" then listedHere = listedHere + 1 end
+end
+check(#saved.library == 4 and listedHere == 1 and #friend.Data().flyouts == 0,
+    "on another account: every flyout listed, one of another character's own listed for this one, none on its bars")
+saved = pc
+
+print("a code holds a flyout whole")
+do
+    saved = {}
+    local P, ns = login("R1", "Fallen Guard", "Warlock", "WARLOCK")
+    local full = made(P, "spell", 688)
+    full.entries[2] = { kind = "macro", id = "Mine", text = "/cast Fear", key = "CTRL-2", pad = "PAD3", spot = 4 }
+    full.entries[3] = { kind = "item", id = 5512 }
+    full.name, full.icon, full.scope, full.tip, full.tipMode = "Mixed", 136197, "general", "Words of mine", "text"
+    full.face, full.side, full.run, full.mid, full.cross = true, "UP", "LEFT", true, true
+    full.sets = { size = 1.3, back = 0.5, keys = false, close = 3, hover = true }
+    full.first = { kind = "spell", id = 688 }
+    full.host, full.slot, full.at, full.last = "ActionButton4", 4, 4, { kind = "item", id = 5512 }
+    local fills = { auto = "food", main = { kind = "macro", id = "Food" }, entries = {} }
+    local mix = { auto = "mine1", main = { kind = "macro", id = "Mine 1" }, entries = {} }
+    P.Data().flyouts[#P.Data().flyouts + 1] = fills
+    P.Data().flyouts[#P.Data().flyouts + 1] = mix
+    ns.Auto = { Kind = function(id) return { own = id == "mine1" } end }
+    local Sh = share(P, ns)
+    local code, n, left = Sh.Export({ general = true, ["class:WARLOCK"] = true, ["char:R1"] = true })
+    local read = Sh.Read(code)
+    local back
+    for _, flyout in ipairs(read.flyouts) do
+        if flyout.uid == full.uid then back = flyout end
+    end
+    local function Same(a, b)
+        if type(a) ~= type(b) then return false end
+        if type(a) ~= "table" then return a == b end
+        for k, v in pairs(a) do
+            if not Same(v, b[k]) then return false end
+        end
+        for k in pairs(b) do
+            if a[k] == nil then return false end
+        end
+        return true
+    end
+    local whole = back ~= nil
+    for _, key in ipairs({ "name", "icon", "scope", "tip", "tipMode", "face", "side", "run", "mid", "cross", "class",
+        "owner", "uid" }) do
+        whole = whole and back[key] == full[key]
+    end
+    whole = whole and Same(back.entries, full.entries) and Same(back.sets, full.sets) and Same(back.first, full.first)
+        and Same(back.main, full.main)
+    check(whole, "every part of a flyout comes back as it was: icons with their keys, name, picture, listing, settings")
+    check(back and back.host == nil and back.slot == nil and back.at == nil and back.last == nil,
+        "what is this computer's alone stays out: its button, its slot, the last one used")
+    check(n == 2 and left == 1, "a kind that fills itself goes in; one of the player's own kinds is left out, and counted")
+
+    -- the laptop: a button that holds another flyout already keeps it
+    local placedCode = code
+    saved = { chars = { R1 = { name = "Fallen Guard", class = "Warlock", classToken = "WARLOCK" },
+        R9 = { name = "Someone", class = "Druid", placed = { kept = { host = "ActionButton1" } } } } }
+    local L2, ns2 = login("R1", "Fallen Guard", "Warlock", "WARLOCK")
+    local mineThere = made(L2, "spell", 172)
+    mineThere.host = "ActionButton4"
+    L2.Sync()
+    local Sh2 = share(L2, ns2)
+    local added, _, placedN = Sh2.Take(Sh2.Read(placedCode))
+    check(added == 2 and placedN == 0 and #L2.Data().flyouts == 1 and L2.Data().flyouts[1] == mineThere
+        and saved.chars.R1.placed[full.uid] == nil,
+        "a button that holds a flyout already keeps it; the one the code had there is listed, on no button")
+    check(saved.chars.R9.placed.kept.host == "ActionButton1" and saved.chars.R9.placed[full.uid] == nil,
+        "a character the code does not hold is not touched")
+end
+
+print("a code past what one may hold is not read")
+do
+    local ns = { Profiles = {} }
+    assert(loadfile("Core/Share.lua"))("FallensFlyouts", ns)
+    local Sh = ns.Share
+    local function Code(raw) return "FallensFlyouts:1:" .. Sh.Encode(raw) end
+    local long = "TS7:flyoutsTN1;TS7:entriesTN1;TS4:kindS5:spellS2:idS2049:" .. string.rep("x", 2049) .. "EEEEE"
+    local many = { "TS7:flyoutsT" }
+    for i = 1, 401 do many[#many + 1] = ("N%d;TS7:entriesTN1;TS4:kindS5:spellS2:idN1;EEE"):format(i) end
+    many[#many + 1] = "EE"
+    local deep = "TS7:flyoutsTN1;TS7:entriesTN1;TS4:kindS5:spellS2:idN1;S1:xTS1:yTS1:zTS1:wN1;EEEEEEE"
+    local nan = "TS7:flyoutsTN1;TS7:entriesTN1;TS4:kindS5:spellS2:idNnan;EEEEE"
+    check(Sh.Read(Code(long)) == nil and Sh.Read(Code(table.concat(many))) == nil and Sh.Read(Code(deep)) == nil
+        and Sh.Read(Code(nan)) == nil, "a text too long, a table of too many things, one too deep, or no number")
+end
+
 print(fails == 0 and "PROFILES: PASS" or ("PROFILES: FAIL (" .. fails .. ")"))
 os.exit(fails == 0 and 0 or 1)

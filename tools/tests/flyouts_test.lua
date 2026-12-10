@@ -4458,6 +4458,72 @@ do
     flushAll()
     check(not has(P9.Library(), spare) and not NS.Icon.popup:IsShown(), "deleted, and its window shuts")
 
+    -- Export and import on the page: what a code holds picked from a drop down of boxes (Everything, General, each
+    -- class, each character), Export showing the code to copy, Import reading one as it is pasted and taking it.
+    -- His words (2026-12-10): "make sure exporting is possible to do for just class, just specific char, just
+    -- general, or a combination of them."
+    local include = page.include
+    include:GenerateMenu()
+    local rows = include.rows
+    check(page.shareHead.text == "Export and import" and rows[1].label == "Toggle All" and rows[1].button
+        and rows[2].label == "General" and rows[2].box and include.Text:GetText() == "Everything",
+        "an Include drop down: Toggle All, then a box for General and each of the rest, all picked, and it reads "
+            .. "Everything once: " .. tostring(include.Text:GetText()))
+    check(include.scrollExtent == 300, "its list no taller than 300, the rest scrolling as the game's long menus do")
+    for _, row in ipairs(rows) do
+        if row.label == "General" then row.pick() end
+    end
+    include:GenerateMenu()
+    check(include.Text:GetText():find("^%d+ of %d+$") ~= nil, "one taken out, it reads how many are picked: "
+        .. tostring(include.Text:GetText()))
+    check(include.rows[1].pick() == MenuResponse.Refresh, "Toggle All keeps the list open, its boxes drawn anew")
+    include:GenerateMenu()
+    check(include.Text:GetText() == "Everything", "Toggle All picks them all, with some out")
+    include.rows[1].pick()
+    include:GenerateMenu()
+    check(include.Text:GetText() == "Nothing picked", "and takes them all out, with all in")
+    include.rows[1].pick()
+    include:GenerateMenu()
+    -- no search box: the keys typed into one reached the game's keybinds (2026-12-10)
+    check(#include.templates == 0 and include.Text:GetText() == "Everything", "no search box in the list; all picked again")
+    local kept = spareOne()
+    NS.LibraryUI.Export()
+    local window = NS.LibraryUI.share
+    local code = window.box:GetText()
+    check(window:IsShown() and code:find("^FallensFlyouts:1:") ~= nil and window.box.highlighted
+        and window.title.text == "Export flyouts" and not window.take:IsShown(),
+        "Export shows the code, picked out to copy")
+    window:Hide()
+    P9.Remove(kept)
+    flushAll()
+    check(not has(P9.Library(), kept), "a flyout deleted after the code was made")
+    NS.LibraryUI.Import()
+    window.box:SetText("not a code")
+    window.box.scripts.OnTextChanged(window.box, true)
+    check(window.says.text == "That is not a code of flyouts this addon can read." and not window.take:IsEnabled(),
+        "a paste that is no code says so, and Import is out of use")
+    window.box:SetText(code)
+    window.box.scripts.OnTextChanged(window.box, true)
+    check(window.says.text:find("^It holds %d+ flyouts") ~= nil and window.take:IsEnabled(),
+        "a code pasted is read at once: " .. tostring(window.says.text))
+    -- in a fight nothing is taken: the flyouts sit on protected buttons
+    W.combat = true
+    local listed = #P9.Library()
+    window.take.scripts.OnClick(window.take)
+    check(#P9.Library() == listed and window:IsShown() and W.errors[#W.errors] == "Flyouts change only out of a fight.",
+        "in a fight Import takes nothing, and says why in red")
+    W.combat = false
+    window.take.scripts.OnClick(window.take)
+    flushAll()
+    local back
+    for _, flyout in ipairs(P9.Library()) do
+        if flyout.uid == kept.uid then back = flyout end
+    end
+    check(not window:IsShown() and back ~= nil and F9.At("ActionButton3") ~= nil,
+        "Import takes it: the flyout deleted is back, on its button again")
+    for _, flyout in ipairs({ F9.At("ActionButton3") }) do F9.Delete(flyout) end
+    flushAll()
+
     -- listed elsewhere by choice, for every character
     check(P9.SetScope(theirs, "general") and has((P9.Views()), theirs), "listed under General by choice")
     P9.SetScope(theirs, nil)
@@ -4516,6 +4582,79 @@ do
     check(#FallensFlyoutsDB.library == 2 and NS.Profiles.Placed(shared), "it is done once; the next character has its own")
     FallensFlyoutsDB = kept
     login("Player-1-0000000A")
+end
+
+print("an item the game has not loaded yet is drawn as ready, and drawn again when its data comes")
+do
+    -- Read on his client (2026-12-10, the "itemdata:" lines): his Elixirs flyout opened 28.8 s after a login with
+    -- neither elixir loaded, "its data cached false, usable false, stack nil, in the bags 20; drawn dimmed 0.4, its
+    -- count [nil]", and still so after ITEM_DATA_LOAD_RESULT came. His words: "the icons can be gray and the quantity
+    -- not shown", "if i hover over them, they fix after a sec", "it;s inconsistent".
+    login("Player-1-0000000Q")
+    local F = NS.Flyouts
+    local ELIXIR = 2458
+    W.items = W.items or {}
+    W.counts, W.stacks = W.counts or {}, W.stacks or {}
+    W.items[ELIXIR], W.counts[ELIXIR], W.stacks[ELIXIR] = { unknown = true, held = true }, 20, 20
+    stack("ActionButton1", 501)
+    local flyout = F.At("ActionButton1")
+    F.StackLed(flyout.main, { kind = "item", id = ELIXIR }, W.frames.ActionButton1)
+    flushAll()
+    tap("1")
+    local unit = F.UnitOf(flyout)
+    local at
+    for i, one in ipairs(flyout.entries) do
+        if one.kind == "item" then at = i end
+    end
+    local icon = entry(unit.index, at)
+    local r, g, b = icon.icon:GetVertexColor()
+    check(r == 1 and g == 1 and b == 1 and (icon.count.text or "") == "" and (W.itemsAsked or {})[ELIXIR] ~= nil,
+        ("not loaded yet: drawn as ready, not gray (%s %s %s), no count until its data comes, and its data asked for")
+            :format(tostring(r), tostring(g), tostring(b)))
+    -- the client loads it, as it does a moment after it is asked, and says so
+    W.items[ELIXIR].held = nil
+    C_Item.RequestLoadItemDataByID(ELIXIR)
+    for _ = 1, 3 do flushAll() end
+    r, g, b = icon.icon:GetVertexColor()
+    check(r == 1 and g == 1 and b == 1 and icon.count.text == "20",
+        "its data come, the open flyout is drawn again: in color, its count 20: " .. tostring(icon.count.text))
+    tap("1")
+    W.items[ELIXIR], W.counts[ELIXIR], W.stacks[ELIXIR] = nil, nil, nil
+end
+
+print("a code's flyout fields of the wrong kind are left out")
+do
+    -- A code can come from anyone, damaged or made by hand: a field of the wrong kind is left out, not taken in to
+    -- break the grid or the layout; one that fills itself, of a kind this release does not know, is left out whole.
+    login("Player-1-0000000A")
+    local F, P, Sh = NS.Flyouts, NS.Profiles, NS.Share
+    if not F.At("ActionButton1") then stack("ActionButton1", 501) end
+    local flyout = F.At("ActionButton1")
+    P.Library()
+    local keys = { "icon", "side", "run", "mid", "face", "cross", "order", "sets" }
+    local kept = {}
+    for _, key in ipairs(keys) do kept[key] = flyout[key] end
+    flyout.icon, flyout.side, flyout.run, flyout.mid = { 1 }, "SIDEWAYS", "UP", "yes"
+    flyout.face, flyout.cross, flyout.order, flyout.sets = 3, "no", {}, { size = {}, hover = true }
+    local odd = { uid = "odd-kind", auto = "no such kind", main = { kind = "macro", id = "x" }, entries = {} }
+    local list = P.Library()
+    list[#list + 1] = odd
+    local picked = { general = true, ["class:" .. tostring(flyout.class)] = true, ["char:" .. tostring(flyout.owner)] = true }
+    local code = Sh.Export(picked)
+    for _, key in ipairs(keys) do flyout[key] = kept[key] end
+    for i = #list, 1, -1 do
+        if list[i] == odd then table.remove(list, i) end
+    end
+    local read = code and Sh.Read(code)
+    local copy, oddCopy
+    for _, one in ipairs(read and read.flyouts or {}) do
+        if one.uid == flyout.uid then copy = one end
+        if one.uid == "odd-kind" then oddCopy = one end
+    end
+    check(copy ~= nil and copy.icon == nil and copy.side == nil and copy.run == nil and copy.mid == nil
+        and copy.face == nil and copy.cross == nil and copy.order == nil and type(copy.sets) == "table"
+        and copy.sets.size == nil and copy.sets.hover == true and oddCopy == nil,
+        "a code's fields of the wrong kind are left out, the rest kept; a kind that fills itself unknown here, left out")
 end
 
 print("the addon alone, with the dev folder off")

@@ -294,7 +294,7 @@ function Frame:SetupMenu(fill) self.fill = fill; self:GenerateMenu() end
 function Frame:GenerateMenu()
     local drop = self
     drop.rows, drop.Text = {}, drop.Text or region()
-    drop.dividers = 0
+    drop.dividers, drop.templates = 0, {}
     local boxes, ticked = false, {}
     drop.fill(drop, { CreateRadio = function(_, label, isOn, pick, data)
         -- a row can be put out of use (the client's SetEnabled on a row of a menu): `off` then
@@ -306,6 +306,31 @@ function Frame:GenerateMenu()
     end,
     -- a line between two groups of rows
     CreateDivider = function() drop.dividers = (drop.dividers or 0) + 1 end,
+    -- the menu no taller than this, the rest scrolling (BaseMenuDescriptionMixin:SetScrollMode)
+    SetScrollMode = function(_, extent) drop.scrollExtent = extent end,
+    -- a row that does something when clicked and ticks nothing
+    CreateButton = function(_, label, pick)
+        local row = { label = label, button = true, pick = function() return pick() end }
+        drop.rows[#drop.rows + 1] = row
+        return row
+    end,
+    -- A frame of a template of the game's in the menu (MenuTemplates.CreateTemplate): what sets it up when it is shown,
+    -- and what puts it back as it was when the menu lets it go. drop.templates; a test shows one with showTemplate.
+    -- a plain frame of the menu's own (MenuTemplates.CreateFrame), set up by its initializers
+    CreateFrame = function()
+        local made = { template = "Frame", inits = {}, resets = {} }
+        function made:AddInitializer(fn) self.inits[#self.inits + 1] = fn end
+        function made:AddResetter(fn) self.resets[#self.resets + 1] = fn end
+        drop.templates[#drop.templates + 1] = made
+        return made
+    end,
+    CreateTemplate = function(_, template)
+        local made = { template = template, inits = {}, resets = {} }
+        function made:AddInitializer(fn) self.inits[#self.inits + 1] = fn end
+        function made:AddResetter(fn) self.resets[#self.resets + 1] = fn end
+        drop.templates[#drop.templates + 1] = made
+        return made
+    end,
     -- a box to tick: any number may be ticked, and the drop down reads what is, or its own words
     CreateCheckbox = function(_, label, isOn, pick, data)
         boxes = true
@@ -314,10 +339,39 @@ function Frame:GenerateMenu()
         if isOn(data) then ticked[#ticked + 1] = label end
     end })
     if boxes then drop.Text:SetText(#ticked > 0 and table.concat(ticked, ", ") or drop.defaultText or "") end
+    -- What the drop down reads, as the client's DropdownSelectionTextMixin:UpdateToMenuSelections makes it
+    -- (MenuTemplates.lua): SetSelectionText's function given every row picked makes the whole of it; else
+    -- SetSelectionTranslator's is asked for each row picked, and what each gives is joined with ", ".
+    if drop.selectionFunc then
+        drop.Text:SetText(drop.selectionFunc(ticked) or drop.defaultText or "")
+    elseif drop.translate and #ticked > 0 then
+        local texts = {}
+        for i, label in ipairs(ticked) do texts[i] = drop.translate(label) end
+        drop.Text:SetText(table.concat(texts, ", "))
+    end
 end
+-- a template's frame of a menu, as the menu shows it: made of the template, and set up by its initializers
+function showTemplate(made)
+    local frame = CreateFrame(made.template == "SearchBoxTemplate" and "EditBox" or "Frame", nil, UIParent,
+        made.template ~= "Frame" and made.template or nil)
+    for _, fn in ipairs(made.inits) do fn(frame, made, nil) end
+    return frame
+end
+MenuResponse = { CloseAll = 1, Close = 2, Open = 3, Refresh = 4 }
+function SearchBoxTemplate_OnTextChanged() end
+-- a drop down's menu opened and shut from code, as the client's DropdownButtonMixin does: opened, it is made anew
+function Frame:OpenMenu()
+    self.menuOpen, self.opened = true, (self.opened or 0) + 1
+    self:GenerateMenu()
+end
+function Frame:CloseMenu() self.menuOpen = false end
 function Frame:SetDefaultText(text) self.defaultText = text end
+function Frame:SetSelectionTranslator(fn) self.translate = fn end
+function Frame:SetSelectionText(fn) self.selectionFunc = fn end
 function Frame:GetScript(k) return self.scripts[k] end
 function Frame:IsMouseOver() return self.over == true end
+-- an edit box's room kept clear about its text
+function Frame:SetTextInsets(left, right, top, bottom) self.insets = { left, right, top, bottom } end
 -- whether it takes the keyboard (a frame that does keeps every key from the game)
 function Frame:EnableKeyboard(v) self.keyboard = v == true end
 function Frame:IsKeyboardEnabled() return self.keyboard == true end
@@ -1022,6 +1076,7 @@ do
         PickupPet = function(guid)
             if petBy(guid) then W.cursor = { "battlepet", guid } end
         end,
+        GetSummonedPetGUID = function() return W.summoned end,
     }
     -- W.gearSets: the character's gear sets, each { id, name, icon }. The equipment manager puts one on the
     -- cursor as "equipmentset" and its name; a bar slot keeps it the same way (seen on his client).
@@ -2138,6 +2193,10 @@ local function click(frame, down, button)
         if down then W.casts[#W.casts + 1] = "bar:" .. frame.name end
         return
     end
+    -- As the client's Button:Click: the button's PreClick before anything of the click (a secure button's wrapped
+    -- OnClick, and the action it takes), then the click, then PostClick. It was not run: the dev addon's look at each
+    -- press as it begins was never heard offline.
+    if frame.scripts.PreClick then frame.scripts.PreClick(frame, button, down) end
     local fn = assert(load("local self, button, down, owner = ...; " .. frame.wrap, frame.name, "t", W.env))
     W.secure = true
     local ran, verdict, message = pcall(fn, frame, button, down, frame.header)
@@ -2180,11 +2239,17 @@ local function click(frame, down, button)
         return
     end
     local cast = verdict ~= false and frame.attrs.type and down == onPress
+    local pet
     if cast then
         -- as the game's secure button picks its unit: the one it was told, else the focus when that key is held
         local unit = frame.attrs.unit
         if not unit and frame.attrs.checkfocuscast and IsModifiedClick("FOCUSCAST") then unit = "focus" end
         W.casts[#W.casts + 1] = frame.attrs.type .. ":" .. tostring(frame.attrs[frame.attrs.type]) .. (unit and ("@" .. unit) or "")
+        -- A battle pet summoned by its macro's words, as the client's /summonpet does: no cast is sent for it, and the
+        -- same pet again puts it away (W.summoned, what C_PetJournal.GetSummonedPetGUID gives).
+        pet = frame.attrs.type == "macro" and type(frame.attrs.macrotext) == "string"
+            and frame.attrs.macrotext:match("^/summonpet (%S+)")
+        if pet then W.summoned = W.summoned ~= pet and pet or nil end
         -- the mouse button the cast went on with: a macro's [button:2] reads it
         W.castButtons = W.castButtons or {}
         W.castButtons[#W.casts] = button
@@ -2199,7 +2264,8 @@ local function click(frame, down, button)
     end
     -- what follows a click is told the name the click came by
     if frame.scripts.PostClick then frame.scripts.PostClick(frame, named, down) end
-    if cast then fire("UNIT_SPELLCAST_SENT", "player", "", "", 1) end
+    -- the game's word that a cast was sent; none for a pet's summoning, which is no cast
+    if cast and not pet then fire("UNIT_SPELLCAST_SENT", "player", "", "", 1) end
 end
 -- One press and release of a mouse button with the mouse on a frame (none: on the world).
 -- A frame in view that listens for presses (the client's SecureHandlerMouseUpDownTemplate: its "_onmousedown" is
