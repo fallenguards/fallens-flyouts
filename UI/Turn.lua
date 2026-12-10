@@ -15,9 +15,12 @@ local F, Art, Bars = ns.Flyouts, ns.Art, ns.Bars
 
 -- the sides in the order the shapes are stepped through
 local SIDES = { "UP", "RIGHT", "DOWN", "LEFT" }
--- the grip: the game's own icon for a thing that is dragged about (its four arrows), else its
--- turn icon, else its flyout arrow, whichever this client knows first
-local GRIP_ICONS = { "common-icon-move", "common-icon-rotateright" }
+-- The grip: the game's own icon for a thing that is dragged about, its four arrows. On Retail it is an atlas; Forever
+-- has no such atlas (read on his client, 2026-11-22), and it showed the turn icon or the flyout's arrow instead. Its
+-- move cursor is the same four arrows, in a file of its own that Forever has. His words (2026-12-09), with a snip of
+-- the Retail grip: "the other symbol in forever. is there a reason for that? the retail one feels more appropriate i
+-- think?"
+local GRIP_ATLAS, GRIP_FILE = "common-icon-move", "Interface\\Cursor\\UI-Cursor-Move"
 local ARROW_W, ARROW_H, GRIP_OUT, GRIP_OVER = 18, 7, 2, 30
 local GRIP = Art.ICON * 2 / 3
 -- how often the mouse is looked for, and how long the grip stays once it has left
@@ -138,6 +141,11 @@ local function Place()
     end
 end
 
+-- the grip's picture: the atlas where this client has it, else the move cursor's file
+function T.GripArt()
+    if Art.Known(GRIP_ATLAS) then return "atlas", GRIP_ATLAS end
+    return "file", GRIP_FILE
+end
 local function Grip()
     if grip then return grip end
     grip = CreateFrame("Button", nil, UIParent)
@@ -146,13 +154,10 @@ local function Grip()
     grip:SetSize(GRIP, GRIP)
     grip.arrow = grip:CreateTexture(nil, "OVERLAY")
     grip.arrow:SetPoint("CENTER")
-    for _, atlas in ipairs(GRIP_ICONS) do
-        if not grip.icon and Art.Known(atlas) then grip.icon = atlas end
-    end
-    if grip.icon then
-        grip.arrow:SetAtlas(grip.icon)
-        grip.arrow:SetSize(GRIP, GRIP)
-    end
+    local kind, art = T.GripArt()
+    grip.icon = art
+    if kind == "atlas" then grip.arrow:SetAtlas(art) else grip.arrow:SetTexture(art) end
+    grip.arrow:SetSize(GRIP, GRIP)
     grip:SetScript("OnEnter", function(self)
         self.over = true
         Tell()

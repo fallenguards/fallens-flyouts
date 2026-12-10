@@ -235,6 +235,10 @@ function Frame:SetText(v) self.text = v end
 function Frame:SetVertexColor(r, g, b) self.color = { r, g, b } end
 function Frame:SetColorTexture(r, g, b, a) self.colorTexture = { r, g, b, a } end
 function Frame:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
+function Frame:GetTextColor()
+    local c = self.textColor or { 1, 1, 1, 1 }
+    return c[1], c[2], c[3], c[4] or 1
+end
 -- a texture's color as it was last set, full color until then; and whether it is drawn in gray
 function Frame:GetVertexColor()
     local c = self.color
@@ -274,7 +278,11 @@ function Frame:SetCooldownFromDurationObject(object, clearIfZero)
         self.sweep = { object.start, object.duration, object = true }
     end
 end
-function geterrorhandler() return function(msg) W.caught[#W.caught + 1] = tostring(msg) end end
+-- the game's handler of Lua errors: one set by seterrorhandler, else the harness's own, which keeps them
+function geterrorhandler()
+    return W.errorHandler or function(msg) W.caught[#W.caught + 1] = tostring(msg) end
+end
+function seterrorhandler(fn) W.errorHandler = fn end
 function Frame:Clear() self.sweep = nil end
 function Frame:GetText() return self.text end
 function Frame:GetStringWidth() return #(self.text or "") * 7 end
