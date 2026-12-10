@@ -20,6 +20,8 @@ local EDGE, TITLE, FOOT, GAP, APART, NAME_H = 18, 34, 14, 12, 1.9, 16
 local OKAY_W, OKAY_H, FROM_TOP = 96, 22, 140
 -- the heading's toggle, as the game's settings list has it, and how far in what it opens stands
 local TOGGLE, SET_IN = 22, 26
+-- The heading's fixed-height scroll view (ns.OptionsScroller), with room for its scroll bar.
+local VIEW_H, BAR_ROOM = 250, 24
 -- the room a slider's value takes at its right, kept inside the window; how far in from its box a slider stands
 local VALUE_ROOM, SLIDER_IN = 80, 30
 -- how long after the login it comes up: the bars are placed by then
@@ -40,6 +42,9 @@ local TEXT = {
         .. "and then a bar button.",
     -- Optional setup: the presets and the cooldown setting only; the rest is in the settings.
     setup = "Optional setup",
+    -- First in it: each flyout can have settings of its own.
+    each = "You can change these for individual flyouts by right-clicking their flyout button and going to the "
+        .. "Advanced settings tab.",
     -- Presets under a heading of their own, apart from the show-last toggle.
     presets = "Preset flyouts",
     own = "You can also make your own from any mix of kinds on the \"Automatic Flyouts\" page of the settings.",
@@ -98,7 +103,7 @@ local function Build()
     local shown = Auto.Shown()
     -- the row of presets sets the width; what the heading opens stands in from the rest by SET_IN
     local row = step * (#shown - 1) + Art.ICON + GAP * 2
-    local wide = row + SET_IN
+    local wide = row + SET_IN + BAR_ROOM
     frame.wide = wide
     local function Line(font, above, gap, width)
         local line = frame:CreateFontString(nil, "ARTWORK", font)
@@ -131,11 +136,20 @@ local function Build()
     setup:SetScript("OnClick", Flip)
     setup.toggle:SetScript("OnClick", Flip)
     frame.setup = setup
-    local optional = CreateFrame("Frame", nil, frame)
-    optional:SetPoint("TOPLEFT", setup, "BOTTOMLEFT", SET_IN, -GAP)
+    -- what it opens: a part of the window of one height, and what scrolls in it, as wide as the row of presets
+    local view = CreateFrame("Frame", nil, frame)
+    view:SetPoint("TOPLEFT", setup, "BOTTOMLEFT", SET_IN, -GAP)
+    view:SetSize(row + BAR_ROOM, VIEW_H)
+    view:Hide()
+    frame.view = view
+    local optional = ns.OptionsScroller(view)
     optional:SetSize(row, 1)
-    optional:Hide()
     frame.optional = optional
+    frame.each = optional:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    frame.each:SetPoint("TOPLEFT", optional, "TOPLEFT")
+    frame.each:SetWidth(row)
+    frame.each:SetJustifyH("LEFT")
+    frame.each:SetText(TEXT.each)
     -- Each part under its own heading: opening and closing, flyout buttons, then presets.
     local words, F = ns.Arrange.TEXT, ns.Flyouts
     local function Tip(self)
@@ -168,7 +182,7 @@ local function Build()
     end
     -- Opening and closing: the settings page's boxes and slider, with its text and tips (Options/Arrange.lua).
     frame.closingHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    frame.closingHead:SetPoint("TOPLEFT", optional, "TOPLEFT")
+    frame.closingHead:SetPoint("TOPLEFT", frame.each, "BOTTOMLEFT", 0, -GAP)
     frame.closingHead:SetText(words.closing)
     frame.hover = Box(words.hover, words.hoverTip, F.SetHover)
     frame.hover:SetPoint("TOPLEFT", frame.closingHead, "BOTTOMLEFT", -4, -GAP / 4)
@@ -254,15 +268,18 @@ local function Fit()
     local function Tall(line) return line:GetStringHeight() or 0 end
     local height = TITLE + Tall(frame.make) + GAP + Tall(frame.turn) + GAP + Tall(frame.icon) + GAP
         + TOGGLE
-    if frame.setupOpen then
-        height = height + GAP + Tall(frame.closingHead) + GAP / 4 + (frame.hover:GetHeight() or 0)
-            + (frame.away:GetHeight() or 0)
-            + (frame.other:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0) + (frame.wait:GetHeight() or 0)
-            + GAP + Tall(frame.buttonsHead) + GAP / 4 + (frame.last:GetHeight() or 0)
-            + GAP + Tall(frame.presetsHead) + GAP / 2 + Tall(frame.auto) + GAP + Art.ICON + NAME_H
-            + GAP / 2 + Tall(frame.own)
-            + GAP + Tall(frame.more)
-    end
+    -- what the heading opens is as high as it always is; what it holds is as high as its parts, and scrolls in it
+    local holds = Tall(frame.each) + GAP + Tall(frame.closingHead) + GAP / 4 + (frame.hover:GetHeight() or 0)
+        + (frame.away:GetHeight() or 0)
+        + (frame.other:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0) + (frame.wait:GetHeight() or 0)
+        + GAP + Tall(frame.buttonsHead) + GAP / 4 + (frame.last:GetHeight() or 0)
+        + GAP + Tall(frame.presetsHead) + GAP / 2 + Tall(frame.auto) + GAP + Art.ICON + NAME_H
+        + GAP / 2 + Tall(frame.own)
+        + GAP + Tall(frame.more)
+    frame.optional:SetHeight(holds)
+    local scroll = frame.view.scroll
+    if scroll and scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
+    if frame.setupOpen then height = height + GAP + VIEW_H end
     height = height + GAP + OKAY_H + FOOT
     frame:SetSize(frame.wide + EDGE * 2, height)
 end
@@ -274,7 +291,7 @@ function W.Setup(open)
     local toggle = frame.setup.toggle
     toggle:SetNormalTexture(open and "common-button-dropdown-open" or "common-button-dropdown-closed")
     toggle:SetPushedTexture(open and "common-button-dropdown-openpressed" or "common-button-dropdown-closedpressed")
-    frame.optional:SetShown(frame.setupOpen)
+    frame.view:SetShown(frame.setupOpen)
     Fit()
 end
 
