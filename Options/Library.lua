@@ -151,15 +151,9 @@ function L.Pick(flyout)
 end
 
 -- whether a delete asks first: on unless the player said not to
-local function Asks()
-    local data = P.Data()
-    return not (data and data.deleteAskOff)
-end
+local function Asks() return P.DeleteAsks() end
 -- Asking turned off by its own box stays off; no other control turns it back on.
-function L.SetAsks(on)
-    local data = P.Data()
-    if data then data.deleteAskOff = (not on) or nil end
-end
+function L.SetAsks(on) P.SetDeleteAsks(on) end
 L.Asks = Asks
 
 local function Delete(flyout, after)
