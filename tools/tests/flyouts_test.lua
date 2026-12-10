@@ -865,6 +865,19 @@ fire("SPELL_UPDATE_USABLE")
 drawn()
 check(tint(2) == "0.5,0.5,1" and tint(4) == "0.4,0.4,0.4" and tint(1) == "1,1,1",
     "short of power dims blue, unusable gray, the rest stay full")
+-- An untalented spell draws gray, as on the game's bar, and in full color once learned.
+do
+    W.unlearned = { [502] = true }
+    fire("SPELLS_CHANGED")
+    drawn()
+    local without = tint(3)
+    W.unlearned = nil
+    fire("SPELLS_CHANGED")
+    drawn()
+    check(without == "0.4,0.4,0.4" and tint(3) == "1,1,1" and tint(1) == "1,1,1",
+        "a spell the character has not got is gray, as on the game's bar, and full again once it has it: "
+        .. tostring(without) .. " then " .. tostring(tint(3)))
+end
 mouse(host)
 W.short[501] = nil
 mouse(host)

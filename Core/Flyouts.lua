@@ -1558,10 +1558,37 @@ local function Sweep(cool, kind, id)
     end
 end
 
+-- Untalented spells: not known, not in the spellbook, name resolves to no spell; drawn gray.
+-- Cached by spell ID until the spells change; kept on F (the file's chunk has no locals to spare).
+F.unlearned = {}
+function F.Unlearned(id)
+    local kept = F.unlearned[id]
+    if kept ~= nil then return kept end
+    local book, out = C_SpellBook, false
+    if type(id) == "number" and book and book.IsSpellKnown and book.IsSpellInSpellBook and C_Spell.GetSpellName
+        and C_Spell.GetSpellIDForSpellIdentifier then
+        local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player
+        local ok, knows = pcall(book.IsSpellKnown, id)
+        if ok and not Hidden(knows) and knows == false then
+            local held, own = pcall(book.IsSpellInSpellBook, id, bank, false)
+            local name = C_Spell.GetSpellName(id)
+            if held and not Hidden(own) and own == false and not Hidden(name) and type(name) == "string"
+                and name ~= "" then
+                local read, other = pcall(C_Spell.GetSpellIDForSpellIdentifier, name)
+                out = read and not Hidden(other) and other == nil
+            end
+        end
+    end
+    F.unlearned[id] = out
+    return out
+end
+
 -- dimmed as a bar button: blue short of power, gray unusable; says whether it is neither
 local function Dim(icon, kind, id)
     local usable, short = true, false
-    if kind == "spell" then
+    if kind == "spell" and F.Unlearned(id) then
+        usable = false
+    elseif kind == "spell" then
         usable, short = C_Spell.IsSpellUsable(id)
     elseif kind == "item" and Bars.OwnToy(id) then
         -- the item calls take a toy for one in the bags, and say it is unusable
@@ -5687,6 +5714,10 @@ local STATE_EVENTS = { SPELL_UPDATE_COOLDOWN = true, SPELL_UPDATE_USABLE = true,
     ACTIONBAR_UPDATE_COOLDOWN = true, SPELL_UPDATE_CHARGES = true, BAG_UPDATE_DELAYED = true, SPELL_UPDATE_USES = true,
     PLAYER_TARGET_CHANGED = true }
 for event in pairs(STATE_EVENTS) do pcall(events.RegisterEvent, events, event) end
+-- the character's spells changed (one learned, a talent taken or given up): which it has not got is asked anew
+for _, event in ipairs({ "SPELLS_CHANGED", "PLAYER_TALENT_UPDATE" }) do
+    pcall(events.RegisterEvent, events, event)
+end
 events:SetScript("OnEvent", function(_, event, on)
     -- a word that an item's data has come: of an item this asked for alone (other addons ask of thousands)
     if event == "ITEM_DATA_LOAD_RESULT" and not F.awaited[on] then return end
@@ -5745,6 +5776,9 @@ events:SetScript("OnEvent", function(_, event, on)
     elseif event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then
         -- an item drawn before its data came: drawn again now
         F.awaited[on] = nil
+        F.Looks()
+    elseif event == "SPELLS_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
+        if next(F.unlearned) then F.unlearned = {} end
         F.Looks()
     elseif STATE_EVENTS[event] then
         -- only the open one can be seen; and the bar buttons showing the last one used: once for every such
