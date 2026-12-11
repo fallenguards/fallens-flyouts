@@ -13272,6 +13272,210 @@ do
     if not hadPlaced then W.placed = nil end
 end
 
+print("a word of the game's redraws only what it can have changed on the buttons showing the last one used")
+do
+    -- Each such word ran the whole look of every button showing the last one used: its sweep, dimming, count, range
+    -- and light. Read on his client (2026-12-11, /ffdev perf, ten such buttons): 423 passes in a minute, 381 for what
+    -- can be cast and 118 for a cast against 26 for a cooldown, most of what the addon did at rest. His words: "this is
+    -- an incredibly simple addon. the memory/storage/cpu should be extremely small. this is not okay."
+    local F = NS.Flyouts
+    local hadPlaced, hadNine = W.placed, W.base["9"]
+    W.placed = W.placed or {}
+    W.base["9"] = "ACTIONBUTTON9"
+    local nine = W.frames.ActionButton9
+    W.combat, W.guard = false, nil
+    W.cursor, W.under, W.target, W.friend, W.buffs, W.sequence = nil, nil, nil, nil, nil, nil
+    F.SetOther(false)
+    F.SetTwice(false)
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    do
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+    end
+    W.placed[9] = 9801
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    F.Apply()
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    F.SetShowLast(true)
+    for _ = 1, 4 do flushAll() end
+    local function unitOf() return select(2, F.At("ActionButton9")) end
+    -- the second icon picked: its bar button shows that one
+    click(nine, true)
+    click(nine, false)
+    mouse(unitOf().entries[2])
+    for _ = 1, 4 do flushAll() end
+    local unit = unitOf()
+    local shows = F.LastEntry(unit) and F.LastEntry(unit).id
+    check(shows == 9802 and unit.face:IsShown() and unit.hushedOn == nine,
+        "its button shows the second icon, picked last: " .. tostring(shows))
+    -- each kind of look counted, the addon's own steps stood in for
+    local n = { look = 0, dims = 0, lits = 0, cools = 0 }
+    local look, dims, lits, cools = F.LastLook, F.LastDims, F.LastLits, F.LastCools
+    F.LastLook = function(...) n.look = n.look + 1 return look(...) end
+    F.LastDims = function(...) n.dims = n.dims + 1 return dims(...) end
+    F.LastLits = function(...) n.lits = n.lits + 1 return lits(...) end
+    F.LastCools = function(...) n.cools = n.cools + 1 return cools(...) end
+    local function after(...)
+        n.look, n.dims, n.lits, n.cools = 0, 0, 0, 0
+        for _, event in ipairs({ ... }) do fire(event) end
+        -- (the rest of the frame: what the words of it changed is drawn then)
+        drawn()
+        flushAll()
+        return ("%d %d %d %d"):format(n.look, n.dims, n.lits, n.cools)
+    end
+    local usable = after("SPELL_UPDATE_USABLE")
+    local state, cast = after("ACTIONBAR_UPDATE_STATE"), after("CURRENT_SPELL_CAST_CHANGED")
+    local both = after("SPELL_UPDATE_USABLE", "ACTIONBAR_UPDATE_STATE", "CURRENT_SPELL_CAST_CHANGED", "SPELL_UPDATE_USABLE")
+    local cool = after("SPELL_UPDATE_COOLDOWN")
+    local bags, bar = after("BAG_UPDATE_COOLDOWN"), after("ACTIONBAR_UPDATE_COOLDOWN")
+    local mixed = after("SPELL_UPDATE_USABLE", "ACTIONBAR_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_STATE")
+    local whole = after("SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_DELAYED")
+    local none = after()
+    check(usable == "0 1 0 0" and state == "0 0 1 0" and cast == "0 0 1 0" and both == "0 1 1 0" and cool == "0 0 0 1"
+        and bags == "0 0 0 1" and bar == "0 0 0 1" and mixed == "0 1 1 1" and whole == "1 0 0 0" and none == "0 0 0 0",
+        ("whole looks, dimmings, lights and sweeps, each alone: what can be cast %s; a cast begun or over %s and %s; "
+        .. "both in one frame %s; a cooldown %s, %s and %s; a cooldown among them %s; the bags changed with one %s; no "
+        .. "word %s"):format(usable, state, cast, both, cool, bags, bar, mixed, whole, none))
+    -- and none of those three works out anew what the button shows: the whole look kept it (ten such buttons at
+    -- every such word, read on his client 2026-12-11: what each showed was worked out some 6,000 times a minute)
+    do
+        local asked = 0
+        local lastEntry = F.LastEntry
+        F.LastEntry = function(...) asked = asked + 1 return lastEntry(...) end
+        after("SPELL_UPDATE_USABLE")
+        after("ACTIONBAR_UPDATE_STATE", "CURRENT_SPELL_CAST_CHANGED")
+        after("SPELL_UPDATE_COOLDOWN", "ACTIONBAR_UPDATE_COOLDOWN")
+        local light = asked
+        after("PLAYER_TARGET_CHANGED")
+        F.LastEntry = lastEntry
+        check(light == 0 and asked > 0, ("at a word of what can be cast, of a cast and of a cooldown, what the button "
+            .. "shows is worked out %d times; at a whole look it is (%d)"):format(light, asked))
+    end
+    -- a cooldown's word draws its sweep, and its end takes the sweep away, with no whole look
+    W.cooling[9802] = { startTime = W.clock, duration = 8, isEnabled = true, modRate = 1 }
+    local swept = after("SPELL_UPDATE_COOLDOWN") == "0 0 0 1" and unit.lastCool:IsShown() and unit.lastCool.sweep ~= nil
+    W.cooling[9802] = nil
+    local over = after("ACTIONBAR_UPDATE_COOLDOWN") == "0 0 0 1" and unit.lastCool.sweep == nil
+    check(swept and over, "a cooldown begun draws its sweep on the button at that word, and one over takes it away")
+    -- the range asked again a few times a second asks the game alone: what the button shows is not worked out anew,
+    -- and its key is painted only where the answer is another
+    do
+        local hadKey = nine.HotKey
+        nine.HotKey = nine:CreateFontString()
+        nine.HotKey:SetText("9")
+        nine.HotKey:SetVertexColor(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB())
+        W.target, W.far = true, {}
+        fire("PLAYER_TARGET_CHANGED")
+        drawn()
+        flushAll()
+        local entries, paints = 0, 0
+        local lastEntry, setColor = F.LastEntry, nine.HotKey.SetVertexColor
+        F.LastEntry = function(...) entries = entries + 1 return lastEntry(...) end
+        nine.HotKey.SetVertexColor = function(...) paints = paints + 1 return setColor(...) end
+        local function passes(count)
+            entries, paints = 0, 0
+            for _ = 1, count do
+                for _, f in ipairs(W.all) do
+                    if f.scripts.OnUpdate and f:IsVisible() then f.scripts.OnUpdate(f, 0.25) end
+                end
+            end
+            return entries, paints
+        end
+        local restEntries, restPaints = passes(4)
+        W.far = { [9802] = true }
+        local _, farPaints = passes(1)
+        local red = ("%.1f %.1f %.1f"):format(nine.HotKey:GetVertexColor()) == ("%.1f %.1f %.1f"):format(RED_FONT_COLOR:GetRGB())
+        local _, stillPaints = passes(3)
+        W.far = {}
+        local _, nearPaints = passes(1)
+        F.LastEntry = lastEntry
+        nine.HotKey.SetVertexColor = nil
+        W.target, W.far = nil, nil
+        fire("PLAYER_TARGET_CHANGED")
+        drawn()
+        flushAll()
+        nine.HotKey = hadKey
+        check(restEntries == 0 and restPaints == 0 and farPaints >= 1 and red and stillPaints == 0 and nearPaints >= 1,
+            ("four passes with nothing changed: what it shows worked out %d times, its key painted %d times; out of "
+            .. "reach, painted (%d) and red; three more passes out of reach, painted %d times; in reach again, painted "
+            .. "(%d)"):format(restEntries, restPaints, farPaints, stillPaints, nearPaints))
+    end
+    -- and each is drawn as the whole look drew it: short of power blue and unusable gray at the word that what can be
+    -- cast changed, in full color again after; lit at the word of a cast, and not after
+    local function color() return ("%.1f %.1f %.1f"):format(unit.face:GetVertexColor()) end
+    local ready = color()
+    W.short[9802] = true
+    after("SPELL_UPDATE_USABLE")
+    local short = color()
+    W.short[9802] = nil
+    W.unusable[9802] = true
+    after("SPELL_UPDATE_USABLE")
+    local gray = color()
+    W.unusable[9802] = nil
+    after("SPELL_UPDATE_USABLE")
+    local again = color()
+    W.going = { [9802] = true }
+    after("CURRENT_SPELL_CAST_CHANGED")
+    local lit = nine:GetChecked() == true
+    W.going = nil
+    after("ACTIONBAR_UPDATE_STATE")
+    local unlit = nine:GetChecked() ~= true
+    check(ready == "1.0 1.0 1.0" and short ~= ready and gray ~= ready and gray ~= short and again == ready and lit
+        and unlit and n.look == 0,
+        ("short of power %s, unusable %s, usable again %s, each at the word that what can be cast changed; lit while "
+        .. "it is cast (%s) and not after (%s); no whole look run for any of them (%d)"):format(short, gray, again,
+        tostring(lit), tostring(unlit), n.look))
+    -- out of reach of the target, its key stays red through a dimming drawn anew: that pass asks no range, and
+    -- paints by the range last found
+    local hadKey = nine.HotKey
+    nine.HotKey = nine:CreateFontString()
+    nine.HotKey:SetText("9")
+    nine.HotKey:SetVertexColor(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB())
+    local function key() return ("%.1f %.1f %.1f"):format(nine.HotKey:GetVertexColor()) end
+    local red = ("%.1f %.1f %.1f"):format(RED_FONT_COLOR:GetRGB())
+    W.target, W.far = true, { [9802] = true }
+    fire("PLAYER_TARGET_CHANGED")
+    drawn()
+    for _ = 1, 3 do flushAll() end
+    local far = key()
+    local asked = after("SPELL_UPDATE_USABLE")
+    local farStill = key()
+    W.far = {}
+    fire("PLAYER_TARGET_CHANGED")
+    drawn()
+    for _ = 1, 3 do flushAll() end
+    local near = key()
+    W.target, W.far = nil, nil
+    fire("PLAYER_TARGET_CHANGED")
+    drawn()
+    for _ = 1, 3 do flushAll() end
+    nine.HotKey = hadKey
+    check(far == red and farStill == red and asked == "0 1 0 0" and near ~= red,
+        ("out of reach its key is red (%s), and stays so through a dimming drawn anew (%s, %s); in reach it is not "
+        .. "(%s)"):format(far, farStill, asked, near))
+    F.LastLook, F.LastDims, F.LastLits, F.LastCools = look, dims, lits, cools
+
+    -- as before this
+    F.SetShowLast(false)
+    do
+        local all = F.List()
+        for i = #all, 1, -1 do table.remove(all, i) end
+    end
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    W.base["9"] = hadNine
+    if not hadPlaced then W.placed = nil end
+end
+
 print("a flyout's keybind casts the ability its button shows, where set so, and a click still opens it")
 do
     -- A player's ask on CurseForge (2026-12-11): "a setting for a flyout's key to cast the icon shown on its button,

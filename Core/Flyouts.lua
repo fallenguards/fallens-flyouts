@@ -1960,22 +1960,49 @@ do
         if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then return end
         if Hidden(r) or Hidden(g) or Hidden(b) then return end
         if r >= 0.75 and g <= 0.3 and b <= 0.3 then return end
+        -- (the same as kept already: nothing made anew; the bar colors its keys many times a second)
+        local own = unit.hotOwn
+        if own and own[1] == r and own[2] == g and own[3] == b then return end
         unit.hotOwn = { r, g, b }
     end
-    function F.FaceRange(unit)
+    -- Whether the color the bar has just given a key is the one it is to have by the range last found: its own in
+    -- reach, the red of being out of reach beyond it. Then there is nothing to paint. (A key that is the dot of a
+    -- button with no key is shown and hidden by its range, and is always painted.)
+    local function Right(unit, hot, r, g, b)
+        if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then return false end
+        if Hidden(r) or Hidden(g) or Hidden(b) then return false end
+        if unit.faceTinted or unit.faceFar == nil then return false end
+        if unit.faceFar then
+            if not RED_FONT_COLOR then return false end
+            local rr, rg, rb = RED_FONT_COLOR:GetRGB()
+            if r ~= rr or g ~= rg or b ~= rb then return false end
+        else
+            local own = unit.hotOwn
+            if not (own and own[1] == r and own[2] == g and own[3] == b) then return false end
+        end
+        return hot:GetText() ~= RANGE_DOT
+    end
+    -- (`known`: the icon its button shows, from one that has just asked for it; else it is asked for here)
+    function F.FaceRange(unit, known)
         local host = unit.host
         local hot = host and host.HotKey
         if type(hot) ~= "table" or type(hot.SetVertexColor) ~= "function" then hot = nil end
         -- one that cannot be used as it stands: its key red, as a bar button's that cannot reach its target
         local broken = hot ~= nil and unit.face:IsShown() and F.Broken(unit.flyout)
-        local entry = not broken and hot and unit.hushedOn == host and unit.face:IsShown() and F.LastEntry(unit)
+        local entry = not broken and hot and unit.hushedOn == host and unit.face:IsShown()
+            and (known or F.LastEntry(unit))
         if unit.faceRanged and (not (entry or broken) or unit.faceHot ~= hot) then GiveRange(unit) end
         if not (entry or broken) then return end
+        -- (what is asked of the game, kept for the asking again a few times a second: Pass)
         if broken then
             unit.faceFar, unit.faceClear = true, nil
+            unit.faceAsk = nil
         else
             local kind, id = Casts(entry)
-            unit.faceFar = Far(kind, id, F.FaceUnit and F.FaceUnit(unit) or "target")
+            local who = F.FaceUnit and F.FaceUnit(unit) or "target"
+            unit.faceFar = Far(kind, id, who)
+            unit.faceAsk = unit.faceAsk or {}
+            unit.faceAsk[1], unit.faceAsk[2], unit.faceAsk[3] = kind, id, who
         end
         unit.faceRanged, unit.faceHost, unit.faceHot = true, host, hot
         keyOf[hot] = unit
@@ -1990,20 +2017,39 @@ do
                 local owner = keyOf[self]
                 if painting or not (owner and owner.faceRanged and owner.faceHot == self) then return end
                 Owned(owner, r, g, b)
+                if Right(owner, self, r, g, b) then return end
                 Paint(owner, self)
             end)
         end
         Paint(unit, hot)
         watch:Show()
     end
-    -- every bar button showing one: its range now; says whether there was any
+    -- Its key and its icon painted again by the range it was last found at, the game asked nothing: for after its
+    -- icon's dimming alone is drawn anew (F.LastDims), which colors the icon over the tint of being out of reach.
+    function F.FacePaint(unit)
+        if unit.faceRanged and unit.faceHot then Paint(unit, unit.faceHot) end
+    end
+    -- Every bar button showing one: its range now; says whether there was any. Asked of the game again, of the
+    -- ability and the unit found when its button was last looked at (F.FaceRange: at every change of what it shows,
+    -- of the target, of the unit under the mouse), and painted only where the answer is another. Each pass looked at
+    -- every such button afresh, what it shows and whom a press lands on worked out anew and its key painted whatever
+    -- the answer: read on his client (2026-12-11, /ffdev perf, ten such buttons), 4233 times a minute and the most of
+    -- what the addon did at rest. His words: "this is an incredibly simple addon. the memory/storage/cpu should be
+    -- extremely small."
     local function Pass()
         local any = false
         for f = 1, used do
             local unit = units[f]
             if unit and unit.faceRanged then
                 any = true
-                F.FaceRange(unit)
+                local ask = unit.faceAsk
+                if ask and unit.faceHot then
+                    local far = Far(ask[1], ask[2], ask[3])
+                    if far ~= unit.faceFar then
+                        unit.faceFar = far
+                        Paint(unit, unit.faceHot)
+                    end
+                end
             end
         end
         return any
@@ -5496,10 +5542,10 @@ do
         host:SetChecked(on)
         F.lighting = nil
     end
-    function F.FaceLit(unit)
+    function F.FaceLit(unit, known)
         local host = unit.host
         if type(host) ~= "table" or type(host.SetChecked) ~= "function" then host = nil end
-        local entry = host and unit.hushedOn == host and unit.face:IsShown() and F.LastEntry(unit) or nil
+        local entry = host and unit.hushedOn == host and unit.face:IsShown() and (known or F.LastEntry(unit)) or nil
         local was = unit.litHost
         if was and (not entry or was ~= host) then
             -- given back: lit for what its slot holds, as the game has it
@@ -5512,7 +5558,10 @@ do
         end
         if not entry then return end
         local kind, id = Casts(entry)
-        unit.litHost, unit.lit = host, Going(kind, id)
+        local lit = Going(kind, id)
+        -- as it is lit already, by this (the game's own lighting of it is put right as it comes, below): nothing done
+        if unit.litHost == host and unit.lit == lit and F.litOf[host] == unit and F.litHooked[host] then return end
+        unit.litHost, unit.lit = host, lit
         F.litOf[host] = unit
         if not F.litHooked[host] then
             F.litHooked[host] = true
@@ -5528,6 +5577,7 @@ do
         local host, entry = unit.host, F.LastEntry(unit)
         local cool, count = unit.lastCool, unit.lastCount
         if not (host and entry and unit.face:IsShown()) then
+            unit.lookKind, unit.lookId, unit.lookLast = nil, nil, nil
             GiveBack(unit)
             cool:Clear()
             cool:Hide()
@@ -5585,8 +5635,79 @@ do
         unit.faceClear = Dim(unit.face, kind, id)
         Count(count, kind, id)
         count:Show()
-        F.FaceRange(unit)
-        F.FaceLit(unit)
+        -- What it shows, as the game is asked about it (Casts), kept for the looks of one thing alone below: the icon a
+        -- button shows changes only by way of this look (Face runs it), so those need not work it out again.
+        -- (and the flyout's record of the one picked last as it stood then: another since, and the whole look is due)
+        unit.lookKind, unit.lookId, unit.lookLast = kind, id, unit.flyout and unit.flyout.last
+        F.FaceRange(unit, entry)
+        F.FaceLit(unit, entry)
+    end
+    -- whether a button's whole look stands, so that one thing of it alone can be drawn anew by what it kept
+    local function Kept(unit)
+        local host = unit.host
+        return host ~= nil and unit.lookKind ~= nil and unit.hushedOn == host and unit.lookOn == host
+            and unit.face:IsShown() and unit.flyout ~= nil and unit.lookLast == unit.flyout.last
+    end
+    -- THE LOOK BY WHAT CHANGED. The game's word that a cast began or ended changes only which buttons are lit, and its
+    -- word that what can be cast changed, only their dimming. Each ran the whole look of every button showing the last
+    -- one used: its sweep, dimming, count, range and light. Read on his client (2026-12-11, /ffdev perf, ten such
+    -- buttons): 423 such passes in a minute, 381 of them for what can be cast and 118 for a cast against 26 for a
+    -- cooldown, 0.67 ms each, and so most of what the addon did at rest. His snip of the game's own list of what each
+    -- addon takes, the addon first in it, and his words: "this is an incredibly simple addon. the memory/storage/cpu
+    -- should be extremely small. this is not okay."
+    -- Their dimming alone: what can be cast changed. (The icon is colored anew, so the tint of being out of reach is
+    -- painted again after, by the range last found.) One not yet set up for its button has the whole look.
+    function F.LastDims()
+        for f = 1, used do
+            local unit = units[f]
+            if unit.hushedOn then
+                if Kept(unit) then
+                    unit.faceClear = Dim(unit.face, unit.lookKind, unit.lookId)
+                    -- (only where the bars tint an icon out of reach is there anything to paint over the dimming)
+                    if unit.faceTinted or (unit.faceFar and F.FarTint()) then F.FacePaint(unit) end
+                else
+                    F.LastLook(unit)
+                end
+            end
+        end
+    end
+    -- Their sweeps and counts alone: a cooldown began or ended, or a charge was spent or came back. (The game draws
+    -- its own bar buttons' cooldowns at these words and nothing else of them: ActionButton.lua.) Three such words
+    -- come with every cast, each in a frame of its own, and each ran the whole look of every such button: read on his
+    -- client (2026-12-11), a key cast from over and over, 128 whole looks for 42 casts. His words: "it still goes up to
+    -- like 1% when i spam one".
+    function F.LastCools()
+        for f = 1, used do
+            local unit = units[f]
+            if unit.hushedOn then
+                if Kept(unit) then
+                    Sweep(unit.lastCool, unit.lookKind, unit.lookId)
+                    Count(unit.lastCount, unit.lookKind, unit.lookId)
+                else
+                    F.LastLook(unit)
+                end
+            end
+        end
+    end
+    -- which of them are lit alone: a cast began or is over
+    function F.LastLits()
+        for f = 1, used do
+            local unit = units[f]
+            if unit.hushedOn then
+                local host = unit.host
+                -- lit by this already, for what it shows still: the game is asked whether that is being cast, and the
+                -- button lit anew only where the answer is another
+                if Kept(unit) and unit.litHost == host and F.litOf[host] == unit and F.litHooked[host] then
+                    local lit = Going(unit.lookKind, unit.lookId)
+                    if lit ~= unit.lit then
+                        unit.lit = lit
+                        Light(host, lit)
+                    end
+                else
+                    F.FaceLit(unit)
+                end
+            end
+        end
     end
     -- every button showing the last one used, after a cooldown, a cast or the bags changed
     function F.LastLooks()
@@ -5605,14 +5726,35 @@ do
     -- What they change is drawn once for them all, later in that same frame: the open flyout's icons and the
     -- buttons showing the last one used. A frame of the addon's that is in view for that moment alone does it,
     -- so nothing is run in a frame with no such word.
+    -- And of the words of one frame, what they can have changed between them is drawn: all of it; or the dimming,
+    -- the sweeps and counts, the light, or any of those together (F.LOOKS says which a word is; one it does not name,
+    -- or no word at all, is all of it).
     local soon = CreateFrame("Frame")
     soon:Hide()
+    F.looks = {}
+    F.LOOKS = { ACTIONBAR_UPDATE_STATE = "lit", CURRENT_SPELL_CAST_CHANGED = "lit", SPELL_UPDATE_USABLE = "usable",
+        SPELL_UPDATE_COOLDOWN = "cool", ACTIONBAR_UPDATE_COOLDOWN = "cool", BAG_UPDATE_COOLDOWN = "cool",
+        SPELL_UPDATE_CHARGES = "cool" }
     soon:SetScript("OnUpdate", function(self)
         self:Hide()
-        if open then State(open) end
-        F.LastLooks()
+        local needs = F.looks
+        local all, usable, lit, cool = needs.all, needs.usable, needs.lit, needs.cool
+        needs.all, needs.usable, needs.lit, needs.cool = nil, nil, nil, nil
+        if all then
+            if open then State(open) end
+            F.LastLooks()
+            return
+        end
+        -- (the open flyout's icons: the whole of their look, once, at a word of what can be cast or of a cooldown)
+        if open and (usable or cool) then State(open) end
+        if usable then F.LastDims() end
+        if cool then F.LastCools() end
+        if lit then F.LastLits() end
     end)
-    function F.Looks() soon:Show() end
+    function F.Looks(event)
+        F.looks[event and F.LOOKS[event] or "all"] = true
+        soon:Show()
+    end
 end
 
 -- whether the ranks of one spell are kept in rank order: the profile's, on unless turned off
@@ -6452,8 +6594,8 @@ events:SetScript("OnEvent", function(_, event, on)
         F.Looks()
     elseif STATE_EVENTS[event] then
         -- only the open one can be seen; and the bar buttons showing the last one used: once for every such
-        -- word of this frame (F.Looks)
-        F.Looks()
+        -- word of this frame, and only what the words of the frame can have changed (F.Looks)
+        F.Looks(event)
     else
         -- the pad became the input in use, or stopped being it
         if event == "GAME_PAD_ACTIVE_CHANGED" then padMode = on == true end
