@@ -295,7 +295,7 @@ function Frame:GenerateMenu()
     local drop = self
     drop.rows, drop.Text = {}, drop.Text or region()
     drop.dividers, drop.templates = 0, {}
-    local boxes, ticked = false, {}
+    local boxes, nested, ticked = false, false, {}
     drop.fill(drop, { CreateRadio = function(_, label, isOn, pick, data)
         -- a row can be put out of use (the client's SetEnabled on a row of a menu): `off` then
         local row = { label = label, pick = function() pick(data) end, data = data }
@@ -308,9 +308,20 @@ function Frame:GenerateMenu()
     CreateDivider = function() drop.dividers = (drop.dividers or 0) + 1 end,
     -- the menu no taller than this, the rest scrolling (BaseMenuDescriptionMixin:SetScrollMode)
     SetScrollMode = function(_, extent) drop.scrollExtent = extent end,
-    -- a row that does something when clicked and ticks nothing
-    CreateButton = function(_, label, pick)
-        local row = { label = label, button = true, pick = function() return pick() end }
+    -- A row that does something when clicked and ticks nothing; or one that opens a menu of its own (the client's
+    -- element description takes rows as the menu does): its rows in row.rows, and each one picked there is one of
+    -- the drop down's picks (MenuUtil.GetSelections goes through every menu under it).
+    CreateButton = function(_, label, run)
+        local row = { label = label, button = true, pick = function() return run and run() end, rows = {} }
+        function row:CreateRadio(text, isOn, pick, data)
+            local under = { label = text, pick = function() pick(data) end, data = data,
+                on = function() return isOn(data) == true end }
+            function under:SetEnabled(on) self.off = not on end
+            self.rows[#self.rows + 1] = under
+            nested = true
+            if isOn(data) then ticked[#ticked + 1] = text end
+            return under
+        end
         drop.rows[#drop.rows + 1] = row
         return row
     end,
@@ -338,7 +349,9 @@ function Frame:GenerateMenu()
             pick = function() pick(data) end }
         if isOn(data) then ticked[#ticked + 1] = label end
     end })
-    if boxes then drop.Text:SetText(#ticked > 0 and table.concat(ticked, ", ") or drop.defaultText or "") end
+    if boxes or nested then
+        drop.Text:SetText(#ticked > 0 and table.concat(ticked, ", ") or drop.defaultText or "")
+    end
     -- What the drop down reads, as the client's DropdownSelectionTextMixin:UpdateToMenuSelections makes it
     -- (MenuTemplates.lua): SetSelectionText's function given every row picked makes the whole of it; else
     -- SetSelectionTranslator's is asked for each row picked, and what each gives is joined with ", ".

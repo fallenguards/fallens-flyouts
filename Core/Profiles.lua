@@ -507,6 +507,61 @@ local function Migrate()
     end
 end
 
+-- THE CLICKS ON A FLYOUT'S BAR BUTTON, AS 1.6.0 KEPT THEM: a click each for opening the flyout (clickOpen: a mouse
+-- button, with a key held named before it, or "other" for every click the two others left), for casting (clickCast,
+-- or "none") and for its window (clickWin). Since then each mouse button has what it does (clickLeft, clickRight,
+-- clickMiddle: "open", "cast", "win" or "none"; P.CLICK_DOES the three as shipped), and a click with Ctrl, Alt or
+-- Shift held has what it does on whichever mouse button (clickCtrl, clickAlt, clickShift: one of those four, or
+-- "same" for what the click does alone, as shipped).
+-- What a table of settings holds of the old is read into the new, once, and the old goes: each button does what a
+-- plain click of it did, and a key held what a click with it was set to (casting first, then its window, then
+-- opening, where more than one had a click with that key). A profile keeps a word where it is not the one shipped.
+-- A flyout's own settings (`base` given: the old words of the profile they went by, where they had none of their
+-- own) keep it where it is not what that profile's came to.
+P.CLICK_DOES = { clickLeft = "open", clickRight = "win", clickMiddle = "open" }
+local CLICK_BUTTONS = { clickLeft = "LeftButton", clickRight = "RightButton", clickMiddle = "MiddleButton" }
+local CLICK_HELD = { clickCtrl = "CTRL-", clickAlt = "ALT-", clickShift = "SHIFT-" }
+local function Did(open, cast, win, button)
+    if cast == button then return "cast" end
+    if win == button then return "win" end
+    if open == button or open == "other" then return "open" end
+    return "none"
+end
+local function DidHeld(open, cast, win, held)
+    local function With(click) return type(click) == "string" and click:sub(1, #held) == held end
+    if With(cast) then return "cast" end
+    if With(win) then return "win" end
+    if With(open) then return "open" end
+    return "same"
+end
+function P.ClicksNew(t, base)
+    if type(t) ~= "table" then return false end
+    if t.clickOpen == nil and t.clickCast == nil and t.clickWin == nil then return false end
+    local function Old(from, key, shipped)
+        local value = type(from) == "table" and from[key] or nil
+        if type(value) ~= "string" then return shipped end
+        return value
+    end
+    -- what the profile's came to (as shipped, where it kept none), and this table's over those
+    local open, cast, win = Old(base, "clickOpen", "other"), Old(base, "clickCast", "none"),
+        Old(base, "clickWin", "RightButton")
+    local mine = { Old(t, "clickOpen", open), Old(t, "clickCast", cast), Old(t, "clickWin", win) }
+    for key, button in pairs(CLICK_BUTTONS) do
+        local does = Did(mine[1], mine[2], mine[3], button)
+        local theirs = P.CLICK_DOES[key]
+        if base ~= nil then theirs = Did(open, cast, win, button) end
+        if t[key] == nil and does ~= theirs then t[key] = does end
+    end
+    for key, held in pairs(CLICK_HELD) do
+        local does = DidHeld(mine[1], mine[2], mine[3], held)
+        local theirs = "same"
+        if base ~= nil then theirs = DidHeld(open, cast, win, held) end
+        if t[key] == nil and does ~= theirs then t[key] = does end
+    end
+    t.clickOpen, t.clickCast, t.clickWin = nil, nil, nil
+    return true
+end
+
 -- who: id (never repeats), name, realm, class, classToken
 function P.Load(saved, who)
     db, me = saved, who
@@ -551,6 +606,14 @@ function P.Load(saved, who)
         end
     end
     db.settings = nil
+    -- the clicks as 1.6.0 kept them, read into each button's own (P.ClicksNew): every flyout's own settings first, by
+    -- the profile in use, then every profile's
+    for _, flyout in ipairs(db.library) do
+        if type(flyout) == "table" and P.ClicksNew(flyout.sets, db.profiles[name]) and next(flyout.sets) == nil then
+            flyout.sets = nil
+        end
+    end
+    for _, profile in pairs(db.profiles) do P.ClicksNew(profile) end
     OneOfEachKind()
     Build()
     return view

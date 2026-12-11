@@ -39,6 +39,19 @@ local GROW = 1.25
 local TEXT = {
     keysHead = "Flyout keybindings",
     clicksHead = "Keybind and clicks on a flyout's button",
+    -- First on the General page, in the red of the line that answers it in a flyout's window ("For this flyout
+    -- only..."): the settings here are every flyout's, and each flyout can have its own. His words (2026-12-11):
+    -- "i feel like we need some obvious indication somewhere in our main settings window that people can tune
+    -- flyouts individually through the menus opened via each flyout". In the words he settled for the first-install
+    -- window (UI/Welcome.lua): "for individual flyouts", "their flyout button".
+    -- The click it names is the one set to open a flyout's window, for every flyout (UI/Icon.lua, I.WinClick), and
+    -- it follows that setting as it is changed. With no click set to, the way that is always there: the Your
+    -- Flyouts page, where a right-click on a flyout opens its window. His words (2026-12-11): "what if someone
+    -- changes the rigth click action to seomthing else lol. yet we hardcode \"right click\" in that message."
+    each = "These settings are for every flyout. You can change them for individual flyouts by %s their flyout "
+        .. "button and going to the \"%s\" tab.",
+    eachListed = "These settings are for every flyout. You can change them for individual flyouts by right-clicking "
+        .. "them on the Your Flyouts page and going to the \"%s\" tab.",
     keysNote = "Every flyout picks its icons with the keys of their spots: set those under Default flyout binds. A "
         .. "flyout's own bar gives an icon a key of its own in that flyout. Click a key and press the new one; "
         .. "right-click gives the usual one back.",
@@ -149,16 +162,16 @@ local TEXT = {
     -- out." Under the box it goes with, and out of use while that one is off.
     wheel = "Scroll on its button to change the ability shown",
     wheelTip = "With the mouse on a flyout's bar button, the mouse wheel changes the ability the button shows to the "
-        .. "next one in the flyout, or the one before, without opening it. The click you set for casting casts that "
-        .. "one. While the mouse is on such a button the wheel does not zoom the camera.",
+        .. "next one in the flyout, or the one before, without opening it. A keybind or click set to cast the ability "
+        .. "shown casts that one. While the mouse is on such a button the wheel does not zoom the camera.",
     wheelNeeds = "Needs \"Show the last used ability on its button\".",
     hints = "Show hints in tooltips",
-    hintsTip = "A gray line at the foot of a flyout's tooltips says what a click or a button does there: a "
-        .. "right-click on its bar button to change what the button shows and its name, a drag to move an "
-        .. "icon. For every character on this account.",
+    hintsTip = "A gray line at the foot of a flyout's tooltips says what a click or a button does there: the "
+        .. "click on its bar button that changes what the button shows and its name, a drag to move an icon. For "
+        .. "every character on this account.",
     iconName = "Icon and Name",
-    iconNameTip = "Opens the window that changes what this flyout's bar button shows (its icon, tooltip and "
-        .. "cooldown) and its name, as a right-click on the button does, or RB in Edit Flyout.",
+    iconNameTip = "Opens this flyout's window, which changes what its bar button shows (its icon, tooltip and "
+        .. "cooldown) and its name. RB does the same in Edit Flyout.",
     plate = "Round background behind it",
     plateTip = "A flyout that opens around its button has a round plate behind it, so an open flyout is "
         .. "seen at a glance.",
@@ -171,39 +184,54 @@ local TEXT = {
         same = "The same cross as its button" },
 }
 A.TEXT = TEXT
--- the three drop downs of what each click on a flyout's bar button does, in their order, their width and the room
--- from one to the next
-local CLICK_ROWS, CLICK_W, CLICK_STEP = { "clickOpen", "clickCast", "clickWin" }, 200, 30
--- the words the three stand under ("Its click action:"): the room their line takes, and how far in from them the
--- three's own words stand
-local CLICK_NOTE, CLICK_IN = 24, 18
--- One of them: its clicks (UI/Icon.lua, I.ClickChoices), the one set ticked, one another of them has grayed. A pick is
--- every flyout's at once.
+-- The drop downs of what a flyout's keybind and each click on its bar button do, in their order (the keybind's, then
+-- the left, the right and the middle mouse button's), their width and the room from one to the next
+local CLICK_ROWS, CLICK_W, CLICK_STEP = { "keyShown", "clickLeft", "clickRight", "clickMiddle" }, 200, 30
+-- One of them: what it can do (UI/Icon.lua: the keybind opens the flyout or casts, a click any of I.ClickChoices), the
+-- one set ticked. A pick is every flyout's at once.
 function A.FillClick(key)
     return function(_, root)
         local I = ns.Icon
-        for _, choice in ipairs(I.ClickChoices(key)) do
-            local row = root:CreateRadio(choice[2], function(value) return F.Click(nil, key) == value end,
-                function(value)
-                    local ok, why = F.SetClick(key, value)
-                    if not ok and why then ns.Warn(why) end
-                    A.Refresh()
-                end, choice[1])
-            if row and row.SetEnabled and I.ClickTaken(nil, key, choice[1]) then row:SetEnabled(false) end
+        local choices, now, set
+        if key == "keyShown" then
+            choices = { { false, I.TEXT.doesOpen }, { true, I.TEXT.doesCast } }
+            now, set = function() return F.KeyShown() end, F.SetKeyShown
+        else
+            choices = I.ClickChoices()
+            now, set = function() return F.Click(nil, key) end, function(value) return F.SetClick(key, value) end
+        end
+        for _, choice in ipairs(choices) do
+            root:CreateRadio(choice[2], function(value) return now() == value end, function(value)
+                local ok, why = set(value)
+                if not ok and why then ns.Warn(why) end
+                A.Refresh()
+            end, choice[1])
         end
     end
 end
 
--- What a flyout's keybind does (F.KeyShown): opens the flyout, or casts the ability its bar button shows. A pick is
--- every flyout's at once.
-function A.FillKeybind(_, root)
-    local IT = ns.Icon.TEXT
-    for _, choice in ipairs({ { false, IT.keybindOpens }, { true, IT.keybindCasts } }) do
-        root:CreateRadio(choice[2], function(value) return F.KeyShown() == value end, function(value)
-            local ok, why = F.SetKeyShown(value)
-            if not ok and why then ns.Warn(why) end
-            A.Refresh()
-        end, choice[1])
+-- The General page's first line (TEXT.each), naming the click that opens a flyout's window as the settings for every
+-- flyout have it now
+function A.EachText()
+    local I = ns.Icon
+    local _, _, doing = I.WinClick(nil)
+    if doing then return TEXT.each:format(doing, I.TEXT.tabAdvanced) end
+    return TEXT.eachListed:format(I.TEXT.tabAdvanced)
+end
+
+-- A click with Ctrl, Alt or Shift held (F.HELD), one drop down for the three: the keys, each with a menu of its own of
+-- what a click with it does (UI/Icon.lua, I.HeldChoices), the one set ticked. A pick is every flyout's at once.
+function A.FillHeld(_, root)
+    local I = ns.Icon
+    for _, key in ipairs(F.HELD) do
+        local keyed = root:CreateButton(I.TEXT.heldKeys[key])
+        for _, choice in ipairs(I.HeldChoices()) do
+            keyed:CreateRadio(choice[2], function(value) return F.Click(nil, key) == value end, function(value)
+                local ok, why = F.SetClick(key, value)
+                if not ok and why then ns.Warn(why) end
+                A.Refresh()
+            end, choice[1])
+        end
     end
 end
 
@@ -414,7 +442,8 @@ function A.Refresh()
         A.KeysRefresh()
         A.Boxes()
         for _, drop in pairs(w.clicks or {}) do drop:GenerateMenu() end
-        if w.keybind then w.keybind:GenerateMenu() end
+        -- (the page's first line names the click that opens a flyout's window, as it is set now)
+        if w.each then w.each:SetText(A.EachText()) end
     end
     local p = padPage and padPage.arrange
     if p then
@@ -861,62 +890,61 @@ local function Watch()
     end)
 end
 
--- At the top of the addon's General page: what a flyout's keybind does (F.KeyShown), then what each click on its bar
--- button does (F.Click), the game's drop downs under a heading of their own, each with its words before it in one
--- column. The keybind's first, "Its keybind action:"; the three clicks under "Its click action:", their own words in
--- from it (his words, 2026-12-11: "feel like we need \"Its keybind action:\" and \"Its click action:\" to be more
--- clear."). A click another of them has is grayed in the rest. Each flyout's own word on them is in its window.
--- His words (2026-12-10): "maybe we should allow
--- all of those to be changed. make sure the ui change for it is good", "these options for bindings are of course
--- GENERAL settings, yes?", and of where they stand: "put the \"clicks on a flyout's button\" at the top of the general
--- page". Gives back what the next part of the page stands under: a mark at the heading's edge, under the last drop
--- down.
+-- At the top of the addon's General page: what a flyout's keybind does (F.KeyShown) and what a click of each mouse
+-- button on its bar button does (F.Click), the game's drop downs under a heading of their own, each with its words
+-- before it in one column: "Keybind action:", "Left-click action:", "Right-click action:", "Middle-click action:".
+-- Each flyout's own word on them is in its window. His words (2026-12-10): "maybe we should allow all of those to be
+-- changed. make sure the ui change for it is good", "these options for bindings are of course GENERAL settings, yes?",
+-- and of where they stand: "put the \"clicks on a flyout's button\" at the top of the general page"; then, of a drop
+-- down of clicks for each thing done (2026-12-11): "maybe like... \"Keybind action:\", \"Left-click action:\",
+-- \"Right-click action\"? just trying to make it more intuitive and less jumbled."
+-- Gives back what the next part of the page stands under: a mark at the heading's edge, under the last drop down.
 function A.BuildClicks(page, scrolled)
     if page.clicksPart then return page.clicksPart.foot end
     local on = scrolled or page
     local IT = ns.Icon.TEXT
+    -- first, as wide as the page: these are every flyout's, and where one flyout's own are set
+    local each = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    each:SetPoint("TOPLEFT", on, "TOPLEFT", EDGE, -EDGE)
+    each:SetPoint("RIGHT", on, "RIGHT", -EDGE, 0)
+    each:SetJustifyH("LEFT")
+    each:SetTextColor(WARN_R, WARN_G, WARN_B)
+    each:SetText(A.EachText())
     local head = on:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    head:SetPoint("TOPLEFT", on, "TOPLEFT", EDGE, -EDGE)
+    head:SetPoint("TOPLEFT", each, "BOTTOMLEFT", 0, -GAP * 2)
     head:SetText(TEXT.clicksHead)
-    local part = { head = head, clicks = {}, labels = {} }
-    local function Words(text)
+    local part = { head = head, each = each, clicks = {}, labels = {} }
+    -- the rows: the keybind's and the three mouse buttons', then the one for a click with a key held
+    local rows = {}
+    for i, key in ipairs(CLICK_ROWS) do rows[i] = key end
+    rows[#rows + 1] = "held"
+    local labelW = 0
+    for _, key in ipairs(rows) do
         local label = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        label:SetText(text)
-        return label, label:GetStringWidth() or 0
-    end
-    local keybindW, actionW
-    part.keybindLabel, keybindW = Words(IT.keybind)
-    part.clickAction, actionW = Words(IT.clickAction)
-    local labelW = math.max(keybindW, actionW)
-    for _, key in ipairs(CLICK_ROWS) do
-        local label, wide = Words(IT[key])
-        labelW = math.max(labelW, wide + CLICK_IN)
+        label:SetText(IT[key])
+        labelW = math.max(labelW, label:GetStringWidth() or 0)
         part.labels[key] = label
     end
-    local function Drop(down, tip, fill)
+    for i, key in ipairs(rows) do
         local drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
         drop:SetWidth(CLICK_W)
-        drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2, -down)
-        drop.tip = tip
+        drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2, -GAP - (i - 1) * CLICK_STEP)
+        part.labels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2), 0)
+        drop.tip = (key == "keyShown" and IT.keyShownTip) or (key == "held" and IT.heldTip) or IT.clickTip
         drop:HookScript("OnEnter", ShowTip)
         drop:HookScript("OnLeave", HideTip)
-        drop:SetupMenu(fill)
-        return drop
-    end
-    -- what its keybind does, first
-    part.keybind = Drop(GAP, IT.keybindTip, A.FillKeybind)
-    part.keybindLabel:SetPoint("LEFT", part.keybind, "LEFT", -(labelW + GAP * 2), 0)
-    -- then the clicks, under their words
-    part.clickAction:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -(GAP + CLICK_STEP + GAP / 2))
-    local clicksDown = GAP + CLICK_STEP + CLICK_NOTE
-    for i, key in ipairs(CLICK_ROWS) do
-        local drop = Drop(clicksDown + (i - 1) * CLICK_STEP, IT[key .. "Tip"], A.FillClick(key))
-        part.labels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2) + CLICK_IN, 0)
+        if key == "held" then
+            -- (what it reads is the whole of the three: the game would join each menu's own pick)
+            if drop.SetSelectionText then drop:SetSelectionText(function() return ns.Icon.HeldText(nil) end) end
+            drop:SetupMenu(A.FillHeld)
+        else
+            drop:SetupMenu(A.FillClick(key))
+        end
         part.clicks[key] = drop
     end
     part.foot = CreateFrame("Frame", nil, on)
     part.foot:SetSize(FOOT, FOOT)
-    part.foot:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -(clicksDown + #CLICK_ROWS * CLICK_STEP))
+    part.foot:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -(GAP + #rows * CLICK_STEP))
     page.clicksPart = part
     return part.foot
 end
@@ -995,8 +1023,7 @@ function A.Build(page, above, scrolled)
     end
     -- the clicks on a flyout's button, built at the page's top before this (A.BuildClicks)
     local top = page.clicksPart or {}
-    w.clicks, w.clickLabels, w.clicksHead = top.clicks or {}, top.labels or {}, top.head
-    w.keybind, w.keybindLabel, w.clickAction = top.keybind, top.keybindLabel, top.clickAction
+    w.clicks, w.clickLabels, w.clicksHead, w.each = top.clicks or {}, top.labels or {}, top.head, top.each
     -- Flyout keybindings, under the slider: at the box's edge, as far down as the slider reaches
     local keysHead = Head(holder, TEXT.keysHead, w.closeOn, -(GAP * 2.5 + (w.close:GetHeight() or 0)))
     w.keysNote = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")

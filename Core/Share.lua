@@ -183,6 +183,8 @@ local function Flyout(flyout)
         local plain = type(value) == "boolean" or type(value) == "number" or type(value) == "string"
         if type(key) ~= "string" or not plain then out.sets[key] = nil end
     end
+    -- a code made by 1.6.0: its clicks, read into each mouse button's own (Core/Profiles.lua, P.ClicksNew)
+    if out.sets and P.ClicksNew(out.sets, {}) and next(out.sets) == nil then out.sets = nil end
     return out
 end
 

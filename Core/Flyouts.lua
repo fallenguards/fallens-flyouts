@@ -354,28 +354,25 @@ local HOST_WRAP = [[
         and not PlayerInCombat() then
         return
     end
-    -- What this click does, by the flyout's settings (F.ClickDoes reads them the same for the window): the mouse button
-    -- with the keys held now as set, else the mouse button alone. As shipped the right opens its window (the addon's
-    -- own code, HostClicked) and every other click the flyout, as a click on the game's own flyout button does
-    -- ("other"); with a click of its own set for opening it, a click set for none of them does nothing here.
-    local exact = (IsControlKeyDown() and "CTRL-" or "") .. (IsAltKeyDown() and "ALT-" or "")
-        .. (IsShiftKeyDown() and "SHIFT-" or "") .. button
-    local casts = owner:GetAttribute("clkcast" .. mine) or "none"
-    local shows = owner:GetAttribute("clkwin" .. mine) or "RightButton"
-    local opens = owner:GetAttribute("clkopen" .. mine) or "other"
-    local does
-    if exact == casts then
-        does = "cast"
-    elseif exact == shows then
-        does = "win"
-    elseif exact == opens then
-        does = "open"
-    elseif button == casts then
-        does = "cast"
-    elseif button == shows then
-        does = "win"
-    elseif button == opens or opens == "other" then
-        does = "open"
+    -- What this click does, by the flyout's settings (F.ClickDoes reads them the same for the window): the left, the
+    -- right and the middle mouse button each have their own, "open", "cast", "win" or "none".
+    -- As shipped the right opens its window (the addon's own code, HostClicked) and the other two the flyout. Any
+    -- other click opens the flyout, as a click on the game's own flyout button does.
+    local does = "open"
+    if button == "LeftButton" then
+        does = owner:GetAttribute("clkleft" .. mine) or "open"
+    elseif button == "RightButton" then
+        does = owner:GetAttribute("clkright" .. mine) or "win"
+    elseif button == "MiddleButton" then
+        does = owner:GetAttribute("clkmiddle" .. mine) or "open"
+    end
+    -- With Ctrl, Alt or Shift held, what a click with that key is set to do, on whichever of the three mouse buttons:
+    -- the first of them held that has a word of its own (none: the click does what it does alone).
+    if button == "LeftButton" or button == "RightButton" or button == "MiddleButton" then
+        local over = (IsControlKeyDown() and owner:GetAttribute("clkctrl" .. mine))
+            or (IsAltKeyDown() and owner:GetAttribute("clkalt" .. mine))
+            or (IsShiftKeyDown() and owner:GetAttribute("clkshift" .. mine))
+        if over then does = over end
     end
     -- Cast: what its button shows. The next in turn, or help or harm, or the one used last, by the flyout's clicker
     -- (Core/Order.lua, O.Clicker), a button of the addon's; else the bar button's own ability, as the game's bar
@@ -4643,8 +4640,8 @@ function F.Wrapped(name) return wrapped[name] == true end
 -- Each setting's key in `sets`, and what it holds: hover, twice, away, other, keys, hide and ranks true or false;
 -- close the seconds it stays open when left (0 for never); size against the game's own; back the background's
 -- opacity (0 for none). Those that change what is laid out are in SETS_LAID.
-F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickOpen",
-    "clickCast", "clickWin", "wheel", "keyShown" }
+F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickLeft",
+    "clickRight", "clickMiddle", "clickCtrl", "clickAlt", "clickShift", "wheel", "keyShown" }
 -- (keyShown: its keys are bound afresh, to the button that casts or to its arrow)
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true }
 -- what a choice of "Default" is given as, in F.SetSets
@@ -4674,9 +4671,14 @@ function F.SetsLay(unit)
     root:SetAttribute("away" .. f, F.Away(flyout) or nil)
     root:SetAttribute("other" .. f, F.Other(flyout) or nil)
     root:SetAttribute("hover" .. f, F.Hover(flyout) or nil)
-    root:SetAttribute("clkopen" .. f, F.Click(flyout, "clickOpen"))
-    root:SetAttribute("clkcast" .. f, F.Click(flyout, "clickCast"))
-    root:SetAttribute("clkwin" .. f, F.Click(flyout, "clickWin"))
+    root:SetAttribute("clkleft" .. f, F.Click(flyout, "clickLeft"))
+    root:SetAttribute("clkright" .. f, F.Click(flyout, "clickRight"))
+    root:SetAttribute("clkmiddle" .. f, F.Click(flyout, "clickMiddle"))
+    -- a click with a key held: told only where it is not what the click does alone
+    for key, told in pairs({ clickCtrl = "clkctrl", clickAlt = "clkalt", clickShift = "clkshift" }) do
+        local does = F.Click(flyout, key)
+        root:SetAttribute(told .. f, does ~= "same" and does or nil)
+    end
     root:SetAttribute("showslast" .. f, F.ShowsLast(flyout) or nil)
     root:SetAttribute("autoclose" .. f, wait and wait * 10 or nil)
     -- The click set for casting: the flyout's clicker, by its name, for the secure code to hand that click to
@@ -5168,49 +5170,61 @@ function F.SetOther(on)
     F.TellSets()
     return true
 end
--- What a click on a flyout's bar button does: the click that opens the flyout (as shipped every click the other two
--- leave, "other"), the one that casts what its button shows (none as shipped), and the one that opens its window (the
--- right). Each a mouse button, with "CTRL-", "ALT-" or "SHIFT-" before it for a key held, or "none" or "other". The
--- flyout's own word, else the profile's.
+-- What a click on a flyout's bar button does, by the mouse button: the left, the right and the middle each open the
+-- flyout ("open"), cast what its button shows ("cast"), open its window ("win") or do nothing ("none"). As shipped
+-- the left and the middle open the flyout and the right its window (P.CLICK_DOES). The flyout's own word, else the
+-- profile's.
 -- His words (2026-12-10): "i think, unfortunately, a lot of ppl using this addon will be clickers ... i feel like maybe
 -- we should allow all of those to be changed", and of where, "of course GENERAL settings". A player's comment the same
 -- hour: "Left-Click => Use the 'active' Spell, Right-Click => Open Flyout, Middle-Click => Config".
-F.CLICK_KEYS = { clickOpen = "other", clickCast = "none", clickWin = "RightButton" }
-F.CLICKS = {}
-for _, held in ipairs({ "", "CTRL-", "ALT-", "SHIFT-" }) do
-    for _, button in ipairs({ "LeftButton", "RightButton", "MiddleButton" }) do
-        F.CLICKS[#F.CLICKS + 1] = held .. button
-    end
-end
+-- They were kept the other way about in 1.6.0, a click for each of the three things (with a key held, too), and read
+-- from there at login (Core/Profiles.lua, P.ClicksNew). His words (2026-12-11): "maybe like... \"Keybind action:\",
+-- \"Left-click action:\", \"Right-click action\"? just trying to make it more intuitive and less jumbled."
+-- A CLICK WITH CTRL, ALT OR SHIFT HELD (F.HELD: "clickCtrl", "clickAlt", "clickShift") does one of those four on
+-- whichever of the three mouse buttons, or what the click does alone ("same", as shipped). With more than one held,
+-- the first of them in that order that has a word of its own. His words (2026-12-11), of leaving held keys out:
+-- "yeah we should put them back. but how to do so without making it convoluted/confusing/bloated", and his pick of
+-- one row for the three keys.
+F.CLICK_KEYS = P.CLICK_DOES
+F.CLICK_BUTTONS = { LeftButton = "clickLeft", RightButton = "clickRight", MiddleButton = "clickMiddle" }
+F.CLICK_DOES = { open = true, cast = true, win = true, none = true }
+F.HELD = { "clickCtrl", "clickAlt", "clickShift" }
+F.HELD_DOWN = { clickCtrl = IsControlKeyDown, clickAlt = IsAltKeyDown, clickShift = IsShiftKeyDown }
 function F.Click(flyout, key)
+    local held = F.HELD_DOWN[key] ~= nil
+    local function Fits(value) return F.CLICK_DOES[value] or (held and value == "same") end
     local own = F.Own(flyout, key)
-    if type(own) == "string" then return own end
+    if Fits(own) then return own end
     local data = P.Data()
     local set = data and data[key]
-    if type(set) == "string" then return set end
-    return F.CLICK_KEYS[key]
+    if Fits(set) then return set end
+    return held and "same" or F.CLICK_KEYS[key]
 end
 function F.SetClick(key, value)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
-    if not (data and F.CLICK_KEYS[key] and type(value) == "string") then return false end
-    data[key] = value ~= F.CLICK_KEYS[key] and value or nil
+    local held = F.HELD_DOWN[key] ~= nil
+    local shipped = held and "same" or F.CLICK_KEYS[key]
+    if not (data and shipped and (F.CLICK_DOES[value] or (held and value == "same"))) then return false end
+    data[key] = value ~= shipped and value or nil
     F.TellSets()
     return true
 end
 -- What a click of this mouse button, with the keys held now, does on the flyout's bar button: "open", "cast", "win" or
--- nil. The click as set with its keys first, else the mouse button alone; a cast before the window, the window before
--- the opening (as HOST_WRAP reads them).
+-- nil (as HOST_WRAP reads them). A click of any other button opens the flyout.
 function F.ClickDoes(flyout, button)
-    local exact = (IsControlKeyDown() and "CTRL-" or "") .. (IsAltKeyDown() and "ALT-" or "")
-        .. (IsShiftKeyDown() and "SHIFT-" or "") .. tostring(button)
-    for _, click in ipairs({ exact, button }) do
-        for _, pair in ipairs({ { "clickCast", "cast" }, { "clickWin", "win" }, { "clickOpen", "open" } }) do
-            if F.Click(flyout, pair[1]) == click then return pair[2] end
+    local key = F.CLICK_BUTTONS[button]
+    if not key then return "open" end
+    local does = F.Click(flyout, key)
+    for _, held in ipairs(F.HELD) do
+        local over = F.HELD_DOWN[held]() and F.Click(flyout, held) or "same"
+        if over ~= "same" then
+            does = over
+            break
         end
     end
-    if F.Click(flyout, "clickOpen") == "other" then return "open" end
-    return nil
+    if does == "none" then return nil end
+    return does
 end
 -- THE MOUSE WHEEL ON A FLYOUT'S BAR BUTTON. With the setting on, the wheel turned with the mouse on the bar button of
 -- a flyout that shows the last one used (F.ShowsLast) changes the one shown to the next icon of the flyout, or the

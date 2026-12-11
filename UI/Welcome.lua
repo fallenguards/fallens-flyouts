@@ -45,7 +45,11 @@ local TEXT = {
     -- His words (2026-11-23): "why does our initial user popout not mention the right click to change
     -- flyout icon? ppl literally won't even know."
     -- (2026-12-09) The window it opens holds the flyout's own settings too, its Advanced side.
-    icon = "Right-click a flyout's bar button for its icon, name, and settings of its own.",
+    -- (The click it names is the one set to open a flyout's window: UI/Icon.lua, I.WinClick. With none set to, the
+    -- Your Flyouts page, where a right-click on a flyout opens it.)
+    icon = "%s a flyout's bar button for its icon, name, and settings of its own.",
+    iconListed = "Right-click a flyout on the Your Flyouts page of the settings for its icon, name, and settings of "
+        .. "its own.",
     auto = "Each one keeps itself filled with what you have of that kind. Drag one onto an action bar, or click it "
         .. "and then a bar button.",
     -- His words (2026-11-25): "i feel like we should have a dropdown for the presets, and the setting about rotating
@@ -60,8 +64,9 @@ local TEXT = {
     -- His words (2026-12-09), of "for one flyout": "i like \"for individual flyouts\" not for \"one flyout\". the
     -- latter makes it seem like you can only do it once.", and "so \"by right-clicking their flyout button\" not bar
     -- button."
-    each = "You can change these for individual flyouts by right-clicking their flyout button and going to the "
-        .. "Advanced settings tab.",
+    each = "You can change these for individual flyouts by %s their flyout button and going to the \"%s\" tab.",
+    eachListed = "You can change these for individual flyouts by right-clicking them on the Your Flyouts page of "
+        .. "the settings and going to the \"%s\" tab.",
     -- His words and snip (2026-11-25): "the \"you can change these and more...\" should be in the expand ... not
     -- shown immediately. also, this look for some reason makes it seem like the show hlast used one toggle is
     -- related to the flyouts. they almost need like diff headers."
@@ -142,7 +147,6 @@ local function Build()
     frame.make = Line("GameFontHighlight")
     frame.turn = Line("GameFontHighlight", frame.make, GAP)
     frame.icon = Line("GameFontHighlight", frame.turn, GAP)
-    frame.icon:SetText(TEXT.icon)
     -- "Optional setup": a heading with the toggle the game's settings list opens its groups with, shut at
     -- first, so that what comes before it reads as all there is to do; opened, the presets and the one setting
     local setup = CreateFrame("Button", nil, frame)
@@ -172,7 +176,6 @@ local function Build()
     frame.each:SetPoint("TOPLEFT", optional, "TOPLEFT")
     frame.each:SetWidth(row)
     frame.each:SetJustifyH("LEFT")
-    frame.each:SetText(TEXT.each)
     -- Each part under a heading of its own: what opens and shuts a flyout, the flyouts' bar buttons, then the
     -- presets. His
     -- words (2026-12-08), of the presets standing first: "closing a flyout should come first, then flyout buttons,
@@ -334,9 +337,21 @@ function W.Frame() return frame end
 
 -- Its boxes and its slider as the settings are now: as it comes up, after each change made in it, and when one of
 -- them is changed on the settings page while it is up.
+-- the two lines that tell of a flyout's window, naming the click set to open it now
+local function WindowWords()
+    local I = ns.Icon
+    local named, _, doing = nil, nil, nil
+    if I and I.WinClick then named, _, doing = I.WinClick(nil) end
+    local tab = I and I.TEXT and I.TEXT.tabAdvanced or ""
+    if not named then return TEXT.iconListed, TEXT.eachListed:format(tab) end
+    return TEXT.icon:format(named), TEXT.each:format(doing, tab)
+end
 function W.Sync()
     if not frame then return end
     local F = ns.Flyouts
+    local icon, each = WindowWords()
+    frame.icon:SetText(icon)
+    frame.each:SetText(each)
     frame.last:SetChecked(F.ShowLast())
     frame.hover:SetChecked(F.Hover())
     frame.away:SetChecked(F.Away())

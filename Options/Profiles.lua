@@ -60,7 +60,7 @@ local TEXT = {
     alpha = "Background opacity",
     -- the window a right-click on a flyout's bar button opens (UI/Icon.lua, I.Opacity)
     window = "Right-click window opacity",
-    windowTip = "How solid the black behind the window is that opens when a flyout's bar button is right-clicked.",
+    windowTip = "How solid the black behind a flyout's window is: the one with its icon, name, and own settings.",
     percent = "%d%%",
 }
 -- His words (2026-11-24): "bro what is this \"smaller, larger\" lmao. just throwing away ui principles? why

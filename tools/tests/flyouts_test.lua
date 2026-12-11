@@ -233,7 +233,7 @@ do
     rightClick(host)
     check(Icon.tabs ~= nil and #Icon.tabs == 2 and Icon.tabs[1]:IsShown() and Icon.tabs[2]:IsShown()
         and Icon.tabs[1].template == "RightSideTabTemplate" and Icon.tabs[1].tooltip == "Icon and name"
-        and Icon.tabs[2].tooltip == "Advanced settings" and Icon.tabs[2].art.texture:find("Gear", 1, true) ~= nil,
+        and Icon.tabs[2].tooltip == "Settings (this flyout)" and Icon.tabs[2].art.texture:find("Gear", 1, true) ~= nil,
         "the window has two tabs down its side, the game's own of its spellbook: Icon and name, and Advanced "
             .. "settings with a cog")
     check(Icon.tabs[1]:GetChecked() and not Icon.tabs[2]:GetChecked() and not Icon.advanced:IsShown()
@@ -3340,16 +3340,12 @@ do
         "the parts, each a heading in the look of the tooltip's: Tooltip, Opening, Closing, Icons, Icon keys")
     -- one column: every heading and every row's words at the left edge, every drop down at one place past the
     -- longest words, one part under another
-    -- (the three clicks' words stand in from the words they are under, "Its click action:", which are at the left
-    -- edge, as a box that goes with the one above it stands in from that one)
     local column, widest = true, 0
-    local rows = { { adv.opensLabel, opens } }
-    local under = { clickOpen = 18, clickCast = 18, clickWin = 18 }
-    for key, drop in pairs(adv.sets) do rows[#rows + 1] = { adv.labels[key], drop, under[key] or 0 } end
-    for _, row in ipairs(rows) do widest = math.max(widest, row[1]:GetStringWidth() + (row[3] or 0)) end
-    column = adv.clickAction.point[4] == 0
+    local rows = { { adv.opensLabel, opens }, { adv.heldLabel, adv.held } }
+    for key, drop in pairs(adv.sets) do rows[#rows + 1] = { adv.labels[key], drop } end
+    for _, row in ipairs(rows) do widest = math.max(widest, row[1]:GetStringWidth()) end
     for _, row in ipairs(rows) do
-        column = column and row[1].point[4] == (row[3] or 0) and row[2].point[4] == adv.dropX and adv.dropX > widest
+        column = column and row[1].point[4] == 0 and row[2].point[4] == adv.dropX and adv.dropX > widest
             and math.abs(row[1].point[5] - (row[2].point[5] - 12)) < 0.01 and row[2].point[4] + row[2].w <= 446
     end
     for _, head in ipairs({ adv.head, adv.opensHead, adv.closingHead, adv.iconsHead, adv.keysHead }) do
@@ -3401,7 +3397,7 @@ do
         frame.scripts.OnLeave(frame)
         return line and line[1]
     end
-    local wheres = { last(adv.sets.away), last(adv.sets.size), last(adv.sets.back), last(adv.sets.clickCast),
+    local wheres = { last(adv.sets.away), last(adv.sets.size), last(adv.sets.back), last(adv.sets.clickLeft),
         last(adv.sets.keys), last(opens) }
     check(wheres[1] == '"Default" follows "Click elsewhere to shut a flyout" on the General page (/ff).'
         and wheres[2] == '"Default" follows "Flyout size" on the General page (/ff).'
@@ -4810,6 +4806,112 @@ do
         "a code's fields of the wrong kind are left out, the rest kept; a kind that fills itself unknown here, left out")
 end
 
+print("the clicks as 1.6.0 kept them are read into each mouse button's own, at login and from a code")
+do
+    -- 1.6.0 kept a click for each of three things (opening the flyout, casting, its window), with a key held too. Each
+    -- mouse button has what it does now. What a player set in 1.6.0 holds: a button does what a plain click of it did.
+    login("Player-1-0000000A")
+    local F, P, Sh = NS.Flyouts, NS.Profiles, NS.Share
+    local function new(t, base)
+        local changed = P.ClicksNew(t, base)
+        return t, changed
+    end
+    local function old(t) return t.clickOpen ~= nil or t.clickCast ~= nil or t.clickWin ~= nil end
+    -- a profile's: the left casts, the right opens it, the middle its window (a player's own set-up); nothing else of
+    -- the table is touched
+    local a = new({ clickCast = "LeftButton", clickOpen = "RightButton", clickWin = "MiddleButton", hover = true })
+    check(a.clickLeft == "cast" and a.clickRight == "open" and a.clickMiddle == "win" and not old(a) and a.hover == true,
+        ("each button does what its plain click did: left %s, right %s, middle %s"):format(tostring(a.clickLeft),
+        tostring(a.clickRight), tostring(a.clickMiddle)))
+    -- a click with a key held is no plain click: its button is as a plain click of it was, and a click with that key
+    -- does what it was set to (on whichever mouse button, now)
+    local b = new({ clickCast = "ALT-LeftButton" })
+    local c = new({ clickWin = "CTRL-RightButton" })
+    check(b.clickLeft == nil and b.clickRight == nil and b.clickMiddle == nil and not old(b) and b.clickAlt == "cast"
+        and b.clickCtrl == nil and b.clickShift == nil
+        and c.clickRight == "open" and c.clickLeft == nil and c.clickMiddle == nil and not old(c)
+        and c.clickCtrl == "win" and c.clickAlt == nil,
+        "a click that was set with a key held: Alt and left for casting, the buttons as shipped and Alt and a click "
+        .. "casts; Ctrl and right for its window, the right opens the flyout and Ctrl and a click its window")
+    -- two things under one key: casting first; a flyout's own with no key held, over its profile's with one, says so
+    local b2 = new({ clickOpen = "SHIFT-LeftButton", clickCast = "SHIFT-RightButton" })
+    local c2 = new({ clickCast = "LeftButton" }, { clickCast = "ALT-LeftButton" })
+    check(b2.clickShift == "cast" and c2.clickAlt == "same" and c2.clickLeft == "cast" and not old(c2),
+        ("two things under one key, casting goes first (%s); a flyout's own click with no key, where its profile's had "
+        .. "one: that key is as the click alone for it (%s)"):format(tostring(b2.clickShift), tostring(c2.clickAlt)))
+    -- opening with a click of its own: the others did nothing
+    local d = new({ clickOpen = "LeftButton" })
+    check(d.clickLeft == nil and d.clickRight == nil and d.clickMiddle == "none" and not old(d),
+        "opening set to the left alone: the middle did nothing, and does nothing: " .. tostring(d.clickMiddle))
+    -- a flyout's own, which went by its profile's where it had none: kept where it is not what the profile's came to
+    local e = new({ clickCast = "none", clickOpen = "LeftButton" },
+        { clickCast = "LeftButton", clickOpen = "RightButton", clickWin = "MiddleButton" })
+    check(e.clickLeft == "open" and e.clickRight == "none" and e.clickMiddle == nil and not old(e),
+        ("a flyout's own are read by its profile's: left %s, right %s, and the middle left to the profile (%s)")
+        :format(tostring(e.clickLeft), tostring(e.clickRight), tostring(e.clickMiddle)))
+    -- nothing of the old: nothing done; a word already there for a button is kept
+    local f, did = new({ away = true })
+    local g = new({ clickCast = "LeftButton", clickLeft = "win" })
+    check(did == false and f.away == true and f.clickLeft == nil and g.clickLeft == "win" and not old(g),
+        "a table with none of the old is left as it is; a button's word already there stands")
+
+    -- at login: the profile's and a flyout's own, as 1.6.0 left them in the saved data
+    if not F.At("ActionButton1") then stack("ActionButton1", 501) end
+    for _ = 1, 4 do flushAll() end
+    local data, flyout = P.Data(), F.At("ActionButton1")
+    local hadSets = flyout.sets
+    data.clickCast, data.clickOpen, data.clickWin = "LeftButton", "RightButton", "SHIFT-MiddleButton"
+    flyout.sets = { clickCast = "none", clickOpen = "LeftButton", away = true }
+    login("Player-1-0000000A")
+    F, P, Sh = NS.Flyouts, NS.Profiles, NS.Share
+    for _ = 1, 4 do flushAll() end
+    data, flyout = P.Data(), F.At("ActionButton1")
+    check(flyout ~= nil and F.Click(nil, "clickLeft") == "cast" and F.Click(nil, "clickRight") == "open"
+        and F.Click(nil, "clickMiddle") == "none" and F.Click(nil, "clickShift") == "win"
+        and F.Click(nil, "clickCtrl") == "same" and data.clickCast == nil and data.clickOpen == nil
+        and data.clickWin == nil,
+        "at login a profile's clicks are each mouse button's: the left casts, the right opens it, the middle (its "
+        .. "window's with Shift held) does nothing alone, and Shift and a click opens its window")
+    local sets = flyout and flyout.sets or {}
+    check(F.Click(flyout, "clickLeft") == "open" and F.Click(flyout, "clickRight") == "none"
+        and F.Click(flyout, "clickMiddle") == "none" and F.Click(flyout, "clickShift") == "win"
+        and sets.clickLeft == "open" and sets.clickRight == "none" and sets.clickMiddle == nil
+        and sets.clickShift == nil and not old(sets) and sets.away == true,
+        "and a flyout's own: for it the left opens it and the right does nothing, the rest its profile's; its other "
+        .. "settings as they were")
+    -- as it does: a click of the left on that flyout's button opens it
+    local host = W.frames.ActionButton1
+    click(host, true, "LeftButton")
+    click(host, false, "LeftButton")
+    for _ = 1, 2 do flushAll() end
+    local unit = select(2, F.At("ActionButton1"))
+    local opened = unit ~= nil and unit.menu:IsShown()
+    if opened then F.Shut() end
+    check(opened, "a left click on that flyout's button opens it, as it did")
+
+    -- a code made by 1.6.0: its flyout's clicks are read the same as it is taken in
+    flyout.sets = { clickCast = "MiddleButton", hover = true }
+    P.Library()
+    local picked = { general = true, ["class:" .. tostring(flyout.class)] = true, ["char:" .. tostring(flyout.owner)] = true }
+    local code = Sh.Export(picked)
+    local read = code and Sh.Read(code)
+    local copy
+    for _, one in ipairs(read and read.flyouts or {}) do
+        if one.uid == flyout.uid then copy = one end
+    end
+    check(copy ~= nil and type(copy.sets) == "table" and copy.sets.clickMiddle == "cast" and copy.sets.clickLeft == nil
+        and not old(copy.sets) and copy.sets.hover == true,
+        "a code made by 1.6.0: the middle, set there for casting, casts; its other settings as they were")
+
+    -- as before this
+    flyout.sets = hadSets
+    F.SetClick("clickLeft", "open")
+    F.SetClick("clickRight", "win")
+    F.SetClick("clickMiddle", "open")
+    F.SetClick("clickShift", "same")
+    for _ = 1, 4 do flushAll() end
+end
+
 print("what each click on a flyout's button does, as its settings say")
 do
     -- His words (2026-12-10): "a lot of ppl using this addon will be clickers ... i feel like maybe we should allow all
@@ -4851,12 +4953,14 @@ do
     press("MiddleButton")
     local middleOpens = shown()
     shut()
-    check(leftOpens and rightWindow and middleOpens and #W.casts == casts and F.Click(nil, "clickOpen") == "other",
-        ("as shipped: the left opens the flyout, the right its window, any other click opens it, none casts (%s %s %s)")
+    check(leftOpens and rightWindow and middleOpens and #W.casts == casts and F.Click(nil, "clickLeft") == "open"
+        and F.Click(nil, "clickRight") == "win" and F.Click(nil, "clickMiddle") == "open",
+        ("as shipped: the left opens the flyout, the right its window, the middle opens it, none casts (%s %s %s)")
         :format(tostring(leftOpens), tostring(rightWindow), tostring(middleOpens)))
     -- the player's: the left casts, the right opens it, the middle its window
-    check(F.SetClick("clickCast", "LeftButton") and F.SetClick("clickOpen", "RightButton")
-        and F.SetClick("clickWin", "MiddleButton"), "the three set for every flyout")
+    check(F.SetClick("clickLeft", "cast") and F.SetClick("clickRight", "open") and F.SetClick("clickMiddle", "win")
+        and F.SetClick("clickLeft", "LeftButton") == false and F.Click(nil, "clickLeft") == "cast",
+        "each mouse button's set for every flyout; a word that is none of the four things a click does is refused")
     casts = #W.casts
     press("LeftButton")
     local cast = W.casts[casts + 1]
@@ -4870,38 +4974,98 @@ do
     check(cast == "bar:ActionButton1" and castShut and rightOpens and middleWindow,
         ("set so: the left casts the button's own ability (%s), its action as it was after; the right opens it, the "
         .. "middle its window"):format(tostring(cast)))
-    -- a key held picks its own click; one set for nothing does nothing once opening has a click of its own
-    F.SetClick("clickOpen", "CTRL-LeftButton")
+    -- a key held changes nothing of what a click does; a mouse button set to do nothing does nothing
+    F.SetClick("clickMiddle", "none")
     casts = #W.casts
     press("LeftButton", "CTRL")
-    local ctrlOpens = shown() and #W.casts == casts
+    local ctrlCasts = #W.casts == casts + 1 and not shown()
+    press("RightButton", "ALT")
+    local altOpens = shown() and #W.casts == casts + 1
     shut()
-    press("LeftButton", "ALT")
-    local altCasts = #W.casts == casts + 1 and not shown()
-    press("RightButton")
-    local rightNothing = not shown() and not window() and #W.casts == casts + 1
-    check(ctrlOpens and altCasts and rightNothing, ("Ctrl and left opens it; Alt and left casts, as the left alone "
-        .. "(set for casting); the right, set for nothing, does nothing (%s %s %s)"):format(tostring(ctrlOpens),
-        tostring(altCasts), tostring(rightNothing)))
-    -- the flyout's own word over the setting for every flyout
+    press("MiddleButton")
+    local middleNothing = not shown() and not window() and #W.casts == casts + 1
+    F.SetClick("clickMiddle", "win")
+    check(ctrlCasts and altOpens and middleNothing, ("with a key held a click does what it does alone: Ctrl and left "
+        .. "casts, Alt and right opens it; the middle, set to do nothing, does nothing (%s %s %s)"):format(
+        tostring(ctrlCasts), tostring(altOpens), tostring(middleNothing)))
+    -- A CLICK WITH A KEY HELD, set to something of its own: that, on whichever mouse button, over what the click does
+    -- alone. (Here the left casts, the right opens the flyout and the middle its window.) His words (2026-12-11), of
+    -- held keys left out: "yeah we should put them back."
     local flyout = F.At("ActionButton1")
-    F.SetSets(flyout, { clickCast = "none", clickOpen = "LeftButton" })
+    check(F.Click(nil, "clickShift") == "same" and F.Click(nil, "clickCtrl") == "same"
+        and F.Click(nil, "clickAlt") == "same" and F.SetClick("clickShift", "win") and F.SetClick("clickCtrl", "open")
+        and F.SetClick("clickShift", "RightButton") == false and F.SetClick("clickLeft", "same") == false
+        and F.Click(nil, "clickShift") == "win",
+        "as shipped a click with Ctrl, Alt or Shift held is as the click alone; each is set for every flyout; a mouse "
+        .. "button cannot be \"same\", nor a key a word that is none of its five")
+    do
+        casts = #W.casts
+        press("LeftButton", "SHIFT")
+        local shiftLeft = window() and not shown() and #W.casts == casts
+        shut()
+        press("RightButton", "SHIFT")
+        local shiftRight = window() and not shown()
+        shut()
+        press("LeftButton", "CTRL")
+        local ctrlOpens = shown() and #W.casts == casts
+        shut()
+        press("LeftButton")
+        local plainCasts = #W.casts == casts + 1 and not shown()
+        press("LeftButton", "ALT")
+        local altCasts = #W.casts == casts + 2 and not shown()
+        -- Ctrl and Shift both held: Ctrl's goes first
+        W.ctrlKey, W.shiftKey = true, true
+        W.keyDown.CTRL, W.keyDown.SHIFT = true, true
+        click(host, true, "LeftButton")
+        click(host, false, "LeftButton")
+        W.ctrlKey, W.shiftKey = nil, nil
+        W.keyDown.CTRL, W.keyDown.SHIFT = nil, nil
+        for _ = 1, 2 do flushAll() end
+        local both = shown() and not window()
+        shut()
+        check(shiftLeft and shiftRight and ctrlOpens and plainCasts and altCasts and both,
+            ("Shift and a click opens its window, on the left and on the right; Ctrl and a click opens the flyout; "
+            .. "the left alone casts, and with Alt (as the click alone) too; Ctrl and Shift held, Ctrl's goes first "
+            .. "(%s %s %s %s %s %s)"):format(tostring(shiftLeft), tostring(shiftRight), tostring(ctrlOpens),
+            tostring(plainCasts), tostring(altCasts), tostring(both)))
+        -- this flyout's own word: as the click alone, whatever the setting for every flyout says; in a fight the same
+        F.SetSets(flyout, { clickShift = "same" })
+        casts = #W.casts
+        press("LeftButton", "SHIFT")
+        local ownSame = #W.casts == casts + 1 and not window() and not shown()
+        F.SetSets(flyout, { clickShift = F.DEFAULT })
+        W.combat = true
+        press("RightButton", "SHIFT")
+        local fightWindow = window() and not shown()
+        shut()
+        press("MiddleButton", "CTRL")
+        local fightOpens = shown() and not window()
+        W.combat = false
+        shut()
+        check(ownSame and fightWindow and fightOpens and F.Own(flyout, "clickShift") == nil,
+            ("a flyout's own word: for it Shift and a click is as the click alone; in a fight the keys do the same "
+            .. "(%s %s %s)"):format(tostring(ownSame), tostring(fightWindow), tostring(fightOpens)))
+        F.SetClick("clickShift", "same")
+        F.SetClick("clickCtrl", "same")
+    end
+    -- the flyout's own word over the setting for every flyout
+    F.SetSets(flyout, { clickLeft = "open" })
     casts = #W.casts
     press("LeftButton")
     local ownOpens = shown() and #W.casts == casts
     shut()
-    F.SetSets(flyout, { clickCast = F.DEFAULT, clickOpen = F.DEFAULT })
+    F.SetSets(flyout, { clickLeft = F.DEFAULT })
     check(ownOpens, "a flyout's own word: for it the left opens it, whatever the setting for every flyout says")
     -- in a fight the same
     W.combat = true
     casts = #W.casts
     press("LeftButton")
     local fightCast = #W.casts == casts + 1 and not shown()
-    press("LeftButton", "CTRL")
+    press("RightButton")
     local fightOpens = shown()
     W.combat = false
     shut()
-    check(fightCast and fightOpens, "in a fight the same: the left casts, Ctrl and left opens it")
+    check(fightCast and fightOpens, "in a fight the same: the left casts, the right opens it")
     -- the button showing the last one used: a cast click casts that one
     F.SetShowLast(true)
     for _ = 1, 4 do flushAll() end
@@ -4939,13 +5103,9 @@ do
         "the secure code tells the bar button, at the click, to run the game's /click of the flyout's clicker")
     local refusedSet = not pcall(host.SetAttribute, host, "*type-ffcast", "macro")
     check(refusedSet, "addon code setting an attribute on a bar button of the game's is refused by the harness")
-    F.SetClick("clickCast", "ALT-LeftButton")
-    for _ = 1, 2 do flushAll() end
     press("LeftButton", "ALT")
     local turnHeld = W.casts[#W.casts]
     local heldCount = #W.casts
-    F.SetClick("clickCast", "LeftButton")
-    for _ = 1, 2 do flushAll() end
     check(heldCount == casts + 2 and turnHeld ~= nil and turnHeld:find("^spell:") ~= nil,
         "a cast click with a key held casts the same way: " .. tostring(turnHeld))
     casts = casts + 1
@@ -5070,7 +5230,7 @@ do
         NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
         local row = NS.Icon.advanced.sets.wheel
         local rowOn = row ~= nil and row:IsEnabled() and row.rows[1].label == "Default (Changes the ability shown)"
-            and row.rows[2].label == "Does nothing" and NS.Icon.advanced.labels.wheel.text == "Mouse wheel:"
+            and row.rows[2].label == "Does nothing" and NS.Icon.advanced.labels.wheel.text == "Mouse wheel action:"
         W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
         F.SetShowLast(false)
         for _ = 1, 4 do flushAll() end
@@ -5093,51 +5253,180 @@ do
             .. "its row in a flyout's window likewise (%s %s %s %s %s)"):format(tostring(boxOn), tostring(rowOn),
             tostring(boxOff), tostring(rowOff), tostring(away)))
     end
-    -- the settings page: a click another of the three has is grayed; a pick is every flyout's at once
+    -- the settings page: a row for each mouse button, its drop down the four things a click can do, none grayed (two
+    -- buttons may do the same); a pick is every flyout's at once
     NS.ProfileUI.Build()
     local page = NS.ProfileUI.panel.arrange
-    F.SetClick("clickCast", "none")
-    F.SetClick("clickOpen", "other")
-    F.SetClick("clickWin", "RightButton")
+    F.SetClick("clickLeft", "open")
+    F.SetClick("clickRight", "win")
+    F.SetClick("clickMiddle", "open")
     NS.Arrange.Refresh()
-    local castDrop = page.clicks.clickCast
+    local leftDrop = page.clicks.clickLeft
     local function row(drop, label)
         for _, one in ipairs(drop.rows) do
             if one.label == label then return one end
         end
     end
-    local firstCast = castDrop.rows[1] and castDrop.rows[1].label
-    local rightTaken = row(castDrop, "Right click") and row(castDrop, "Right click").off
-    row(castDrop, "Left click").pick()
+    local listed, grayed = {}, false
+    for i, one in ipairs(leftDrop.rows) do
+        listed[i] = one.label
+        grayed = grayed or one.off == true
+    end
+    row(leftDrop, "Casts the ability shown").pick()
     NS.Arrange.Refresh()
-    local leftTaken = row(page.clicks.clickOpen, "Left click").off
-    check(firstCast == "No click" and rightTaken and F.Click(nil, "clickCast") == "LeftButton" and leftTaken
-        and page.clicks.clickOpen.rows[1].label == "Any other click" and castDrop.Text.text == "Left click"
-        and row(castDrop, "Ctrl + middle click") ~= nil,
-        "the settings page: Cast from No click on, the right (its window's) grayed; picked, the left is every "
-        .. "flyout's, and grayed for opening, which starts at Any other click")
-    -- its window: each from Default, naming the setting for every flyout; one this flyout has elsewhere grayed
+    check(table.concat(listed, " | ") == "Opens the flyout | Casts the ability shown | Opens its window | Does nothing"
+        and not grayed and F.Click(nil, "clickLeft") == "cast" and leftDrop.Text.text == "Casts the ability shown"
+        and page.clicks.clickRight.Text.text == "Opens its window"
+        and page.clicks.clickMiddle.Text.text == "Opens the flyout"
+        and not row(page.clicks.clickRight, "Casts the ability shown").off,
+        "the settings page: a mouse button's drop down lists the four things its click can do, none grayed; picked, "
+        .. "the left casts for every flyout: " .. table.concat(listed, " | "))
+    -- The row for a click with a key held: one drop down, its three keys each with a menu of its own of what a
+    -- click with it does; it reads "None", the one key set and what it does, or the keys set. His words (2026-12-11):
+    -- "should we have a \"Modifier-click actions\" that has a dropdown that shows ctrl, shift, alt options for each
+    -- and they have their own dropdowns", and his pick of that.
+    do
+        local heldDrop = page.clicks.held
+        local keyRows, shiftMenu, under = {}, nil, {}
+        for i, one in ipairs(heldDrop.rows) do
+            keyRows[i] = one.label
+            if one.label == "Shift + click" then shiftMenu = one end
+        end
+        for i, one in ipairs(shiftMenu and shiftMenu.rows or {}) do under[i] = one.label end
+        local readsNone = heldDrop.Text.text
+        row(shiftMenu, "Opens its window").pick()
+        NS.Arrange.Refresh()
+        local readsOne = heldDrop.Text.text
+        row(heldDrop.rows[1], "Opens the flyout").pick()
+        NS.Arrange.Refresh()
+        local readsTwo = heldDrop.Text.text
+        check(heldDrop.template == "WowStyle1DropdownTemplate"
+            and table.concat(keyRows, " | ") == "Ctrl + click | Alt + click | Shift + click"
+            and table.concat(under, " | ") == "Same as the click alone | Opens the flyout | Casts the ability shown | "
+            .. "Opens its window | Does nothing"
+            and readsNone == "None" and readsOne == "Shift: Opens its window" and readsTwo == "Ctrl, Shift"
+            and F.Click(nil, "clickShift") == "win" and F.Click(nil, "clickCtrl") == "open"
+            and F.Click(nil, "clickAlt") == "same",
+            ("the settings page: \"Modifier-click actions:\" lists Ctrl, Alt and Shift, each with a menu of its own; a "
+            .. "pick is every flyout's at once, and the drop down reads what is set: %s | %s | %s"):format(
+            tostring(readsNone), tostring(readsOne), tostring(readsTwo)))
+        -- in a flyout's window: each key's menu from Default, naming the setting for every flyout; a pick the
+        -- flyout's at once, and Cancel puts it back
+        NS.Icon.Open(F.At("ActionButton1"))
+        local held, ownMenu = NS.Icon.advanced.held, nil
+        for _, one in ipairs(held.rows) do
+            if one.label == "Shift + click" then ownMenu = one end
+        end
+        local firstUnder, count = ownMenu and ownMenu.rows[1] and ownMenu.rows[1].label, ownMenu and #ownMenu.rows
+        local readsDefault = held.Text.text
+        row(ownMenu, "Same as the click alone").pick()
+        local ownShift = F.Own(F.At("ActionButton1"), "clickShift")
+        local readsOwn = NS.Icon.advanced.held.Text.text
+        W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+        check(firstUnder == "Default (Opens its window)" and count == 5 and readsDefault == "Default (Ctrl, Shift)"
+            and ownShift == "same" and readsOwn == "Ctrl: Opens the flyout"
+            and F.Own(F.At("ActionButton1"), "clickShift") == nil
+            and NS.Icon.advanced.heldLabel.text == "Modifier-click actions:",
+            ("its window: each key's menu from %s; a pick the flyout's at once, the drop down reading what the three "
+            .. "come to for it (%s, then %s); Cancel puts it back"):format(tostring(firstUnder),
+            tostring(readsDefault), tostring(readsOwn)))
+        F.SetClick("clickShift", "same")
+        F.SetClick("clickCtrl", "same")
+        NS.Arrange.Refresh()
+    end
+    -- its window: each from Default, naming the setting for every flyout
     local Icon = NS.Icon
     Icon.Open(F.At("ActionButton1"))
     local adv = Icon.advanced
-    local openRows = adv.sets.clickOpen.rows
-    local defaultOpen = openRows[1] and openRows[1].label
-    local leftOff = row(adv.sets.clickOpen, "Left click").off
-    row(adv.sets.clickOpen, "Middle click").pick()
-    local own = F.Own(F.At("ActionButton1"), "clickOpen")
+    local leftRows = adv.sets.clickLeft.rows
+    local defaultLeft = leftRows[1] and leftRows[1].label
+    row(adv.sets.clickLeft, "Opens its window").pick()
+    local own = F.Own(F.At("ActionButton1"), "clickLeft")
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
-    check(defaultOpen == "Default (Any other click)" and leftOff and own == "MiddleButton"
-        and F.Own(F.At("ActionButton1"), "clickOpen") == nil and adv.labels.clickOpen.text == "Open the flyout:",
-        ("its window: from %s, the left grayed as casting has it; a pick the flyout's at once, and Cancel "
-        .. "puts it back"):format(tostring(defaultOpen)))
+    check(defaultLeft == "Default (Casts the ability shown)" and #leftRows == 4 and own == "win"
+        and F.Own(F.At("ActionButton1"), "clickLeft") == nil and adv.labels.clickLeft.text == "Left-click action:"
+        and adv.labels.clickRight.text == "Right-click action:"
+        and adv.labels.clickMiddle.text == "Middle-click action:",
+        ("its window: a row for each mouse button, from %s; a pick the flyout's at once, and Cancel puts it back")
+        :format(tostring(defaultLeft)))
+    -- Wherever the click that opens a flyout's window is told of, it is the one set to: the hint at the foot of its
+    -- tooltip, the General page's first line, and the first-install window's two lines. A click with a key held where
+    -- no mouse button alone opens it; with no click set to, the hint says nothing and the lines name the Your Flyouts
+    -- page. His words (2026-12-11), of the General page's line: "what if someone changes the rigth click action to
+    -- seomthing else lol. yet we hardcode \"right click\" in that message. shouldn't it change based on what they set
+    -- opening that menu to".
+    do
+        local words = {}
+        local tip = { GetOwner = function() return host end, SetText = function() end, Show = function() end,
+            Hide = function() end, AddLine = function(_, text) words[#words + 1] = text end }
+        local function hint()
+            words = {}
+            FallensFlyouts_TooltipHint(tip)
+            return words[1]
+        end
+        -- the General page's line as it stands on the page, and the first-install window's two
+        local function line()
+            NS.Arrange.Refresh()
+            return page.each.text
+        end
+        local function first()
+            NS.Welcome.Show()
+            local up = NS.Welcome.Frame()
+            local icon, each = up.icon.text, up.each.text
+            NS.Welcome.Hide()
+            return icon, each
+        end
+        local function by(doing)
+            return "These settings are for every flyout. You can change them for individual flyouts by " .. doing
+                .. " their flyout button and going to the \"Settings (this flyout)\" tab."
+        end
+        local asShipped = F.SetClick("clickLeft", "open") and hint()
+        local lineShipped = line()
+        local iconShipped, eachShipped = first()
+        F.SetClick("clickRight", "open")
+        F.SetClick("clickMiddle", "win")
+        local middle, lineMiddle = hint(), line()
+        local iconMiddle, eachMiddle = first()
+        F.SetClick("clickMiddle", "open")
+        F.SetClick("clickShift", "win")
+        local shift, lineShift = hint(), line()
+        F.SetClick("clickShift", "same")
+        local none, lineNone = hint(), line()
+        local iconNone, eachNone = first()
+        F.SetClick("clickRight", "win")
+        F.SetClick("clickLeft", "cast")
+        check(asShipped == "Right-click to change what this button shows."
+            and middle == "Middle-click to change what this button shows."
+            and shift == "Shift-click to change what this button shows." and none == nil,
+            ("its tooltip's hint names the click that opens its window, and says nothing with none set to: "
+            .. "%s | %s | %s | %s"):format(tostring(asShipped), tostring(middle), tostring(shift), tostring(none)))
+        check(lineShipped == by("right-clicking") and lineMiddle == by("middle-clicking")
+            and lineShift == by("Shift-clicking")
+            and lineNone == "These settings are for every flyout. You can change them for individual flyouts by "
+            .. "right-clicking them on the Your Flyouts page and going to the \"Settings (this flyout)\" tab."
+            and line() == by("right-clicking"),
+            "the General page's first line names that click, as it is set: " .. tostring(lineMiddle) .. " | "
+            .. tostring(lineNone))
+        check(iconShipped == "Right-click a flyout's bar button for its icon, name, and settings of its own."
+            and eachShipped == "You can change these for individual flyouts by right-clicking their flyout button and "
+            .. "going to the \"Settings (this flyout)\" tab."
+            and iconMiddle == "Middle-click a flyout's bar button for its icon, name, and settings of its own."
+            and eachMiddle == "You can change these for individual flyouts by middle-clicking their flyout button and "
+            .. "going to the \"Settings (this flyout)\" tab."
+            and iconNone == "Right-click a flyout on the Your Flyouts page of the settings for its icon, name, and "
+            .. "settings of its own."
+            and eachNone == "You can change these for individual flyouts by right-clicking them on the Your Flyouts "
+            .. "page of the settings and going to the \"Settings (this flyout)\" tab.",
+            "the first-install window's two lines name it too: " .. tostring(iconMiddle) .. " | " .. tostring(iconNone))
+    end
     -- not changed in a fight; back as shipped
     W.combat = true
-    local refused = F.SetClick("clickCast", "none")
+    local refused = F.SetClick("clickLeft", "open")
     W.combat = false
-    check(refused == false and F.Click(nil, "clickCast") == "LeftButton", "not changed in a fight")
-    F.SetClick("clickCast", "none")
-    F.SetClick("clickOpen", "other")
-    F.SetClick("clickWin", "RightButton")
+    check(refused == false and F.Click(nil, "clickLeft") == "cast", "not changed in a fight")
+    F.SetClick("clickLeft", "open")
+    F.SetClick("clickRight", "win")
+    F.SetClick("clickMiddle", "open")
     for _ = 1, 4 do flushAll() end
 end
 
@@ -5270,10 +5559,10 @@ do
             tostring(offFoe), after, tostring(onFriend), tostring(offFriend), tostring(h), tostring(x)))
     end
     -- the click set for casting casts the same
-    F.SetClick("clickCast", "LeftButton")
+    F.SetClick("clickLeft", "cast")
     for _ = 1, 2 do flushAll() end
     local clicked = told(unitOf().clicker)
-    F.SetClick("clickCast", "none")
+    F.SetClick("clickLeft", "open")
     check(clicked, "the click set for casting is told the same")
     -- Its key pressed, as the game would cast: no target, the helpful one on the player; an enemy targeted, the harmful
     -- one, and a friend the helpful one, on the target; the game's Self Cast key held, the helpful one on the player;
@@ -7993,7 +8282,7 @@ do
     -- top of the optional setup like \"You can individually change this for a particular flyout by right-clicking the
     -- flyout icon and going to the advanced settings tab.\""
     check(up.each.text == "You can change these for individual flyouts by right-clicking their flyout button and "
-        .. "going to the Advanced settings tab." and up.each.point[2] == up.optional and up.closingHead.point[2] == up.each,
+        .. "going to the \"Settings (this flyout)\" tab." and up.each.point[2] == up.optional and up.closingHead.point[2] == up.each,
         "first in it, a line that each flyout can have these of its own, and where: " .. tostring(up.each.text))
     local names = {}
     for i, icon in ipairs(up.icons) do names[i] = icon.kind.name end
@@ -9865,27 +10154,44 @@ do
         and w.close.point[4] > 0 and w.close.point[4] < x(w.hide) and w.close.label.shown == false,
         "and under those the box for a flyout left open, its slider under it and in from it, clear of the second "
         .. "column: all that shuts a flyout is in one place")
-    -- What each click on a flyout's button does: its heading at the page's top, three of the game's drop downs in one
-    -- column with their words before them, and Size and background under those. His words (2026-12-10): "put the
-    -- \"clicks on a flyout's button\" at the top of the general page".
-    local clicksHead = w.clicks.clickOpen.point[2]
-    local drops = { w.clicks.clickOpen, w.clicks.clickCast, w.clicks.clickWin }
+    -- What a flyout's keybind and each click on its button do: their heading at the page's top, four of the game's
+    -- drop downs in one column with their words before them, and Size and background under those. His words
+    -- (2026-12-10): "put the \"clicks on a flyout's button\" at the top of the general page"; and (2026-12-11) "maybe
+    -- like... \"Keybind action:\", \"Left-click action:\", \"Right-click action\"? just trying to make it more
+    -- intuitive and less jumbled."
+    local clicksHead = w.clicks.keyShown.point[2]
+    local drops = { w.clicks.keyShown, w.clicks.clickLeft, w.clicks.clickRight, w.clicks.clickMiddle, w.clicks.held }
     local lined = true
     for i, drop in ipairs(drops) do
         lined = lined and drop.point[2] == clicksHead and drop.point[4] == drops[1].point[4] and drop.template
             == "WowStyle1DropdownTemplate" and (i == 1 or drop.point[5] < drops[i - 1].point[5])
     end
     local general = NS.ProfileUI.panel
+    -- First of the page, in red and as wide as the page: these are every flyout's, and where one flyout's own are
+    -- set. His words (2026-12-11): "i feel like we need some obvious indication somewhere in our main settings window
+    -- that people can tune flyouts individually through the menus opened via each flyout".
+    check(w.each ~= nil and w.each.text == "These settings are for every flyout. You can change them for individual "
+        .. "flyouts by right-clicking their flyout button and going to the \"Settings (this flyout)\" tab."
+        and w.each.points[1][1] == "TOPLEFT" and w.each.points[1][2] == general.content
+        and w.each.points[1][3] == "TOPLEFT" and w.each.points[2][1] == "RIGHT" and w.each.textColor ~= nil
+        and w.each.textColor[1] == 1 and w.each.textColor[2] < 0.2,
+        "first on the General page, in red: its settings are every flyout's, and a flyout's own are in its window's "
+        .. "\"Settings (this flyout)\" tab")
     check(clicksHead.text == "Keybind and clicks on a flyout's button" and clicksHead == w.clicksHead
-        and clicksHead.point[1] == "TOPLEFT" and clicksHead.point[2] == general.content
-        and clicksHead.point[3] == "TOPLEFT" and lined and w.clickLabels.clickOpen.text == "Open the flyout:"
-        and w.clickLabels.clickCast.text == "Cast:" and w.clickLabels.clickWin.text == "Its window:",
-        "at the General page's top, the clicks on a flyout's button: three drop downs in one column, each with its "
-        .. "words before it")
+        and clicksHead.point[1] == "TOPLEFT" and clicksHead.point[2] == w.each
+        and clicksHead.point[3] == "BOTTOMLEFT" and lined and w.clickLabels.keyShown.text == "Keybind action:"
+        and w.clickLabels.clickLeft.text == "Left-click action:"
+        and w.clickLabels.clickRight.text == "Right-click action:"
+        and w.clickLabels.clickMiddle.text == "Middle-click action:"
+        and w.clickLabels.held.text == "Modifier-click actions:"
+        and w.clickLabels.clickLeft.point[4] == w.clickLabels.keyShown.point[4]
+        and w.clickLabels.held.point[4] == w.clickLabels.keyShown.point[4],
+        "under it, a flyout's keybind and the clicks on its button: five drop downs in one column, each with its "
+        .. "words before it, all at one edge")
     -- everything else of the page hangs under them: the mark under the last drop down, the sizes under that
     local mark = general.clicksPart.foot
     local sizes = general.stack[1].frame.point[2]
-    check(mark.point[2] == clicksHead and -mark.point[5] >= 8 + 3 * 26 and sizes.text == "Size and background"
+    check(mark.point[2] == clicksHead and -mark.point[5] >= 8 + 5 * 26 and sizes.text == "Size and background"
         and sizes.point[2] == mark and sizes.point[5] < 0, "and Size and background under those")
     -- His words (2026-12-10): "\"Flyout keys\" header needs to be \"Flyout keybindings\""
     local keysHead = w.keysNote.points[1][2]
@@ -12842,7 +13148,7 @@ do
     -- A player's ask on CurseForge (2026-12-11): "a setting for a flyout's key to cast the icon shown on its button,
     -- instead of opening the flyout ... I keep my mounts in a flyout and want the bound key to summon the mount shown
     -- on the button. The flyout would still open on a click, so I can pick a different one." And his, of its name:
-    -- "feel like we need \"Its keybind action:\" and \"Its click action:\" to be more clear."
+    -- "maybe like... \"Keybind action:\", \"Left-click action:\", \"Right-click action\"?"
     local F = NS.Flyouts
     local hadPlaced, hadNine = W.placed, W.base["9"]
     W.placed = W.placed or {}
@@ -12961,17 +13267,17 @@ do
         and not open(), ("the mouse wheel changes the one shown and the keybind casts it, in a fight too: %s, %s")
         :format(tostring(wheelCast), tostring(wheelFight)))
     -- the click set for casting casts the one shown all the same
-    F.SetSets(flyout(), { clickCast = "MiddleButton" })
+    F.SetSets(flyout(), { clickMiddle = "cast" })
     settle()
     casts = #W.casts
     click(nine, true, "MiddleButton")
     click(nine, false, "MiddleButton")
     for _ = 1, 2 do flushAll() end
     local clicked, clickedCount = W.casts[#W.casts], #W.casts - casts
-    F.SetSets(flyout(), { clickCast = F.DEFAULT })
+    F.SetSets(flyout(), { clickMiddle = F.DEFAULT })
     settle()
     check(clickedCount == 1 and clicked == "spell:9802" and not open(),
-        "the click set for casting casts the one shown as well: " .. tostring(clicked))
+        "a mouse button set to cast casts the one shown as well: " .. tostring(clicked))
     F.SetWheel(false)
     settle()
 
@@ -13016,25 +13322,24 @@ do
         ("a flyout casting its icons in turn casts those, its row here out of use and saying why; unticked, its "
         .. "keybind casts the one shown again (%s %s %s)"):format(tostring(inTurn), tostring(grayed), tostring(why)))
 
-    -- its window: "Its keybind action:" first, from Default; then "Its click action:" over the three clicks, which
-    -- stand in from it; then the mouse wheel. Its key pressed again is nothing to it, and says so.
+    -- its window: "Keybind action:" first, from Default, then a row for each mouse button and the mouse wheel's, each
+    -- at the left edge. Its key pressed again is nothing to it, and says so.
     NS.Icon.Open(flyout())
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local rowOn = row:IsEnabled() and #row.rows == 2 and row.rows[1].label == "Default (Casts the ability shown)"
-        and row.rows[2].label == "Opens the flyout" and adv.labels.keyShown.text == "Its keybind action:"
-        and adv.clickAction.text == "Its click action:" and adv.clicksHead.text == "Keybind and clicks"
-    local at = {}
+        and row.rows[2].label == "Opens the flyout" and adv.labels.keyShown.text == "Keybind action:"
+        and adv.clicksHead.text == "Keybind and clicks"
+    local at, kinds = {}, {}
     for i, item in ipairs(adv.stack) do
         if item.frame == adv.clicksHead then at.head = i end
-        if item.frame == adv.labels.keyShown then at.key, at.keyIn = i, item.x end
-        if item.frame == adv.clickAction then at.note, at.noteKind = i, item.kind end
-        if item.frame == adv.labels.clickOpen then at.open, at.openIn = i, item.x end
-        if item.frame == adv.labels.clickWin then at.win, at.winIn = i, item.x end
-        if item.frame == adv.labels.wheel then at.wheel, at.wheelIn = i, item.x end
+        for _, key in ipairs({ "keyShown", "clickLeft", "clickRight", "clickMiddle", "wheel" }) do
+            if item.frame == adv.labels[key] then at[key], kinds[#kinds + 1] = i, item.kind end
+        end
+        if item.frame == adv.heldLabel then at.held, kinds[#kinds + 1] = i, item.kind end
     end
-    local stood = at.head ~= nil and at.key == at.head + 1 and at.note == at.key + 1 and at.open == at.note + 1
-        and at.win == at.open + 2 and at.wheel == at.win + 1 and at.keyIn == nil and at.wheelIn == nil
-        and (at.openIn or 0) > 0 and at.winIn == at.openIn and at.noteKind == "note"
+    local stood = at.head ~= nil and at.keyShown == at.head + 1 and at.clickLeft == at.keyShown + 1
+        and at.clickRight == at.clickLeft + 1 and at.clickMiddle == at.clickRight + 1 and at.held == at.clickMiddle + 1
+        and at.wheel == at.held + 1 and table.concat(kinds, " ") == "drop drop drop drop drop drop"
     local twiceOut = not adv.sets.twice:IsEnabled() and says(adv.sets.twice, NS.Icon.TEXT.twiceNot)
     local whereSet = says(row, '"Default" follows "Keybind and clicks on a flyout\'s button" on the General page (/ff).')
     row.rows[2].pick()
@@ -13043,25 +13348,22 @@ do
     settle()
     check(rowOn and stood and twiceOut and whereSet and picked and F.Own(flyout(), "keyShown") == nil
         and F.KeyShownOn(flyout()),
-        ("its window: \"Its keybind action:\" from Default, then \"Its click action:\" over the clicks, in from it, "
-        .. "then the mouse wheel; its key pressed again out of use, saying why; a pick the flyout's at once, Cancel "
-        .. "puts it back (%s %s %s %s %s)"):format(tostring(rowOn), tostring(stood), tostring(twiceOut),
-        tostring(whereSet), tostring(picked)))
+        ("its window: \"Keybind action:\" from Default, then each mouse button's row and the mouse wheel's, one under "
+        .. "another; its key pressed again out of use, saying why; a pick the flyout's at once, Cancel puts it back "
+        .. "(%s %s %s %s %s)"):format(tostring(rowOn), tostring(stood), tostring(twiceOut), tostring(whereSet),
+        tostring(picked)))
 
-    -- the settings page: the same two, the keybind's drop down over the clicks'; a pick is every flyout's at once
+    -- the settings page: the keybind's drop down first, over the mouse buttons'; a pick is every flyout's at once
     NS.ProfileUI.Build()
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
-    local drop, first = w.keybind, w.clicks.clickOpen
+    local drop, first = w.clicks.keyShown, w.clicks.clickLeft
     local page = drop ~= nil and drop.template == "WowStyle1DropdownTemplate" and #drop.rows == 2
         and drop.rows[1].label == "Opens the flyout" and drop.rows[2].label == "Casts the ability shown"
-        and drop.Text.text == "Casts the ability shown" and w.keybindLabel.text == "Its keybind action:"
-        and w.clickAction.text == "Its click action:" and w.clicksHead.text == "Keybind and clicks on a flyout's button"
+        and drop.Text.text == "Casts the ability shown" and w.clickLabels.keyShown.text == "Keybind action:"
+        and w.clicksHead.text == "Keybind and clicks on a flyout's button"
     local placed = page and drop.point[2] == w.clicksHead and drop.point[4] == first.point[4]
-        and drop.point[5] > first.point[5] and w.clickAction.point[2] == w.clicksHead
-        and w.clickAction.point[5] < drop.point[5] and w.clickAction.point[5] > first.point[5]
-        and w.keybindLabel.point[2] == drop and w.clickLabels.clickOpen.point[4] > w.keybindLabel.point[4]
-        and w.clickLabels.clickWin.point[4] == w.clickLabels.clickOpen.point[4]
+        and drop.point[5] > first.point[5] and w.clickLabels.keyShown.point[2] == drop
     -- not changed in a fight
     W.combat = true
     local refused, whyNot = F.SetKeyShown(false)
@@ -13075,10 +13377,9 @@ do
     local opensAgain = open()
     tap("9")
     check(page and placed and kept and off and opensAgain and not open(),
-        ("the settings page: \"Its keybind action:\" over \"Its click action:\" and its three clicks, whose words "
-        .. "stand in from it; not changed in a fight; a pick is every flyout's at once, and its keybind opens it "
-        .. "again (%s %s %s %s %s)"):format(tostring(page), tostring(placed), tostring(kept), tostring(off),
-        tostring(opensAgain)))
+        ("the settings page: \"Keybind action:\" first of the rows, over the mouse buttons'; not changed in a fight; a "
+        .. "pick is every flyout's at once, and its keybind opens it again (%s %s %s %s %s)"):format(tostring(page),
+        tostring(placed), tostring(kept), tostring(off), tostring(opensAgain)))
 
     -- as before this
     F.SetShowLast(false)
@@ -13369,7 +13670,7 @@ do
     for _, spec in ipairs(Icon.SET_SPECS) do labels[#labels + 1] = adv.labels[spec.key].text end
     check(table.concat(labels, " | ") == "On mouseover: | Its key again: | Click elsewhere: | Another ability's key: | "
         .. "Left open: | Size: | Background: | Keys on icons: | Items I have none of: | Spell ranks: | "
-        .. "Its keybind action: | Open the flyout: | Cast: | Its window: | Mouse wheel:",
+        .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | Mouse wheel action:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
     local atOnce = F.Own(F.At("ActionButton9"), "away") == false
