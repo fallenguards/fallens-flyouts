@@ -52,6 +52,13 @@ local TEXT = {
         .. "button and going to the \"%s\" tab.",
     eachListed = "These settings are for every flyout. You can change them for individual flyouts by right-clicking "
         .. "them on the Your Flyouts page and going to the \"%s\" tab.",
+    -- The small button after each of those rows that gives the row back what the addon ships with, saying what that
+    -- is; grayed, and saying so, while the row has it. His snip and words (2026-12-11): "can we have revert button
+    -- icons here that reset to default addon shipped setting for each individually in case ppl wanna go back but dont
+    -- remember what they were set to?"
+    reset = "Reset to default",
+    resetTo = "Default: %s",
+    resetIs = "Already the default.",
     keysNote = "Every flyout picks its icons with the keys of their spots: set those under Default flyout binds. A "
         .. "flyout's own bar gives an icon a key of its own in that flyout. Click a key and press the new one; "
         .. "right-click gives the usual one back.",
@@ -238,6 +245,88 @@ end
 -- the addon's page and the Controller page, and the part of each that scrolls: what is built hangs on that
 local panel, holder, padPage, padHolder
 local at, held = 1, nil
+
+-- THE RESET BUTTON OF A ROW of those: what the addon ships with for the row, in the row's own words; whether the row
+-- has that now; and the row given it back. (The row for a click with a key held is three settings: all of them.)
+function A.ResetWords(key)
+    local IT = ns.Icon.TEXT
+    if key == "keyShown" then return IT.doesOpen end
+    if key == "held" then return IT.none end
+    for _, choice in ipairs(ns.Icon.ClickChoices()) do
+        if choice[1] == F.CLICK_KEYS[key] then return choice[2] end
+    end
+end
+function A.ResetIs(key)
+    if key == "keyShown" then return not F.KeyShown() end
+    if key == "held" then
+        for _, one in ipairs(F.HELD) do
+            if F.Click(nil, one) ~= "same" then return false end
+        end
+        return true
+    end
+    return F.Click(nil, key) == F.CLICK_KEYS[key]
+end
+function A.Reset(key)
+    local ok, why = true, nil
+    if key == "keyShown" then
+        ok, why = F.SetKeyShown(false)
+    elseif key == "held" then
+        for _, one in ipairs(F.HELD) do
+            if ok then ok, why = F.SetClick(one, "same") end
+        end
+    else
+        ok, why = F.SetClick(key, F.CLICK_KEYS[key])
+    end
+    if not ok and why then ns.Warn(why) end
+    A.Refresh()
+end
+-- The game's art for it, the first this client has: an arrow turning back, else the two arrows of its refresh button
+local RESET_ART = { "common-icon-undo", "transmog-icon-revert-small", "transmog-icon-revert", "UI-RefreshButton" }
+local RESET_FILE = "Interface\\Buttons\\UI-RefreshButton"
+local RESET_SIZE, RESET_DIM = 18, 0.4
+local function ResetTip(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(TEXT.reset)
+    GameTooltip:AddLine(TEXT.resetTo:format(tostring(A.ResetWords(self.key))), 1, 1, 1, true)
+    if not self:IsEnabled() then GameTooltip:AddLine(TEXT.resetIs, 1, 0.125, 0.125, true) end
+    GameTooltip:Show()
+end
+function A.ResetButton(parent, key)
+    local button = CreateFrame("Button", nil, parent)
+    button.key = key
+    button:SetSize(RESET_SIZE, RESET_SIZE)
+    button.art = button:CreateTexture(nil, "ARTWORK")
+    button.art:SetAllPoints()
+    for _, atlas in ipairs(RESET_ART) do
+        if not button.shows and Art.Known(atlas) then
+            button.art:SetAtlas(atlas)
+            button.shows = atlas
+        end
+    end
+    if not button.shows then
+        button.art:SetTexture(RESET_FILE)
+        button.shows = RESET_FILE
+    end
+    if button.SetHighlightTexture then
+        button:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    end
+    -- (out of use it still shows its tip, which says why)
+    if button.SetMotionScriptsWhileDisabled then button:SetMotionScriptsWhileDisabled(true) end
+    button:SetScript("OnClick", function(self) A.Reset(self.key) end)
+    button:SetScript("OnEnter", ResetTip)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return button
+end
+-- each in use while its row is not as shipped, and grayed while it is
+function A.Resets()
+    local w = panel and panel.arrange
+    for key, button in pairs(w and w.resets or {}) do
+        local is = A.ResetIs(key)
+        button:SetEnabled(not is)
+        button.art:SetDesaturated(is)
+        button.art:SetAlpha(is and RESET_DIM or 1)
+    end
+end
 
 -- the flyouts on the bars, in the order they are laid
 local function Flyouts()
@@ -444,6 +533,7 @@ function A.Refresh()
         for _, drop in pairs(w.clicks or {}) do drop:GenerateMenu() end
         -- (the page's first line names the click that opens a flyout's window, as it is set now)
         if w.each then w.each:SetText(A.EachText()) end
+        A.Resets()
     end
     local p = padPage and padPage.arrange
     if p then
@@ -913,7 +1003,7 @@ function A.BuildClicks(page, scrolled)
     local head = on:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     head:SetPoint("TOPLEFT", each, "BOTTOMLEFT", 0, -GAP * 2)
     head:SetText(TEXT.clicksHead)
-    local part = { head = head, each = each, clicks = {}, labels = {} }
+    local part = { head = head, each = each, clicks = {}, labels = {}, resets = {} }
     -- the rows: the keybind's and the three mouse buttons', then the one for a click with a key held
     local rows = {}
     for i, key in ipairs(CLICK_ROWS) do rows[i] = key end
@@ -941,7 +1031,11 @@ function A.BuildClicks(page, scrolled)
             drop:SetupMenu(A.FillClick(key))
         end
         part.clicks[key] = drop
+        -- after it, the button that gives the row back what the addon ships with
+        part.resets[key] = A.ResetButton(on, key)
+        part.resets[key]:SetPoint("LEFT", drop, "RIGHT", GAP, 0)
     end
+    ns.Log("general: its rows' reset buttons wear " .. tostring(part.resets.keyShown.shows))
     part.foot = CreateFrame("Frame", nil, on)
     part.foot:SetSize(FOOT, FOOT)
     part.foot:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -(GAP + #rows * CLICK_STEP))
@@ -1024,6 +1118,7 @@ function A.Build(page, above, scrolled)
     -- the clicks on a flyout's button, built at the page's top before this (A.BuildClicks)
     local top = page.clicksPart or {}
     w.clicks, w.clickLabels, w.clicksHead, w.each = top.clicks or {}, top.labels or {}, top.head, top.each
+    w.resets = top.resets or {}
     -- Flyout keybindings, under the slider: at the box's edge, as far down as the slider reaches
     local keysHead = Head(holder, TEXT.keysHead, w.closeOn, -(GAP * 2.5 + (w.close:GetHeight() or 0)))
     w.keysNote = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")

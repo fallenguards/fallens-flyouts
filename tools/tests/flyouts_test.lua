@@ -1211,18 +1211,46 @@ do
         "the size is the game's slider with a stepper at each end, and no Smaller or Larger button")
     check(entry(one, 1).w == 30 and entry(one, 1).h == 30, "by default the icons are the game's own flyout size, 30 wide")
     check(slider:GetValue() == 100 and slider.RightText.text == "100%", "the size slider starts at 100%, said at its right")
-    slider:SetValue(150)
+    -- A size lays every flyout out afresh. The slider shows each step at once, and the flyouts are laid out once it
+    -- has rested, at the size it came to: laid out at every step of a drag, with the page drawn anew twice after
+    -- each, the game stood still at each step. His words (2026-12-11): "massive lag spikes when changing background
+    -- opacity slider, flyout size slider. why?"
+    local laid = 0
+    NS.Flyouts.Watch(function(what) if what == "laid" then laid = laid + 1 end end)
+    local function rest() for _ = 1, 3 do flushAll() end end
+    rest()
+    local before = laid
+    for _, step in ipairs({ 110, 120, 130, 140, 150 }) do slider:SetValue(step) end
+    local dragged = laid == before and NS.Profiles.Data().size == nil and slider.RightText.text == "150%"
+        and slider:GetValue() == 150
+    rest()
+    check(dragged and laid == before + 1,
+        ("dragged over five steps, the slider says each and nothing is laid out; rested, the flyouts are laid out "
+        .. "once (%d times)"):format(laid - before))
     check(math.abs(menu.scale - base * 1.5) < 0.001 and NS.Profiles.Data().size == 1.5 and slider.RightText.text == "150%",
         "at 150% a flyout is half again as big, and the profile keeps it")
     slider.Forward.scripts.OnClick(slider.Forward)
+    rest()
     check(slider:GetValue() == 155 and NS.Profiles.Data().size == 1.55, "its right stepper steps it up")
     slider.Back.scripts.OnClick(slider.Back)
-    check(slider:GetValue() == 150, "and its left stepper down")
+    rest()
+    check(slider:GetValue() == 150 and NS.Profiles.Data().size == 1.5, "and its left stepper down")
+    -- the page put away before the slider has rested: the size it came to is not lost
+    slider:SetValue(160)
+    page.scripts.OnHide(page)
+    local kept = NS.Profiles.Data().size == 1.6 and math.abs(menu.scale - base * 1.6) < 0.001
+    rest()
+    slider:SetValue(150)
+    rest()
+    check(kept and NS.Profiles.Data().size == 1.5, "the page put away before the slider has rested: laid out at the "
+        .. "size it had come to")
     W.combat = true
     slider:SetValue(100)
+    rest()
     check(math.abs(menu.scale - base * 1.5) < 0.001 and slider:GetValue() == 150, "no size change in a fight")
     W.combat = false
     slider:SetValue(100)
+    rest()
     check(math.abs(menu.scale - base) < 0.001 and NS.Profiles.Data().size == nil, "back at 100% it is the game's size again")
     -- the bar's own icon size: an icon of the flyout as large as the bar button's
     page.match.scripts.OnClick(page.match)
@@ -1231,6 +1259,7 @@ do
         ("Match Base Icon Size: its icons as large as the bar button's (%s against %s)"):format(
             tostring(entry(one, 1).w * menu.scale), tostring(host:GetWidth())))
     slider:SetValue(100)
+    rest()
     -- the background: shown or not, and how opaque
     local unit = select(2, NS.Flyouts.At(host:GetName()))
     local strip = unit.strip
@@ -1239,10 +1268,14 @@ do
         "the background is shown and whole to begin with")
     check(pcall(page.back.scripts.OnEnter, page.back) and W.tipLines[1][1] == "Show the flyout background",
         "the background box's tooltip has its name for a title: " .. tostring(W.tipLines[1][1]))
-    page.opacity:SetValue(40)
+    before = laid
+    for _, step in ipairs({ 80, 60, 40 }) do page.opacity:SetValue(step) end
     check(math.abs(strip.first:GetAlpha() - 0.4) < 0.001 and math.abs(strip.last:GetAlpha() - 0.4) < 0.001
         and NS.Profiles.Data().backAlpha == 0.4 and page.opacity.RightText.text == "40%",
         "at 40% the background is that opaque, and the profile keeps it")
+    rest()
+    check(laid == before, ("its opacity is drawn on the flyouts as they stand: no flyout is laid out for a step of it "
+        .. "(%d times)"):format(laid - before))
     page.back.checked = false
     page.back.scripts.OnClick(page.back)
     check(not seen() and NS.Profiles.Data().noBack == true and not page.opacity:IsSliderEnabled(),
@@ -5332,6 +5365,63 @@ do
             tostring(readsDefault), tostring(readsOwn)))
         F.SetClick("clickShift", "same")
         F.SetClick("clickCtrl", "same")
+        NS.Arrange.Refresh()
+    end
+    -- THE RESET BUTTONS. After each of the five rows, a small button that gives the row back what the addon ships
+    -- with, its tip saying what that is; grayed, and saying so, while the row has it. His snip and words
+    -- (2026-12-11): "can we have revert button icons here that reset to default addon shipped setting for each
+    -- individually in case ppl wanna go back but dont remember what they were set to?"
+    do
+        local resets = page.resets
+        local function tipOf(button)
+            W.tipLines = nil
+            button.scripts.OnEnter(button)
+            local lines = {}
+            for i, line in ipairs(W.tipLines or {}) do lines[i] = line[1] end
+            button.scripts.OnLeave(button)
+            return table.concat(lines, " | ")
+        end
+        F.SetClick("clickLeft", "open")
+        NS.Arrange.Refresh()
+        local placed, grayed = true, true
+        for _, key in ipairs({ "keyShown", "clickLeft", "clickRight", "clickMiddle", "held" }) do
+            local button, drop = resets[key], page.clicks[key]
+            placed = placed and button ~= nil and button.point[1] == "LEFT" and button.point[2] == drop
+                and button.point[3] == "RIGHT" and button.point[4] > 0 and button.shows ~= nil
+            grayed = grayed and button ~= nil and not button:IsEnabled() and button.art.gray == true
+        end
+        local shippedTip = tipOf(resets.clickRight)
+        check(placed and grayed
+            and shippedTip == "Reset to default | Default: Opens its window | Already the default.",
+            ("after each of the five rows, its reset button; as shipped each is grayed, and says what the row ships "
+            .. "with and that it has it: %s"):format(shippedTip))
+        F.SetClick("clickRight", "open")
+        F.SetKeyShown(true)
+        F.SetClick("clickCtrl", "cast")
+        F.SetClick("clickShift", "win")
+        for _ = 1, 4 do flushAll() end
+        NS.Arrange.Refresh()
+        local live = resets.clickRight:IsEnabled() and resets.keyShown:IsEnabled() and resets.held:IsEnabled()
+            and not resets.clickLeft:IsEnabled() and resets.clickRight.art.gray == false
+        local changedTip, heldTip, keyTip = tipOf(resets.clickRight), tipOf(resets.held), tipOf(resets.keyShown)
+        resets.clickRight.scripts.OnClick(resets.clickRight)
+        resets.keyShown.scripts.OnClick(resets.keyShown)
+        for _ = 1, 4 do flushAll() end
+        W.combat = true
+        resets.held.scripts.OnClick(resets.held)
+        local fightKept = F.Click(nil, "clickCtrl") == "cast" and F.Click(nil, "clickShift") == "win"
+        W.combat = false
+        resets.held.scripts.OnClick(resets.held)
+        check(live and changedTip == "Reset to default | Default: Opens its window"
+            and heldTip == "Reset to default | Default: None" and keyTip == "Reset to default | Default: Opens the flyout"
+            and F.Click(nil, "clickRight") == "win" and not F.KeyShown() and fightKept
+            and F.Click(nil, "clickCtrl") == "same" and F.Click(nil, "clickShift") == "same"
+            and not resets.clickRight:IsEnabled() and not resets.held:IsEnabled() and not resets.keyShown:IsEnabled()
+            and page.clicks.clickRight.Text.text == "Opens its window" and page.clicks.held.Text.text == "None"
+            and page.clicks.keyShown.Text.text == "Opens the flyout",
+            ("a row changed, its button is in use; clicked, the row has what it shipped with (the three keys' row all "
+            .. "three), and the button is grayed again; not in a fight (%s | %s)"):format(changedTip, heldTip))
+        F.SetClick("clickLeft", "cast")
         NS.Arrange.Refresh()
     end
     -- its window: each from Default, naming the setting for every flyout

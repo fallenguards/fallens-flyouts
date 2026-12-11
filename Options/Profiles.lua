@@ -226,6 +226,11 @@ local function DropWidth()
     return math.max(DROP_FLOOR, widest + CHROME)
 end
 
+-- the size the slider has come to, in percent, while the flyouts are not yet laid out at it (UI.SetSize), and how
+-- long the slider rests before they are
+local SIZE_REST = 0.2
+local sizeTo, sizeTurn = nil, 0
+
 function UI.Refresh()
     -- the Profiles page: the one in use, who else is on it, and what may be done with it
     if profiles and profiles.built then
@@ -244,7 +249,8 @@ function UI.Refresh()
     if not (panel and panel.built) then return end
     -- the size and the background belong to the profile in use
     local F = ns.Flyouts
-    local percent = math.floor(F.Size() * 100 + 0.5)
+    -- (a size the slider has come to and the flyouts are not yet laid out at stays on the slider)
+    local percent = sizeTo or math.floor(F.Size() * 100 + 0.5)
     panel.syncing = true
     panel.slider:SetValue(percent)
     panel.opacity:SetValue(math.floor(F.BackAlpha() * 100 + 0.5))
@@ -302,22 +308,36 @@ local function Scroller(page)
 end
 ns.OptionsScroller = Scroller
 
--- a size from the slider or its two buttons, in percent
-function UI.SetSize(percent)
-    if panel.syncing then return end
-    percent = math.max(SIZE_LOW, math.min(SIZE_HIGH, math.floor(percent / SIZE_STEP + 0.5) * SIZE_STEP))
+-- A size from the slider or its two buttons, in percent. The slider shows it at once. The flyouts are laid out at it
+-- once the slider has rested for SIZE_REST (`now`: at once), or as the page is put away: a size lays every flyout
+-- out afresh, and that was done at each step of a drag, with the whole page drawn anew twice after it. His words
+-- (2026-12-11): "massive lag spikes when changing background opacity slider, flyout size slider. why?"
+function UI.SizeNow()
+    local percent = sizeTo
+    sizeTo = nil
+    if not percent then return end
     local ok, why = ns.Flyouts.SetSize(percent / 100)
     if not ok then Warn(why) end
     UI.Refresh()
 end
+function UI.SetSize(percent, now)
+    if panel.syncing then return end
+    sizeTo = math.max(SIZE_LOW, math.min(SIZE_HIGH, math.floor(percent / SIZE_STEP + 0.5) * SIZE_STEP))
+    sizeTurn = sizeTurn + 1
+    if now then return UI.SizeNow() end
+    local turn = sizeTurn
+    C_Timer.After(SIZE_REST, function()
+        if turn == sizeTurn then UI.SizeNow() end
+    end)
+end
 
--- the background's opacity from its slider, in percent
+-- The background's opacity from its slider, in percent: drawn on the flyouts as they stand (F.SetBackAlpha), so
+-- nothing is laid out and nothing else on the page is drawn anew for a step of it.
 function UI.SetOpacity(percent)
     if panel.syncing then return end
     percent = math.max(ALPHA_LOW, math.min(ALPHA_HIGH, math.floor(percent / ALPHA_STEP + 0.5) * ALPHA_STEP))
     local ok, why = ns.Flyouts.SetBackAlpha(percent / 100)
     if not ok then Warn(why) end
-    UI.Refresh()
 end
 
 -- The right-click window's opacity from its slider, in percent: drawn on that window alone, so nothing else on the
@@ -434,7 +454,7 @@ function UI.Build()
     local sizeLabel
     panel.slider, sizeLabel = Slider(content, TEXT.size, SIZE_LOW, SIZE_HIGH, SIZE_STEP, UI.SetSize)
     local match = Make(panel, content, { key = "match", label = TEXT.match, tip = TEXT.matchTip,
-        run = function() UI.SetSize(ns.Flyouts.BarSize() * 100) end })
+        run = function() UI.SetSize(ns.Flyouts.BarSize() * 100, true) end })
     match:SetPoint("LEFT", panel.slider, "RIGHT", GAP * 5, 0)
     local sizeNote = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     sizeNote:SetText(TEXT.sizeNote)
@@ -547,6 +567,8 @@ panel:SetScript("OnShow", function()
     ns.OptionsPageShown(panel)
 end)
 panel:SetScript("OnHide", ns.OptionsPageHidden)
+-- a size the slider had come to is not lost with the page
+panel:HookScript("OnHide", function() UI.SizeNow() end)
 UI.panel = panel
 
 -- The Profiles page, listed by Options/Auto.lua after the Controller page and before Feedback.
