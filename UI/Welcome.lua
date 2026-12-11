@@ -184,7 +184,10 @@ local function Build()
     local function Tip(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(self.title)
-        GameTooltip:AddLine(self.tip, 1, 1, 1, true)
+        -- (a row of what a flyout's keybind or a click does: what its choice does now, UI/Icon.lua I.ActionTip)
+        for _, line in ipairs(self.tipKey and ns.Icon.ActionTip(self.tipKey, nil) or { self.tip }) do
+            GameTooltip:AddLine(line, 1, 1, 1, true)
+        end
         GameTooltip:Show()
     end
     local function NoTip() GameTooltip:Hide() end
@@ -233,7 +236,7 @@ local function Build()
         drop:SetPoint("TOPLEFT", frame.clicksHead, "BOTTOMLEFT", labelW + GAP, -GAP / 2 - (i - 1) * A.CLICK_STEP)
         frame.clickLabels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP), 0)
         drop.title = IT[key .. "Name"]
-        drop.tip = (key == "keyShown" and IT.keyShownTip) or (key == "held" and IT.heldTip) or IT.clickTip
+        drop.tipKey = key
         drop:HookScript("OnEnter", Tip)
         drop:HookScript("OnLeave", NoTip)
         if key == "held" then

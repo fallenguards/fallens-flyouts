@@ -85,20 +85,29 @@ local TEXT = {
     -- own dropdowns", and his pick of that, a key doing the same on every mouse button.
     held = "Modifier-click actions:",
     heldName = "Modifier-click actions",
-    heldTip = "What a click on a flyout's bar button does with Ctrl, Alt, or Shift held, whichever mouse button it "
-        .. "is. \"Same as the click alone\" leaves it to that mouse button's own setting. With more than one held, "
-        .. "Ctrl goes before Alt, and Alt before Shift.",
     heldKeys = { clickCtrl = "Ctrl + click", clickAlt = "Alt + click", clickShift = "Shift + click" },
     heldShort = { clickCtrl = "Ctrl", clickAlt = "Alt", clickShift = "Shift" },
     doesSame = "Same as the click alone",
     -- what its drop down reads with one of them set: the key, and what a click with it does
     heldOne = "%s: %s",
-    keyShownTip = "What a flyout's keybind does: opens the flyout, or casts the ability its bar button shows. That "
-        .. "is the last one used where the button shows it, otherwise the button's own ability.",
-    clickTip = "What this click on a flyout's bar button does: opens the flyout, casts the ability the button shows, "
-        .. "opens its window (where its icons, name, and own settings are set), or nothing. The ability shown is the "
-        .. "next in turn for a flyout whose key casts its icons in turn, the last one used where the button shows "
-        .. "that, otherwise the button's own ability.",
+    -- WHAT THE CHOICE A ROW HAS NOW DOES, for its tooltip (I.ActionTip): one line for the choice it has. Each tooltip
+    -- said what every choice did, at length. His snip and words (2026-12-11): "tooltip should be based on the
+    -- selected value in the dropdown.... this is way too much. it should be explaining what \"opens its window\"
+    -- does in this case since that's the option im hovering over."
+    clickBy = { clickLeft = "Left-clicking a flyout's bar button", clickRight = "Right-clicking a flyout's bar button",
+        clickMiddle = "Middle-clicking a flyout's bar button", clickCtrl = "Ctrl-clicking a flyout's bar button",
+        clickAlt = "Alt-clicking a flyout's bar button", clickShift = "Shift-clicking a flyout's bar button" },
+    doesTip = { open = "%s opens the flyout.", cast = "%s casts the ability it shows, without opening the flyout.",
+        win = "%s opens the flyout's window, where its icon, name, and own settings are set.",
+        none = "%s does nothing." },
+    keyOpenTip = "Pressing a flyout's keybind opens the flyout.",
+    keyCastTip = "Pressing a flyout's keybind casts the ability its bar button shows, without opening the flyout.",
+    heldNoneTip = "Clicking a flyout's bar button with Ctrl, Alt, or Shift held does the same as the click alone.",
+    heldOrder = "With more than one held, Ctrl goes before Alt, and Alt before Shift.",
+    wheelName = "Mouse wheel action",
+    wheelOnTip = "Scrolling on a flyout's bar button changes the ability it shows to the next one in the flyout, or "
+        .. "the one before, without opening it.",
+    wheelOffTip = "Scrolling on a flyout's bar button does nothing to the flyout.",
     keybindNot = "Not with \"Its key casts its icons in turn\" or \"Help a friend, harm an enemy\". Those say what "
         .. "its keybind casts.",
     -- the mouse wheel on its bar button (F.Wheel): its row with the clicks, and why it is out of use where it is
@@ -737,9 +746,30 @@ local function HeldText(flyout)
     return table.concat(keys, ", ")
 end
 I.ClickChoices, I.WinClick, I.HeldChoices, I.HeldText = ClickChoices, WinClick, HeldChoices, HeldText
+-- The lines of a row's tooltip that say what its choice does now, for `flyout` (nil: the setting for every flyout):
+-- what its keybind, a click of a mouse button, a click with a key held (each key set to something of its own) or the
+-- mouse wheel does on a flyout's bar button. The same in a flyout's window, on the General page and in the
+-- first-install window.
+function I.ActionTip(key, flyout)
+    if key == "keyShown" then return { F.KeyShown(flyout) and TEXT.keyCastTip or TEXT.keyOpenTip } end
+    if key == "wheel" then return { F.Wheel(flyout) and TEXT.wheelOnTip or TEXT.wheelOffTip } end
+    if key == "held" then
+        local out = {}
+        for _, one in ipairs(F.HELD) do
+            local line = TEXT.doesTip[F.Click(flyout, one)]
+            if line then out[#out + 1] = line:format(TEXT.clickBy[one]) end
+        end
+        if #out == 0 then return { TEXT.heldNoneTip } end
+        if #out > 1 then out[#out + 1] = TEXT.heldOrder end
+        return out
+    end
+    local line, by = TEXT.doesTip[F.Click(flyout, key)], TEXT.clickBy[key]
+    if line and by then return { line:format(by) } end
+    return {}
+end
 local function ClickSpec(key, row)
     return { key = key, part = 4, row = row, words = TEXT[key], choices = ClickChoices(),
-        name = TEXT[key .. "Name"], tip = TEXT.clickTip, at = TEXT.clicksAt,
+        name = TEXT[key .. "Name"], action = true, at = TEXT.clicksAt,
         every = function() return F.Click(nil, key) end }
 end
 local SET_SPECS = {
@@ -765,14 +795,14 @@ local SET_SPECS = {
         choices = { { false, TEXT.grayed }, { true, TEXT.hidden } }, every = function() return F.Hiding() end },
     { key = "ranks", part = 3, row = 7, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
         page = "ranks", every = function() return F.Ranked() end },
-    { key = "keyShown", part = 4, row = 1, words = TEXT.keyShown, name = TEXT.keyShownName, tip = TEXT.keyShownTip,
+    { key = "keyShown", part = 4, row = 1, words = TEXT.keyShown, name = TEXT.keyShownName, action = true,
         choices = { { false, TEXT.doesOpen }, { true, TEXT.doesCast } }, at = TEXT.clicksAt,
         every = function() return F.KeyShown() end },
     ClickSpec("clickLeft", 2),
     ClickSpec("clickRight", 3),
     ClickSpec("clickMiddle", 4),
     { key = "wheel", part = 4, row = 5, words = TEXT.wheel, choices = Choices(TEXT.wheelOn, TEXT.wheelOff),
-        page = "wheel", every = function() return F.Wheel() end },
+        name = TEXT.wheelName, action = true, page = "wheel", every = function() return F.Wheel() end },
 }
 local SPEC = {}
 for _, spec in ipairs(SET_SPECS) do SPEC[spec.key] = spec end
@@ -870,8 +900,17 @@ local function SetTip(self, spec)
     local words = ns.Arrange and ns.Arrange.TEXT or {}
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(spec.name or words[spec.page] or spec.words)
-    local tip = spec.tip or words[(spec.page or "") .. "Tip"]
-    if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
+    if spec.action then
+        -- what its choice does now for this flyout; out of use, why (below) in its place
+        local off = target and ((spec.key == "keyShown" or spec.key == "wheel") and F.KeyCasts(target)
+            or (spec.key == "wheel" and not F.ShowsLast(target)))
+        for _, line in ipairs(off and {} or I.ActionTip(spec.key, target)) do
+            GameTooltip:AddLine(line, 1, 1, 1, true)
+        end
+    else
+        local tip = spec.tip or words[(spec.page or "") .. "Tip"]
+        if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
+    end
     if spec.key == "twice" and words.twiceWarn then GameTooltip:AddLine(words.twiceWarn, 1, 0.125, 0.125, true) end
     -- a row out of use: why
     if spec.key == "twice" and target and (F.KeyCasts(target) or F.KeyShownOn(target)) then
@@ -927,7 +966,7 @@ end
 local function HeldTip(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(TEXT.heldName)
-    GameTooltip:AddLine(TEXT.heldTip, 1, 1, 1, true)
+    for _, line in ipairs(I.ActionTip("held", target)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
     GameTooltip:AddLine(TEXT.defaultAt:format(TEXT.clicksAt), AT_GRAY, AT_GRAY, AT_GRAY, true)
     GameTooltip:Show()
 end

@@ -14517,6 +14517,96 @@ do
     NS.Welcome.Hide()
 end
 
+print("a keybind or click row's tooltip says what its choice does, and nothing else")
+do
+    -- His snip and words (2026-12-11): "tooltip should be based on the selected value in the dropdown.... this is way
+    -- too much. it should be explaining what \"opens its window\" does in this case since that's the option im
+    -- hovering over."
+    local F, A, I = NS.Flyouts, NS.Arrange, NS.Icon
+    W.combat, W.guard = false, nil
+    for _, key in ipairs({ "clickLeft", "clickRight", "clickMiddle" }) do F.SetClick(key, F.CLICK_KEYS[key]) end
+    for _, key in ipairs(F.HELD) do F.SetClick(key, "same") end
+    F.SetKeyShown(false)
+    NS.ProfileUI.Build()
+    local page = NS.ProfileUI.panel.arrange
+    A.Refresh()
+    local function tipOf(frame)
+        W.tipLines = nil
+        frame.scripts.OnEnter(frame)
+        local lines = {}
+        for n, line in ipairs(W.tipLines or {}) do lines[n] = line[1] end
+        if frame.scripts.OnLeave then frame.scripts.OnLeave(frame) end
+        return table.concat(lines, " | ")
+    end
+    local win = "Right-clicking a flyout's bar button opens the flyout's window, where its icon, name, and own "
+        .. "settings are set."
+    local general = tipOf(page.clicks.clickRight)
+    F.SetClick("clickRight", "cast")
+    A.Refresh()
+    local cast = tipOf(page.clicks.clickRight)
+    F.SetClick("clickRight", "win")
+    A.Refresh()
+    check(general == win and cast == "Right-clicking a flyout's bar button casts the ability it shows, without opening "
+        .. "the flyout.",
+        ("General page: the right-click row says what its choice does, one line: %s; another choice, another line: %s")
+        :format(general, cast))
+    local keyOpen = tipOf(page.clicks.keyShown)
+    F.SetKeyShown(true)
+    A.Refresh()
+    local keyCast = tipOf(page.clicks.keyShown)
+    F.SetKeyShown(false)
+    local heldNone = tipOf(page.clicks.held)
+    F.SetClick("clickShift", "win")
+    local heldOne = tipOf(page.clicks.held)
+    F.SetClick("clickCtrl", "none")
+    local heldTwo = tipOf(page.clicks.held)
+    F.SetClick("clickShift", "same")
+    F.SetClick("clickCtrl", "same")
+    A.Refresh()
+    check(keyOpen == "Pressing a flyout's keybind opens the flyout."
+        and keyCast == "Pressing a flyout's keybind casts the ability its bar button shows, without opening the flyout."
+        and heldNone == "Clicking a flyout's bar button with Ctrl, Alt, or Shift held does the same as the click alone."
+        and heldOne == "Shift-clicking a flyout's bar button opens the flyout's window, where its icon, name, and own "
+            .. "settings are set."
+        and heldTwo == "Ctrl-clicking a flyout's bar button does nothing. | " .. heldOne
+            .. " | With more than one held, Ctrl goes before Alt, and Alt before Shift.",
+        ("the keybind row (%s; %s) and the modifier-click row, by what each key is set to: %s; %s; %s"):format(keyOpen,
+        keyCast, heldNone, heldOne, heldTwo))
+    -- the first-install window: the row's name over the same line
+    NS.Welcome.Show()
+    local up = NS.Welcome.Frame()
+    local welcome = tipOf(up.clicks.clickRight)
+    NS.Welcome.Hide()
+    check(welcome == "Right-click action | " .. win, "first-install window: the row's name, then that line: " .. welcome)
+    -- a flyout's own window: its own choice, or what "Default" gives it; out of use, only why
+    if not F.At("ActionButton1") then stack("ActionButton1", 501) end
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton1")
+    I.Open(flyout)
+    local rows = I.advanced.sets
+    local defaulted = tipOf(rows.clickRight)
+    F.SetSets(flyout, { clickRight = "none" })
+    local own = tipOf(rows.clickRight)
+    F.SetSets(flyout, { clickRight = F.DEFAULT })
+    local wheelOff = tipOf(rows.wheel)
+    F.SetShowsLast(flyout, true)
+    F.SetSets(flyout, { wheel = true })
+    local wheelOn = tipOf(rows.wheel)
+    F.SetSets(flyout, { wheel = F.DEFAULT })
+    F.SetShowsLast(flyout, nil)
+    local held = tipOf(I.advanced.held)
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    check(defaulted:find("Right-click action | " .. win, 1, true) == 1 and own:find("Right-clicking a flyout's bar "
+        .. "button does nothing.", 1, true) ~= nil
+        and wheelOn:find("Mouse wheel action | Scrolling on a flyout's bar button changes the ability it shows", 1, true) == 1
+        and wheelOff:find("Mouse wheel action | Only for a flyout whose button shows the last used ability.", 1, true) == 1
+        and held:find("Modifier-click actions | Clicking a flyout's bar button with Ctrl, Alt, or Shift held does the "
+            .. "same as the click alone.", 1, true) == 1
+        and not (defaulted .. own .. held):find("opens its window (where", 1, true),
+        ("a flyout's window: as Default gives it (%s); its own (%s); the wheel on (%s), and out of use (%s); "
+        .. "modifier clicks (%s)"):format(defaulted, own, wheelOn, wheelOff, held))
+end
+
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")
     check(not (text:find("FallensFlyoutsDev")),

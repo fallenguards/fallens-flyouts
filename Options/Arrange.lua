@@ -650,9 +650,12 @@ function A.At() return at end
 -- the game's red for a warning
 local WARN_R, WARN_G, WARN_B = 1, 0.125, 0.125
 local function ShowTip(self)
-    if not self.tip then return end
+    -- a row of what a flyout's keybind or a click does: what its choice does now (UI/Icon.lua, I.ActionTip)
+    local lines = self.tipKey and ns.Icon.ActionTip(self.tipKey, nil) or { self.tip }
+    if not lines[1] then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(self.tip, 1, 1, 1, 1, true)
+    GameTooltip:SetText(lines[1], 1, 1, 1, 1, true)
+    for i = 2, #lines do GameTooltip:AddLine(lines[i], 1, 1, 1, true) end
     if self.warn then GameTooltip:AddLine(self.warn, WARN_R, WARN_G, WARN_B, true) end
     GameTooltip:Show()
 end
@@ -1036,7 +1039,7 @@ function A.BuildClicks(page, scrolled)
         drop:SetWidth(CLICK_W)
         drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2, -GAP - (i - 1) * CLICK_STEP)
         part.labels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2), 0)
-        drop.tip = (key == "keyShown" and IT.keyShownTip) or (key == "held" and IT.heldTip) or IT.clickTip
+        drop.tipKey = key
         drop:HookScript("OnEnter", ShowTip)
         drop:HookScript("OnLeave", HideTip)
         if key == "held" then
