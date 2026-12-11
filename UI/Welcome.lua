@@ -328,13 +328,23 @@ local function Fit()
     frame:SetSize(frame.wide + EDGE * 2, height)
 end
 
+W.TOGGLE_ART = { open = "common-button-dropdown-open", closed = "common-button-dropdown-closed",
+    openDown = "common-button-dropdown-openpressed", closedDown = "common-button-dropdown-closedpressed" }
+W.TOGGLE_FILE = { open = "Interface\\Buttons\\UI-MinusButton-Up", closed = "Interface\\Buttons\\UI-PlusButton-Up",
+    openDown = "Interface\\Buttons\\UI-MinusButton-Down", closedDown = "Interface\\Buttons\\UI-PlusButton-Down" }
 -- "Optional setup" opened or shut: its toggle as the game's settings list draws its own, and the window refit
 function W.Setup(open)
     if not frame then return end
     frame.setupOpen = open and true or false
     local toggle = frame.setup.toggle
-    toggle:SetNormalTexture(open and "common-button-dropdown-open" or "common-button-dropdown-closed")
-    toggle:SetPushedTexture(open and "common-button-dropdown-openpressed" or "common-button-dropdown-closedpressed")
+    -- The settings list's toggle art; clients without it (TBC Anniversary) get the template's plus and minus.
+    if Art.Known(W.TOGGLE_ART.closed) then
+        toggle:SetNormalTexture(open and W.TOGGLE_ART.open or W.TOGGLE_ART.closed)
+        toggle:SetPushedTexture(open and W.TOGGLE_ART.openDown or W.TOGGLE_ART.closedDown)
+    else
+        toggle:SetNormalTexture(open and W.TOGGLE_FILE.open or W.TOGGLE_FILE.closed)
+        toggle:SetPushedTexture(open and W.TOGGLE_FILE.openDown or W.TOGGLE_FILE.closedDown)
+    end
     frame.view:SetShown(frame.setupOpen)
     Fit()
 end
