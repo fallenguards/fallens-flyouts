@@ -4571,13 +4571,19 @@ function F.BackAlpha(flyout)
     local alpha = own and own > 0 and own or (data and tonumber(data.backAlpha)) or 1
     return math.max(0, math.min(1, alpha))
 end
+-- Background opacity drawn on the flyouts as they stand, with no layout.
 function F.SetBackAlpha(alpha)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not data then return false end
     alpha = math.max(0, math.min(1, tonumber(alpha) or 1))
     data.backAlpha = alpha < 1 and alpha or nil
-    F.Apply()
+    for f = 1, used do
+        local unit = units[f]
+        if unit.flyout and unit.strip and unit.plate then
+            Art.Fade(unit.strip, unit.plate, F.BackAlpha(unit.flyout))
+        end
+    end
     return true
 end
 -- the size at which a flyout's icons are as large as its bar button's own icon
