@@ -8328,22 +8328,25 @@ do
     local closed = up.h
     check(up.setup.label.text == "Optional setup" and not up.view:IsShown()
         and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-closed"
-        and up.closingHead.point[2] == up.each and up.last:GetParent() == up.optional
+        and up.clicksHead.point[2] == up.each and up.closingHead.point[2] == up.clicksHead
+        and up.clicks.keyShown:GetParent() == up.optional and up.last:GetParent() == up.optional
         and up.icons[1].parent == up.optional,
-        "under them \"Optional setup\", shut at first, with the toggle the game's settings list has; what shuts a "
-            .. "flyout, the setting of the flyouts' buttons and the presets are in it")
+        "under them \"Optional setup\", shut at first, with the toggle the game's settings list has; what a flyout's "
+            .. "keybind and clicks do, what shuts a flyout, the setting of the flyouts' buttons and the presets are in it")
     -- His words and snip (2026-11-25): "the \"you can change these and more...\" should be in the expand ... not
     -- shown immediately. also, this look for some reason makes it seem like the show hlast used one toggle is
     -- related to the flyouts. they almost need like diff headers."
     -- His words (2026-12-08): "closing a flyout should come first, then flyout buttons, THEN preset flyouts in the
-    -- optional setup."
-    check(up.closingHead.text == "Opening and closing a flyout" and up.closingHead.point[2] == up.each
+    -- optional setup." And (2026-12-11), of what a flyout's keybind and each click on its button do: "i feel like the
+    -- action settings should be in the initial optional setup at the top."
+    check(up.clicksHead.text == "Keybind and clicks on a flyout's button" and up.clicksHead.point[2] == up.each
+        and up.closingHead.text == "Opening and closing a flyout" and up.closingHead.point[2] == up.clicksHead
         and up.buttonsHead.text == "Flyout buttons" and up.buttonsHead.point[2] == up.waitOn
         and up.last.point[2] == up.buttonsHead
         and up.presetsHead.text == "Preset flyouts" and up.presetsHead.point[2] == up.last
         and up.auto.point[2] == up.presetsHead,
-        "in it a heading for each part, in this order: what opens and shuts a flyout, the flyouts' bar buttons with the box "
-        .. "under its own, then the presets")
+        "in it a heading for each part, in this order: what a flyout's keybind and clicks do, what opens and shuts a "
+        .. "flyout, the flyouts' bar buttons with the box under its own, then the presets")
     -- His words (2026-11-26): "at bottom of preset flyouts of optional setup, before flyout buttons header, should
     -- also say that people can make custom auto-populated flyouts in the settings."
     check(up.own.text == 'You can also make your own from any mix of kinds on the "Your Flyouts" page of the settings.' and up.own.point[2] == up.icons[1],
@@ -8356,7 +8359,9 @@ do
     up.setup.scripts.OnClick(up.setup)
     -- His words (2026-12-09): "we need to implement scrolling and a fixed window size for the optional setup bc it's
     -- too tall now." The window grows by one height whatever the setup holds, and that scrolls in it.
-    local holds = up.each:GetStringHeight() + 12 + up.closingHead:GetStringHeight() + 3 + up.hover:GetHeight()
+    -- (the keybind and click rows: five of them, 30 apart, with half the gap over and under them)
+    local holds = up.each:GetStringHeight() + 12 + up.clicksHead:GetStringHeight() + 6 + 5 * 30 + 6
+        + up.closingHead:GetStringHeight() + 3 + up.hover:GetHeight()
         + up.away:GetHeight() + up.other:GetHeight()
         + up.waitOn:GetHeight() + up.wait:GetHeight() + 12 + up.buttonsHead:GetStringHeight() + 3
         + up.last:GetHeight() + 12 + up.presetsHead:GetStringHeight() + 6 + up.auto:GetStringHeight() + 12
@@ -8372,7 +8377,8 @@ do
     -- top of the optional setup like \"You can individually change this for a particular flyout by right-clicking the
     -- flyout icon and going to the advanced settings tab.\""
     check(up.each.text == "You can change these for individual flyouts by right-clicking their flyout button and "
-        .. "going to the \"Settings (this flyout)\" tab." and up.each.point[2] == up.optional and up.closingHead.point[2] == up.each,
+        .. "going to the \"Settings (this flyout)\" tab." and up.each.point[2] == up.optional
+        and up.clicksHead.point[2] == up.each,
         "first in it, a line that each flyout can have these of its own, and where: " .. tostring(up.each.text))
     local names = {}
     for i, icon in ipairs(up.icons) do names[i] = icon.kind.name end
@@ -14447,6 +14453,68 @@ do
     host.cx, host.cy, host.w, host.scale = hadX, hadY, hadWide, hadScale
     F.Apply()
     for _ = 1, 3 do flushAll() end
+end
+
+print("the first-install window's Optional setup opens with the keybind and click rows")
+do
+    -- His words (2026-12-11): "i feel like the action settings should be in the initial optional setup at the top."
+    local F, A = NS.Flyouts, NS.Arrange
+    W.combat, W.guard = false, nil
+    for _, key in ipairs({ "clickLeft", "clickRight", "clickMiddle" }) do F.SetClick(key, F.CLICK_KEYS[key]) end
+    for _, key in ipairs(F.HELD) do F.SetClick(key, "same") end
+    F.SetKeyShown(false)
+    NS.ProfileUI.Build()
+    local page = NS.ProfileUI.panel.arrange
+    NS.Welcome.Show()
+    local up = NS.Welcome.Frame()
+    local function row(drop, label)
+        for _, one in ipairs(drop.rows) do
+            if one.label == label then return one end
+        end
+    end
+    local order, placed = {}, true
+    for i, key in ipairs({ "keyShown", "clickLeft", "clickRight", "clickMiddle", "held" }) do
+        local drop, label, reset = up.clicks[key], up.clickLabels[key], up.resets[key]
+        order[i] = label and label.text or "?"
+        placed = placed and drop ~= nil and drop.point[2] == up.clicksHead and reset ~= nil and reset.point[2] == drop
+            and not reset:IsEnabled()
+    end
+    local words = table.concat(order, " | ")
+    check(up.clicksHead.text == "Keybind and clicks on a flyout's button" and up.clicksHead.point[2] == up.each
+        and up.closingHead.point[2] == up.clicksHead and placed and up.optional.h >= 5 * A.CLICK_STEP
+        and words == "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
+            .. "Modifier-click actions:" and up.clicks.held.Text.text == "None",
+        "first of what Optional setup opens: the heading and the five rows of the settings page, each with its reset "
+        .. "button grayed as shipped, and the opening and closing settings under them: " .. words)
+    -- a pick there is the setting at once, and the settings page shows it; its reset button gives it back
+    row(up.clicks.clickLeft, "Casts the ability shown").pick()
+    local set, there, here = F.Click(nil, "clickLeft"), page.clicks.clickLeft.Text.text, up.clicks.clickLeft.Text.text
+    local armed = up.resets.clickLeft:IsEnabled() and page.resets.clickLeft:IsEnabled()
+    up.resets.clickLeft.scripts.OnClick(up.resets.clickLeft)
+    check(set == "cast" and there == "Casts the ability shown" and here == "Casts the ability shown" and armed
+        and F.Click(nil, "clickLeft") == "open" and up.clicks.clickLeft.Text.text == "Opens the flyout"
+        and page.clicks.clickLeft.Text.text == "Opens the flyout" and not up.resets.clickLeft:IsEnabled(),
+        ("a pick there is the setting at once (%s), shown on the settings page too (%s); its reset button gives the "
+        .. "row back what it ships with"):format(tostring(set), tostring(there)))
+    -- and one picked on the settings page shows there: the keybind's row, and the line that names the click for a
+    -- flyout's window
+    row(page.clicks.keyShown, "Casts the ability shown").pick()
+    local keyThere = up.clicks.keyShown.Text.text
+    row(up.clicks.keyShown, "Opens the flyout").pick()
+    local keyBack = not F.KeyShown() and page.clicks.keyShown.Text.text == "Opens the flyout"
+    row(page.clicks.clickRight, "Opens the flyout").pick()
+    row(page.clicks.clickMiddle, "Opens its window").pick()
+    local eachMoved = up.each.text
+    F.SetClick("clickRight", "win")
+    F.SetClick("clickMiddle", "open")
+    A.Refresh()
+    check(keyThere == "Casts the ability shown" and keyBack
+        and eachMoved:find("by middle-clicking their flyout button", 1, true) ~= nil
+        and up.each.text:find("by right-clicking their flyout button", 1, true) ~= nil
+        and up.clicks.clickRight.Text.text == "Opens its window",
+        "one picked on the settings page shows in the window's rows, and its line names the click for a flyout's "
+        .. "window as it is set: " .. tostring(eachMoved))
+    NS.Welcome.Hide()
 end
 
 for _, file in ipairs(tocFiles()) do

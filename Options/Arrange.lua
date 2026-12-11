@@ -194,6 +194,8 @@ A.TEXT = TEXT
 -- The drop downs of what a flyout's keybind and each click on its bar button do, in their order (the keybind's, then
 -- the left, the right and the middle mouse button's), their width and the room from one to the next
 local CLICK_ROWS, CLICK_W, CLICK_STEP = { "keyShown", "clickLeft", "clickRight", "clickMiddle" }, 200, 30
+-- (the first-install window has the same rows: UI/Welcome.lua)
+A.CLICK_ROWS, A.CLICK_W, A.CLICK_STEP = CLICK_ROWS, CLICK_W, CLICK_STEP
 -- One of them: what it can do (UI/Icon.lua: the keybind opens the flyout or casts, a click any of I.ClickChoices), the
 -- one set ticked. A pick is every flyout's at once.
 function A.FillClick(key)
@@ -317,15 +319,18 @@ function A.ResetButton(parent, key)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return button
 end
--- each in use while its row is not as shipped, and grayed while it is
-function A.Resets()
-    local w = panel and panel.arrange
-    for key, button in pairs(w and w.resets or {}) do
+-- each in use while its row is not as shipped, and grayed while it is (`buttons`: by their rows' keys)
+function A.ResetsOf(buttons)
+    for key, button in pairs(buttons or {}) do
         local is = A.ResetIs(key)
         button:SetEnabled(not is)
         button.art:SetDesaturated(is)
         button.art:SetAlpha(is and RESET_DIM or 1)
     end
+end
+function A.Resets()
+    local w = panel and panel.arrange
+    A.ResetsOf(w and w.resets)
 end
 
 -- the flyouts on the bars, in the order they are laid
@@ -540,6 +545,8 @@ function A.Refresh()
         if w.each then w.each:SetText(A.EachText()) end
         A.Resets()
     end
+    -- the first-install window, if it is up, has the same rows
+    if ns.Welcome then ns.Welcome.Sync() end
     local p = padPage and padPage.arrange
     if p then
         local flyout, count = Current()
