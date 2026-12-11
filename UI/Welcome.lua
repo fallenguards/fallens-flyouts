@@ -184,9 +184,45 @@ local function Build()
         box:SetScript("OnLeave", NoTip)
         return box
     end
+    -- Keybind and click actions first: the settings page's rows (A.BuildClicks), each with its reset button.
+    local A, IT = ns.Arrange, ns.Icon.TEXT
+    frame.clicksHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    frame.clicksHead:SetPoint("TOPLEFT", frame.each, "BOTTOMLEFT", 0, -GAP)
+    frame.clicksHead:SetText(words.clicksHead)
+    frame.clicks, frame.clickLabels, frame.resets = {}, {}, {}
+    local clickRows, labelW = {}, 0
+    for i, key in ipairs(A.CLICK_ROWS) do clickRows[i] = key end
+    clickRows[#clickRows + 1] = "held"
+    for _, key in ipairs(clickRows) do
+        local label = optional:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        label:SetText(IT[key])
+        labelW = math.max(labelW, label:GetStringWidth() or 0)
+        frame.clickLabels[key] = label
+    end
+    for i, key in ipairs(clickRows) do
+        local drop = CreateFrame("DropdownButton", nil, optional, "WowStyle1DropdownTemplate")
+        drop:SetWidth(A.CLICK_W)
+        drop:SetPoint("TOPLEFT", frame.clicksHead, "BOTTOMLEFT", labelW + GAP, -GAP / 2 - (i - 1) * A.CLICK_STEP)
+        frame.clickLabels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP), 0)
+        drop.title = IT[key .. "Name"]
+        drop.tip = (key == "keyShown" and IT.keyShownTip) or (key == "held" and IT.heldTip) or IT.clickTip
+        drop:HookScript("OnEnter", Tip)
+        drop:HookScript("OnLeave", NoTip)
+        if key == "held" then
+            -- (what it reads is the whole of the three: the game would join each menu's own pick)
+            if drop.SetSelectionText then drop:SetSelectionText(function() return ns.Icon.HeldText(nil) end) end
+            drop:SetupMenu(A.FillHeld)
+        else
+            drop:SetupMenu(A.FillClick(key))
+        end
+        frame.clicks[key] = drop
+        frame.resets[key] = A.ResetButton(optional, key)
+        frame.resets[key]:SetPoint("LEFT", drop, "RIGHT", GAP / 2, 0)
+    end
+    frame.clicksTall = GAP / 2 + #clickRows * A.CLICK_STEP + GAP / 2
     -- Opening and closing: the settings page's boxes and slider, with its text and tips (Options/Arrange.lua).
     frame.closingHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    frame.closingHead:SetPoint("TOPLEFT", frame.each, "BOTTOMLEFT", 0, -GAP)
+    frame.closingHead:SetPoint("TOPLEFT", frame.clicksHead, "BOTTOMLEFT", 0, -frame.clicksTall)
     frame.closingHead:SetText(words.closing)
     frame.hover = Box(words.hover, words.hoverTip, F.SetHover)
     frame.hover:SetPoint("TOPLEFT", frame.closingHead, "BOTTOMLEFT", -4, -GAP / 4)
@@ -273,7 +309,8 @@ local function Fit()
     local height = TITLE + Tall(frame.make) + GAP + Tall(frame.turn) + GAP + Tall(frame.icon) + GAP
         + TOGGLE
     -- what the heading opens is as high as it always is; what it holds is as high as its parts, and scrolls in it
-    local holds = Tall(frame.each) + GAP + Tall(frame.closingHead) + GAP / 4 + (frame.hover:GetHeight() or 0)
+    local holds = Tall(frame.each) + GAP + Tall(frame.clicksHead) + frame.clicksTall
+        + Tall(frame.closingHead) + GAP / 4 + (frame.hover:GetHeight() or 0)
         + (frame.away:GetHeight() or 0)
         + (frame.other:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0) + (frame.wait:GetHeight() or 0)
         + GAP + Tall(frame.buttonsHead) + GAP / 4 + (frame.last:GetHeight() or 0)
@@ -319,6 +356,9 @@ function W.Sync()
     local icon, each = WindowWords()
     frame.icon:SetText(icon)
     frame.each:SetText(each)
+    -- what its keybind and each click do: each drop down as the setting is now, and its reset button
+    for _, drop in pairs(frame.clicks) do drop:GenerateMenu() end
+    ns.Arrange.ResetsOf(frame.resets)
     frame.last:SetChecked(F.ShowLast())
     frame.hover:SetChecked(F.Hover())
     frame.away:SetChecked(F.Away())
