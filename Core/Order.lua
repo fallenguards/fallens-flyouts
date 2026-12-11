@@ -60,6 +60,31 @@ local HH_PICK = [[
         self:SetAttribute("unit", unit)
     end
 ]]
+-- A flyout whose keybind casts what its bar button shows (F.KeyShown): its caster, at each press, is told by the
+-- secure code what that is, so in a fight too. Where its button shows the last one used and there is one: what that
+-- icon casts, as the click set for casting is told it (HOST_WRAP, Core/Flyouts.lua). Otherwise what the bar button's
+-- own slot holds, as the game's key for that button uses it.
+local SHOWN_PICK = [[
+    if self:GetAttribute("ffshown") then
+        local mine = self:GetAttribute("ffindex")
+        local last = mine and owner:GetAttribute("showslast" .. mine) and owner:GetAttribute("last" .. mine)
+        local icon = last and owner:GetFrameRef(last)
+        local bar = mine and owner:GetAttribute("hostof" .. mine)
+        local slot = bar and owner:GetAttribute("slot-" .. bar)
+        self:SetAttribute("type", icon and icon:GetAttribute("type") or (not icon and slot and "action") or nil)
+        self:SetAttribute("spell", icon and icon:GetAttribute("spell") or nil)
+        self:SetAttribute("item", icon and icon:GetAttribute("item") or nil)
+        self:SetAttribute("macro", icon and icon:GetAttribute("macro") or nil)
+        self:SetAttribute("toy", icon and icon:GetAttribute("toy") or nil)
+        self:SetAttribute("macrotext", icon and icon:GetAttribute("macrotext") or nil)
+        self:SetAttribute("outfit-index", icon and icon:GetAttribute("outfit-index") or nil)
+        if icon then
+            self:SetAttribute("action", icon:GetAttribute("action"))
+        else
+            self:SetAttribute("action", slot)
+        end
+    end
+]]
 
 -- Each flyout's turn, for the session: `at` its place, `pick` the icon set on its caster, `had` icons passed over for
 -- a stronger buff the game named; in a fight `text` its /castsequence, `list` the icons of it in its order and
@@ -147,6 +172,13 @@ F.HELP_HARM_BROKEN = "\"Help a friend, harm an enemy\" is on, and this flyout do
     .. "helpful and one harmful. Its key casts nothing until it does."
 -- its key casts rather than opens it: its icons in turn, or help or harm (ticked, whatever it holds)
 function F.KeyCasts(flyout) return F.InOrder(flyout) or F.HelpHarm(flyout) end
+-- Its keybind casts what its bar button shows (the setting, F.KeyShown in Core/Flyouts.lua), and it is not one of
+-- those two, whose key casts what they say. A player's ask on CurseForge (2026-12-11): "a setting for a flyout's key
+-- to cast the icon shown on its button, instead of opening the flyout ... I keep my mounts in a flyout and want the
+-- bound key to summon the mount shown on the button. The flyout would still open on a click".
+function F.KeyShownOn(flyout)
+    return type(flyout) == "table" and F.KeyShown(flyout) and not F.KeyCasts(flyout)
+end
 function F.SetHelpHarm(flyout, on)
     if InCombatLockdown() then return false, F.TEXT.fight end
     if not flyout then return false end
@@ -645,7 +677,7 @@ local function Caster(unit)
     caster:SetAttribute("checkfocuscast", true)
     caster:SetAttribute("checkmouseovercast", true)
     -- (the open flyout's own word on that setting, else the one for every flyout)
-    root:WrapScript(caster, "OnClick", HH_PICK .. [[
+    root:WrapScript(caster, "OnClick", HH_PICK .. SHOWN_PICK .. [[
         local shown = owner:GetAttribute("open")
         if down and shown and owner:GetAttribute("other" .. shown) and not owner:GetAttribute("binding") then
             armed, held, picked, own = nil, nil, nil, nil
@@ -693,9 +725,20 @@ end
 function F.OrderLay(unit)
     local root = F.root
     if not root or InCombatLockdown() then return end
-    local on = F.KeyCasts(unit.flyout) and Caster(unit) ~= nil
+    local casts = F.KeyCasts(unit.flyout)
+    -- its keybind casts what its button shows: the same button, told what that is at each press (SHOWN_PICK)
+    local on = (casts or F.KeyShownOn(unit.flyout)) and Caster(unit) ~= nil
+    local shown = on and not casts or nil
     root:SetAttribute("caster" .. unit.index, on and unit.caster:GetName() or nil)
-    if on then
+    root:SetAttribute("keyshown" .. unit.index, shown)
+    if unit.caster then
+        unit.caster:SetAttribute("ffshown", shown)
+        unit.caster:SetAttribute("ffindex", unit.index)
+    end
+    if shown then
+        -- nothing of a turn, or of help or harm, is left on it
+        ArmBoth(unit, nil)
+    elseif on then
         local turn = Turn(unit.flyout)
         -- the icons may stand otherwise now: none is passed over for a stronger buff any more
         turn.had = {}

@@ -38,7 +38,7 @@ local SPLIT_LINE, SPLIT_DOWN, SPLIT_GAP, SPLIT_TEXT = 2, 12, 10, 14
 local GROW = 1.25
 local TEXT = {
     keysHead = "Flyout keybindings",
-    clicksHead = "Clicks on a flyout's button",
+    clicksHead = "Keybind and clicks on a flyout's button",
     keysNote = "Every flyout picks its icons with the keys of their spots: set those under Default flyout binds. A "
         .. "flyout's own bar gives an icon a key of its own in that flyout. Click a key and press the new one; "
         .. "right-click gives the usual one back.",
@@ -174,6 +174,9 @@ A.TEXT = TEXT
 -- the three drop downs of what each click on a flyout's bar button does, in their order, their width and the room
 -- from one to the next
 local CLICK_ROWS, CLICK_W, CLICK_STEP = { "clickOpen", "clickCast", "clickWin" }, 200, 30
+-- the words the three stand under ("Its click action:"): the room their line takes, and how far in from them the
+-- three's own words stand
+local CLICK_NOTE, CLICK_IN = 24, 18
 -- One of them: its clicks (UI/Icon.lua, I.ClickChoices), the one set ticked, one another of them has grayed. A pick is
 -- every flyout's at once.
 function A.FillClick(key)
@@ -188,6 +191,19 @@ function A.FillClick(key)
                 end, choice[1])
             if row and row.SetEnabled and I.ClickTaken(nil, key, choice[1]) then row:SetEnabled(false) end
         end
+    end
+end
+
+-- What a flyout's keybind does (F.KeyShown): opens the flyout, or casts the ability its bar button shows. A pick is
+-- every flyout's at once.
+function A.FillKeybind(_, root)
+    local IT = ns.Icon.TEXT
+    for _, choice in ipairs({ { false, IT.keybindOpens }, { true, IT.keybindCasts } }) do
+        root:CreateRadio(choice[2], function(value) return F.KeyShown() == value end, function(value)
+            local ok, why = F.SetKeyShown(value)
+            if not ok and why then ns.Warn(why) end
+            A.Refresh()
+        end, choice[1])
     end
 end
 
@@ -398,6 +414,7 @@ function A.Refresh()
         A.KeysRefresh()
         A.Boxes()
         for _, drop in pairs(w.clicks or {}) do drop:GenerateMenu() end
+        if w.keybind then w.keybind:GenerateMenu() end
     end
     local p = padPage and padPage.arrange
     if p then
@@ -844,9 +861,12 @@ local function Watch()
     end)
 end
 
--- At the top of the addon's General page: what each click on a flyout's bar button does (F.Click), the game's drop
--- downs under a heading of their own, each with its words before it in one column. A click another of them has is
--- grayed in the rest. Each flyout's own word on them is in its window. His words (2026-12-10): "maybe we should allow
+-- At the top of the addon's General page: what a flyout's keybind does (F.KeyShown), then what each click on its bar
+-- button does (F.Click), the game's drop downs under a heading of their own, each with its words before it in one
+-- column. The keybind's first, "Its keybind action:"; the three clicks under "Its click action:", their own words in
+-- from it (his words, 2026-12-11: "feel like we need \"Its keybind action:\" and \"Its click action:\" to be more
+-- clear."). A click another of them has is grayed in the rest. Each flyout's own word on them is in its window.
+-- His words (2026-12-10): "maybe we should allow
 -- all of those to be changed. make sure the ui change for it is good", "these options for bindings are of course
 -- GENERAL settings, yes?", and of where they stand: "put the \"clicks on a flyout's button\" at the top of the general
 -- page". Gives back what the next part of the page stands under: a mark at the heading's edge, under the last drop
@@ -859,27 +879,44 @@ function A.BuildClicks(page, scrolled)
     head:SetPoint("TOPLEFT", on, "TOPLEFT", EDGE, -EDGE)
     head:SetText(TEXT.clicksHead)
     local part = { head = head, clicks = {}, labels = {} }
-    local labelW = 0
-    for _, key in ipairs(CLICK_ROWS) do
+    local function Words(text)
         local label = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        label:SetText(IT[key])
-        labelW = math.max(labelW, label:GetStringWidth() or 0)
+        label:SetText(text)
+        return label, label:GetStringWidth() or 0
+    end
+    local keybindW, actionW
+    part.keybindLabel, keybindW = Words(IT.keybind)
+    part.clickAction, actionW = Words(IT.clickAction)
+    local labelW = math.max(keybindW, actionW)
+    for _, key in ipairs(CLICK_ROWS) do
+        local label, wide = Words(IT[key])
+        labelW = math.max(labelW, wide + CLICK_IN)
         part.labels[key] = label
     end
-    for i, key in ipairs(CLICK_ROWS) do
+    local function Drop(down, tip, fill)
         local drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
         drop:SetWidth(CLICK_W)
-        drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2, -GAP - (i - 1) * CLICK_STEP)
-        part.labels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2), 0)
-        drop.tip = IT[key .. "Tip"]
+        drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2, -down)
+        drop.tip = tip
         drop:HookScript("OnEnter", ShowTip)
         drop:HookScript("OnLeave", HideTip)
-        drop:SetupMenu(A.FillClick(key))
+        drop:SetupMenu(fill)
+        return drop
+    end
+    -- what its keybind does, first
+    part.keybind = Drop(GAP, IT.keybindTip, A.FillKeybind)
+    part.keybindLabel:SetPoint("LEFT", part.keybind, "LEFT", -(labelW + GAP * 2), 0)
+    -- then the clicks, under their words
+    part.clickAction:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -(GAP + CLICK_STEP + GAP / 2))
+    local clicksDown = GAP + CLICK_STEP + CLICK_NOTE
+    for i, key in ipairs(CLICK_ROWS) do
+        local drop = Drop(clicksDown + (i - 1) * CLICK_STEP, IT[key .. "Tip"], A.FillClick(key))
+        part.labels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2) + CLICK_IN, 0)
         part.clicks[key] = drop
     end
     part.foot = CreateFrame("Frame", nil, on)
     part.foot:SetSize(FOOT, FOOT)
-    part.foot:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -(GAP + #CLICK_ROWS * CLICK_STEP))
+    part.foot:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -(clicksDown + #CLICK_ROWS * CLICK_STEP))
     page.clicksPart = part
     return part.foot
 end
@@ -959,6 +996,7 @@ function A.Build(page, above, scrolled)
     -- the clicks on a flyout's button, built at the page's top before this (A.BuildClicks)
     local top = page.clicksPart or {}
     w.clicks, w.clickLabels, w.clicksHead = top.clicks or {}, top.labels or {}, top.head
+    w.keybind, w.keybindLabel, w.clickAction = top.keybind, top.keybindLabel, top.clickAction
     -- Flyout keybindings, under the slider: at the box's edge, as far down as the slider reaches
     local keysHead = Head(holder, TEXT.keysHead, w.closeOn, -(GAP * 2.5 + (w.close:GetHeight() or 0)))
     w.keysNote = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")

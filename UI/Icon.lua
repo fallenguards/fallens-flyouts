@@ -59,7 +59,20 @@ local TEXT = {
     -- What each click on a flyout's bar button does (F.Click). His words (2026-12-10): "a lot of ppl using this addon
     -- will be clickers ... i feel like maybe we should allow all of those to be changed. make sure the ui change for it
     -- is good." The same three on the settings page (Options/Arrange.lua), for every flyout.
-    clicksHead = "Clicks",
+    clicksHead = "Keybind and clicks",
+    -- What its keybind does (F.KeyShown), and the clicks under words of their own. His words (2026-12-11), of a row
+    -- "Its key:" under the heading "Clicks": "feel like we need \"Its keybind action:\" and \"Its click action:\" to be
+    -- more clear."
+    keybind = "Its keybind action:",
+    keybindName = "Its keybind action",
+    keybindOpens = "Opens the flyout",
+    keybindCasts = "Casts the ability shown",
+    keybindTip = "What a flyout's keybind does: opens the flyout, or casts the ability its bar button shows. That is "
+        .. "the last one used where the button shows it, otherwise the button's own ability. A click still opens the "
+        .. "flyout, as set under \"Its click action\".",
+    keybindNot = "Not with \"Its key casts its icons in turn\" or \"Help a friend, harm an enemy\". Those say what "
+        .. "its keybind casts.",
+    clickAction = "Its click action:",
     clickOpen = "Open the flyout:",
     clickCast = "Cast:",
     clickWin = "Its window:",
@@ -78,7 +91,8 @@ local TEXT = {
     wheelOn = "Changes the ability shown",
     wheelOff = "Does nothing",
     wheelNeeds = "Only for a flyout whose button shows the last used ability.",
-    wheelNot = "Not for a flyout whose key casts.",
+    wheelNot = "Not with \"Its key casts its icons in turn\" or \"Help a friend, harm an enemy\".",
+    twiceNot = "Not for a flyout whose keybind casts.",
     anyClick = "Any other click",
     noClick = "No click",
     clickHeld = { ["CTRL-"] = "Ctrl + ", ["ALT-"] = "Alt + ", ["SHIFT-"] = "Shift + " },
@@ -117,7 +131,7 @@ local TEXT = {
     defaultAt = "\"Default\" follows %s on the General page (/ff).",
     defaultPad = "\"Default\" follows \"%s\" on the Controller page (/ff).",
     defaultBar = "\"Default\" is the way its action bar opens it.",
-    clicksAt = "\"Clicks on a flyout's button\"",
+    clicksAt = "\"Keybind and clicks on a flyout's button\"",
     sizeAt = "\"Flyout size\"",
     backAt = "\"Show the flyout background\" and \"Background opacity\"",
     opensTip = "Which way this flyout opens from its button: straight out from a side, or lying along it. A way "
@@ -202,6 +216,8 @@ local KEYS_ROW = math.floor((CONTENT_W - KEY_IN + KEY_GAP) / (KEY_SLOT + KEY_GAP
 local ORDER_BOX = 26
 -- how far a box that works only with the one above it stands in from it
 local ORDER_IN = 18
+-- a line of words over the rows that belong to it: its height, and how far down in it the words stand
+local NOTE_H, NOTE_DOWN = 20, 6
 -- the shapes a flyout can take, by their names in the turn's own list (UI/Turn.lua), a side's four together; and
 -- a controller's crosses: "rule" stands for no word of the flyout's own
 local SHAPES = { "UPUP", "UPLEFT", "UPRIGHT", "UPRIGHTmid", "RIGHTRIGHT", "RIGHTUP", "RIGHTDOWN", "RIGHTDOWNmid",
@@ -722,10 +738,13 @@ local SET_SPECS = {
         choices = { { false, TEXT.grayed }, { true, TEXT.hidden } }, every = function() return F.Hiding() end },
     { key = "ranks", part = 3, row = 7, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
         page = "ranks", every = function() return F.Ranked() end },
-    ClickSpec("clickOpen", 1),
-    ClickSpec("clickCast", 2),
-    ClickSpec("clickWin", 3),
-    { key = "wheel", part = 4, row = 4, words = TEXT.wheel, choices = Choices(TEXT.wheelOn, TEXT.wheelOff),
+    { key = "keyShown", part = 4, row = 1, words = TEXT.keybind, name = TEXT.keybindName, tip = TEXT.keybindTip,
+        choices = { { false, TEXT.keybindOpens }, { true, TEXT.keybindCasts } }, at = TEXT.clicksAt,
+        every = function() return F.KeyShown() end },
+    ClickSpec("clickOpen", 2),
+    ClickSpec("clickCast", 3),
+    ClickSpec("clickWin", 4),
+    { key = "wheel", part = 4, row = 5, words = TEXT.wheel, choices = Choices(TEXT.wheelOn, TEXT.wheelOff),
         page = "wheel", every = function() return F.Wheel() end },
 }
 local SPEC = {}
@@ -758,6 +777,8 @@ local function SetPicked(key, value)
     if target then Warned(F.SetSets(target, { [key] = value })) end
     if not (advanced and advanced.sets) then return end
     advanced.sets[key]:GenerateMenu()
+    -- what its keybind does picked: the rows that go by it are in or out of use at once
+    if key == "keyShown" and advanced.KeyBoxes then advanced.KeyBoxes() end
     -- a click taken by one of the three is grayed in the other two
     if SPEC[key].click then
         for other, drop in pairs(advanced.sets) do
@@ -839,8 +860,12 @@ local function SetTip(self, spec)
     local tip = spec.tip or words[(spec.page or "") .. "Tip"]
     if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
     if spec.key == "twice" and words.twiceWarn then GameTooltip:AddLine(words.twiceWarn, 1, 0.125, 0.125, true) end
-    -- the mouse wheel's row out of use: why
-    if spec.key == "wheel" and target and F.KeyCasts(target) then
+    -- a row out of use: why
+    if spec.key == "twice" and target and (F.KeyCasts(target) or F.KeyShownOn(target)) then
+        GameTooltip:AddLine(TEXT.twiceNot, 1, 0.125, 0.125, true)
+    elseif spec.key == "keyShown" and target and F.KeyCasts(target) then
+        GameTooltip:AddLine(TEXT.keybindNot, 1, 0.125, 0.125, true)
+    elseif spec.key == "wheel" and target and F.KeyCasts(target) then
         GameTooltip:AddLine(TEXT.wheelNot, 1, 0.125, 0.125, true)
     elseif spec.key == "wheel" and target and not F.ShowsLast(target) then
         GameTooltip:AddLine(TEXT.wheelNeeds, 1, 0.125, 0.125, true)
@@ -922,7 +947,7 @@ local function Lay()
             if item.drop then
                 item.drop:ClearAllPoints()
                 item.drop:SetPoint("TOPLEFT", content, "TOPLEFT", advanced.dropX, -y)
-                item.frame:SetPoint("LEFT", content, "TOPLEFT", 0, -(y + DROP_H / 2))
+                item.frame:SetPoint("LEFT", content, "TOPLEFT", item.x or 0, -(y + DROP_H / 2))
             else
                 item.frame:SetPoint("TOPLEFT", content, "TOPLEFT", item.x or 0, -(y + (item.down or 0)))
             end
@@ -1292,14 +1317,18 @@ local function BuildParts(content)
         stack[#stack + 1] = { frame = head, h = HEAD_H + (more or 0), head = true, kind = "head" }
         return head
     end
-    -- a row: its words, and the drop down; the mouse on either shows the row's tip
-    local function Row(words, fill, tip, shown)
+    -- a row: its words (`x` in from the edge, under words they belong to), and the drop down; the mouse on either
+    -- shows the row's tip
+    local function Row(words, fill, tip, shown, x)
         local label = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         label:SetText(words)
+        label.inFrom = x
         local drop = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
         drop:SetWidth(DROP_W)
         drop:HookScript("OnEnter", tip)
         drop:HookScript("OnLeave", HideTip)
+        -- (out of use it still shows its tip, which says why)
+        if drop.SetMotionScriptsWhileDisabled then drop:SetMotionScriptsWhileDisabled(true) end
         drop:SetupMenu(fill)
         local over = CreateFrame("Frame", nil, content)
         over:SetAllPoints(label)
@@ -1307,7 +1336,7 @@ local function BuildParts(content)
         over:SetScript("OnEnter", tip)
         over:SetScript("OnLeave", HideTip)
         label.over = over
-        stack[#stack + 1] = { frame = label, drop = drop, h = ROW_H, shown = shown, kind = "drop" }
+        stack[#stack + 1] = { frame = label, drop = drop, h = ROW_H, shown = shown, kind = "drop", x = x }
         labels[#labels + 1] = label
         return label, drop
     end
@@ -1337,9 +1366,10 @@ local function BuildParts(content)
         GameTooltip:Show()
     end
     advanced.sets, advanced.labels = {}, {}
-    local function Set(key)
+    local function Set(key, x)
         local spec = SPEC[key]
-        advanced.labels[key], advanced.sets[key] = Row(spec.words, FillSet(spec), function(self) SetTip(self, spec) end)
+        advanced.labels[key], advanced.sets[key] = Row(spec.words, FillSet(spec), function(self) SetTip(self, spec) end,
+            nil, x)
     end
 
     -- Your Flyouts: where it is listed, Default (where what it holds puts it) first, and its deletion. Not for a
@@ -1530,16 +1560,23 @@ local function BuildParts(content)
         helpHarm:SetChecked(F.HelpHarm(target))
         -- (ticked, it can always be unticked: one that no longer holds its two spells is put right that way too)
         advanced.Usable(helpHarm, not F.InOrder(target) and (F.HelpHarmSpells(target) ~= nil or F.HelpHarm(target)))
-        advanced.sets.twice:SetEnabled(not F.KeyCasts(target))
+        advanced.sets.twice:SetEnabled(not F.KeyCasts(target) and not F.KeyShownOn(target))
+        -- its keybind casting what its button shows: not for one whose key casts its icons in turn, or help or harm
+        advanced.sets.keyShown:SetEnabled(target ~= nil and not F.KeyCasts(target))
         -- the mouse wheel changes the one its button shows: for a flyout whose button shows the last one used
         advanced.sets.wheel:SetEnabled(target ~= nil and F.ShowsLast(target) and not F.KeyCasts(target))
     end
 
-    -- clicks on its bar button: what opens it, what casts, what opens this window (F.Click)
+    -- Its bar button: what its keybind does (F.KeyShown); then the clicks, under words of their own and in from them:
+    -- what opens it, what casts, what opens this window (F.Click); then the mouse wheel.
     advanced.clicksHead = Head(TEXT.clicksHead)
-    Set("clickOpen")
-    Set("clickCast")
-    Set("clickWin")
+    Set("keyShown")
+    advanced.clickAction = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    advanced.clickAction:SetText(TEXT.clickAction)
+    stack[#stack + 1] = { frame = advanced.clickAction, h = NOTE_H, down = NOTE_DOWN, kind = "note" }
+    Set("clickOpen", ORDER_IN)
+    Set("clickCast", ORDER_IN)
+    Set("clickWin", ORDER_IN)
     Set("wheel")
 
     -- closing: a click elsewhere, another ability's key, left open
@@ -1597,7 +1634,9 @@ local function BuildParts(content)
 
     -- every drop down past the longest words
     local widest = 0
-    for _, label in ipairs(labels) do widest = math.max(widest, label:GetStringWidth() or 0) end
+    for _, label in ipairs(labels) do
+        widest = math.max(widest, (label:GetStringWidth() or 0) + (label.inFrom or 0))
+    end
     advanced.dropX = widest + LABEL_GAP
     advanced.stack = stack
 end
