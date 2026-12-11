@@ -1,7 +1,7 @@
 local _, ns = ...
 -- luacheck: read globals UIParent CreateFrame InCombatLockdown issecretvalue Enum
 -- luacheck: read globals IconSelectorPopupFrameTemplateMixin IconSelectorPopupFrameIconFilterTypes
--- luacheck: read globals InputUtil SmartNavigation
+-- luacheck: read globals InputUtil SmartNavigation ValidIconSelectorCursorTypes C_XMLUtil
 -- luacheck: read globals IconDataProviderMixin IconDataProviderExtraType CreateAndInitFromMixin GenerateClosure
 -- luacheck: read globals C_SpellBook C_Spell C_Item C_Container GetNumMacros GetMacroInfo NUM_BAG_SLOTS GameTooltip
 -- luacheck: read globals hooksecurefunc geterrorhandler GetCursorInfo C_Timer StaticPopup_Show CANCEL
@@ -512,19 +512,45 @@ local function Fill()
     own:SetShown(any)
     if any then Marks() end
     local list = popup.IconSelector
-    if list.ClearAllPoints and list.SetPoint and list.SetHeight then
+    if list.ClearAllPoints and list.SetPoint and list.SetSize then
         local down = any and ROW or 0
         list:ClearAllPoints()
         list:SetPoint("TOPLEFT", popup, "TOPLEFT", GRID_X, -(GRID_Y + down))
-        list:SetHeight(GRID_H - down)
+        -- (its width too: a client of the classic kind gives the game's list none, and it ran off as one row)
+        list:SetSize(GRID_W, GRID_H - down)
     end
 end
 
+-- Two sides: icons (1) or Advanced (2); the name box, picked icon, Okay and Cancel are on both.
+-- UpdateStateFromCursorType (OnEvent on Classic clients) shows parts by the cursor; Advanced hides them.
+function I.CursorState(frame)
+    local game = IconSelectorPopupFrameTemplateMixin.UpdateStateFromCursorType
+    if game then return game(frame) end
+    local kind = GetCursorInfo()
+    local carried = false
+    for _, one in ipairs(ValidIconSelectorCursorTypes or {}) do
+        if kind == one then carried = true end
+    end
+    local border = frame.BorderBox
+    border.IconDragArea:SetShown(carried)
+    border.IconSelectionText:SetShown(not carried)
+    border.IconTypeDropdown:SetShown(not carried)
+    frame.IconSelector:SetShown(not carried)
+end
+-- The tab down the window's side: the game's spellbook's of today where this client has it, else the classic
+-- spellbook's (all a client of the classic kind has), else a plain button of that size.
+I.TABS, I.CLASSIC_TAB = { "RightSideTabTemplate", "SpellBookSkillLineTabTemplate" }, "SpellBookSkillLineTabTemplate"
+function I.TabTemplate()
+    local X = C_XMLUtil
+    for _, name in ipairs(I.TABS) do
+        if not (X and X.GetTemplateInfo) or X.GetTemplateInfo(name) then return name end
+    end
+end
 local function Side(n)
     side = n
     local icons = n == 1
     for i, tab in ipairs(tabs) do tab:SetChecked(i == n) end
-    IconSelectorPopupFrameTemplateMixin.UpdateStateFromCursorType(popup)
+    I.CursorState(popup)
     if not icons then
         local border = popup.BorderBox
         for _, key in ipairs({ "IconDragArea", "IconSelectionText", "IconTypeDropdown" }) do
@@ -1628,6 +1654,8 @@ local function Build()
     popup:SetToplevel(true)
     popup:ClearAllPoints()
     popup:SetPoint("CENTER", UIParent, "CENTER")
+    -- the game's list as large as Forever's window has it (a client of the classic kind gives it no size)
+    if popup.IconSelector and popup.IconSelector.SetSize then popup.IconSelector:SetSize(GRID_W, GRID_H) end
     popup:EnableMouse(true)
     popup:SetMovable(true)
     popup:SetClampedToScreen(true)
@@ -1637,6 +1665,12 @@ local function Build()
     popup.Update, popup.OkayButton_OnClick = Update, Okay
     -- at a change of the cursor the side that is up is laid again, not the game's icon parts over it
     popup.UpdateStateFromCursorType = function() Side(side or 1) end
+    -- (a client of the classic kind shows the game's parts at a cursor change in the window's OnEvent itself: that
+    -- word comes here, the rest go to the game's)
+    popup:SetScript("OnEvent", function(self, event, ...)
+        if event == "CURSOR_CHANGED" then return self:UpdateStateFromCursorType() end
+        return IconSelectorPopupFrameTemplateMixin.OnEvent(self, event, ...)
+    end)
     -- An ability carried and let go on the window gives its icon (the game's own doing, which takes it off the
     -- cursor): a picture picked, as one clicked in the game's list is.
     local take = IconSelectorPopupFrameTemplateMixin.SetIconFromMouse
@@ -1678,11 +1712,13 @@ local function Build()
     -- the tabs, down the window's right side as down the spellbook's
     tabs = {}
     for i, spec in ipairs({ { TEXT.tabIcon }, { TEXT.tabAdvanced, COG } }) do
-        local made, tab = pcall(CreateFrame, "CheckButton", nil, popup, "RightSideTabTemplate")
+        local template = I.TabTemplate()
+        local made, tab = pcall(CreateFrame, "CheckButton", nil, popup, template)
         if not made or not tab then
-            tab = CreateFrame("CheckButton", nil, popup)
+            template, tab = nil, CreateFrame("CheckButton", nil, popup)
             tab:SetSize(32, 32)
         end
+        tab.tabTemplate = template
         if i == 1 then
             tab:SetPoint("TOPLEFT", popup, "TOPRIGHT", TAB_X, TAB_Y)
         else
@@ -1696,7 +1732,14 @@ local function Build()
         tab.art:SetTexture(spec[2])
         -- the game's tab shows this as its tooltip
         tab.tooltip = spec[1]
-        tab:HookScript("OnClick", function() Side(i) end)
+        if template == I.CLASSIC_TAB then
+            -- (its own click turns the spellbook's pages: here a click turns the window's side alone; and it is made
+            -- hidden)
+            tab:SetScript("OnClick", function() Side(i) end)
+            tab:Show()
+        else
+            tab:HookScript("OnClick", function() Side(i) end)
+        end
         tabs[i] = tab
     end
     -- Advanced side: a red line over it says it is this flyout's own and where the defaults are;
