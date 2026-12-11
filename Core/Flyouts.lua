@@ -354,7 +354,8 @@ local HOST_WRAP = [[
         local by = owner:GetFrameRef("clicker" .. mine)
         local name = owner:GetAttribute("clickname" .. mine)
         if not (by and name) then return end
-        if not owner:GetAttribute("caster" .. mine) then
+        -- (one whose keybind casts what its button shows has a caster too, told the same at each press: "keyshown")
+        if not owner:GetAttribute("caster" .. mine) or owner:GetAttribute("keyshown" .. mine) then
             -- the one used last: the clicker is told what that icon casts, as the icon is (Lay)
             local last = owner:GetAttribute("showslast" .. mine) and owner:GetAttribute("last" .. mine)
             local icon = last and owner:GetFrameRef(last)
@@ -4286,8 +4287,9 @@ function F.PadInUse() return PadInUse(), witness end
 function F.Wrapped(name) return wrapped[name] == true end
 
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickOpen",
-    "clickCast", "clickWin", "wheel" }
-F.SETS_LAID = { size = true, back = true, hide = true, ranks = true }
+    "clickCast", "clickWin", "wheel", "keyShown" }
+-- (keyShown: its keys are bound afresh, to the button that casts or to its arrow)
+F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
 -- this flyout's own word on a setting, or nil
@@ -4808,6 +4810,8 @@ function F.ClickDoes(flyout, button)
     if F.Click(flyout, "clickOpen") == "other" then return "open" end
     return nil
 end
+-- Mouse wheel on a show-last flyout's button cycles the shown icon without opening it.
+-- Profile setting, off; while on, the wheel skips the camera there. Not for in-turn or help/harm flyouts.
 function F.Wheel(flyout)
     local own = F.Own(flyout, "wheel")
     if own ~= nil then return own == true end
@@ -4828,13 +4832,33 @@ function F.WheelOn(flyout)
     if ns.Keys ~= nil and ns.Keys.On() then return false end
     return flyout ~= nil and F.Wheel(flyout) and F.ShowsLast(flyout) and not (F.KeyCasts and F.KeyCasts(flyout))
 end
+-- Keybind casts what the bar button shows instead of opening the flyout (profile, off).
+-- Its keys click the flyout's caster (Core/Order.lua: F.KeyShownOn, SHOWN_PICK); clicks still open.
+function F.KeyShown(flyout)
+    local own = F.Own(flyout, "keyShown")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return data ~= nil and data.keyShown == true
+end
+function F.SetKeyShown(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    on = on and true or nil
+    if data.keyShown == on then return true end
+    data.keyShown = on
+    -- every flyout's keys are bound afresh, to its caster or to its arrow
+    F.Apply()
+    return true
+end
 F.WHEEL_NAME = "FallensFlyoutsWheel"
 -- At the wheel, in a fight too: the icon picked last is taken to be the next of the flyout's icons in view (the wheel
 -- turned down) or the one before (up), going round at the ends. The addon's own code then shows it (F.NoteLast).
 F.WHEEL_TURN = [[
     local root = self:GetFrameRef("root")
     local f = self:GetAttribute("ffindex")
-    if not (root and f) or root:GetAttribute("caster" .. f) or not root:GetAttribute("showslast" .. f) then return end
+    if not (root and f) or not root:GetAttribute("showslast" .. f) then return end
+    if root:GetAttribute("caster" .. f) and not root:GetAttribute("keyshown" .. f) then return end
     local count = root:GetAttribute("count" .. f) or 0
     if count < 1 then return end
     local last, at = root:GetAttribute("last" .. f), 0
