@@ -14607,6 +14607,33 @@ do
         .. "modifier clicks (%s)"):format(defaulted, own, wheelOn, wheelOff, held))
 end
 
+print("a client without the settings list's toggle art has the plus and minus buttons beside \"Optional setup\"")
+do
+    -- His snip on TBC Anniversary (2026-12-11), no toggle at all, and his words: "where is the plus button?"
+    local Welcome = NS.Welcome
+    local known = C_Texture.GetAtlasInfo
+    C_Texture.GetAtlasInfo = function(atlas)
+        if tostring(atlas):find("^common%-button%-dropdown") then return nil end
+        return known(atlas)
+    end
+    Welcome.Show()
+    local up = Welcome.Frame()
+    local toggle = up.setup.toggle
+    local shut, shutDown = toggle:GetNormalTexture().texture, toggle:GetPushedTexture().texture
+    Welcome.Setup(true)
+    local open, openDown = toggle:GetNormalTexture().texture, toggle:GetPushedTexture().texture
+    Welcome.Setup(false)
+    C_Texture.GetAtlasInfo = known
+    Welcome.Setup(false)
+    local atlas = toggle:GetNormalTexture().texture
+    Welcome.Hide()
+    check(shut == "Interface\\Buttons\\UI-PlusButton-Up" and shutDown == "Interface\\Buttons\\UI-PlusButton-Down"
+        and open == "Interface\\Buttons\\UI-MinusButton-Up" and openDown == "Interface\\Buttons\\UI-MinusButton-Down"
+        and atlas == "common-button-dropdown-closed",
+        ("shut a plus (%s), open a minus (%s); with the art there, the game's own (%s)"):format(tostring(shut),
+        tostring(open), tostring(atlas)))
+end
+
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")
     check(not (text:find("FallensFlyoutsDev")),
