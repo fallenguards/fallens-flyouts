@@ -14399,6 +14399,56 @@ do
 end
 
 -- what ships names nobody else's addon and nothing of the dev folder
+print("a flyout's button read a point off its place is in the same place: nothing is laid out anew")
+do
+    -- Read on his client (2026-12-11): one row of buttons at 102, 103 and 102 in four seconds, the bar not moved, and
+    -- everything was laid out anew each time, 13 to 14 ms in one frame each.
+    local F = NS.Flyouts
+    W.combat, W.guard = false, nil
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    if not F.At("ActionButton1") then stack("ActionButton1", 501) end
+    for _ = 1, 4 do flushAll() end
+    local host = W.frames.ActionButton1
+    local hadX, hadY, hadWide, hadScale = host.cx, host.cy, host.w, host.scale
+    local laid, counting = 0, false
+    F.Watch(function(what) if counting and what == "laid" then laid = laid + 1 end end)
+    local function at(y, wide, scale)
+        host.cy, host.w, host.scale = y, wide or hadWide, scale or hadScale
+        laid, counting = 0, true
+        W.ticker()
+        flushAll()
+        counting = false
+        return laid
+    end
+    -- laid out for where it stands, between two whole points
+    host.cy = 30.4
+    F.Apply()
+    for _ = 1, 3 do flushAll() end
+    local unit = select(2, F.At("ActionButton1"))
+    local was = unit and unit.placed
+    local same = at(30.4)
+    local up, down, again = at(30.6), at(30.4), at(31.3)
+    check(unit ~= nil and same == 0 and up == 0 and down == 0 and again == 0 and unit.placed == was,
+        ("read a little higher, lower and higher again, each time at another whole point: laid out anew %d, %d and %d "
+        .. "times"):format(up, down, again))
+    -- two points off, it is laid out for there; and a point off that place is that place
+    local far, near = at(32.5), at(33.4)
+    check(far == 1 and near == 0, ("two points off it is laid out anew (%d), and for there: a point off that is the "
+        .. "same place (%d)"):format(far, near))
+    -- of another width or scale, or opening another way (in the upper half of the screen): laid out anew
+    local wide = at(33.4, (hadWide or 100) + 4)
+    local scaled = at(33.4, (hadWide or 100) + 4, (hadScale or 1) * 0.9)
+    local high = at(UIParent:GetHeight() - 40, (hadWide or 100) + 4, (hadScale or 1) * 0.9)
+    check(wide == 1 and scaled == 1 and high == 1,
+        ("of another width %d, of another scale %d, and where it opens another way %d: each laid out anew once")
+        :format(wide, scaled, high))
+    -- as before this
+    host.cx, host.cy, host.w, host.scale = hadX, hadY, hadWide, hadScale
+    F.Apply()
+    for _ = 1, 3 do flushAll() end
+end
+
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")
     check(not (text:find("FallensFlyoutsDev")),

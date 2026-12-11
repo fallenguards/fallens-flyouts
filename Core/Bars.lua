@@ -325,6 +325,13 @@ function B.Placed(host)
     return ("%s %d %d %d %.2f"):format((B.Way(host)), Whole(x), Whole(y), Whole(host:GetWidth()), B.Scale(host))
 end
 
+-- The same as numbers, for telling whether a button is still where its flyout was laid out for (F.Elsewhere): the way
+-- the flyout opens, and the button's middle, width and scale.
+function B.Spot(host)
+    local x, y = host:GetCenter()
+    return (B.Way(host)), Plain(x) or 0, Plain(y) or 0, Plain(host:GetWidth()) or 0, B.Scale(host)
+end
+
 -- Macros. A macro is known by its name and its text. Names are shared freely (a name of one space, to
 -- keep it off the button, is common), and the text tells two of one name apart. A macro's entry is
 -- { kind = "macro", id = name, text = text }. One with no text (older saved data, a flyout that fills
