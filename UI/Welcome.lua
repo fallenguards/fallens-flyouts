@@ -37,14 +37,18 @@ local TEXT = {
     -- With the mouse: the grip at an open flyout's far end (UI/Turn.lua); in gamepad mode, the Controller page.
     turn = "To turn a flyout, open it and drag the arrows at its far end.",
     turnPad = "To turn a flyout, press \"Turn\" under \"Arrange a flyout\" on the Controller page of the settings.",
-    icon = "Right-click a flyout's bar button for its icon, name, and settings of its own.",
+    -- %s: the click set to open a flyout's window (I.WinClick); none set, the Your Flyouts page.
+    icon = "%s a flyout's bar button for its icon, name, and settings of its own.",
+    iconListed = "Right-click a flyout on the Your Flyouts page of the settings for its icon, name, and settings of "
+        .. "its own.",
     auto = "Each one keeps itself filled with what you have of that kind. Drag one onto an action bar, or click it "
         .. "and then a bar button.",
     -- Optional setup: the presets and the cooldown setting only; the rest is in the settings.
     setup = "Optional setup",
     -- First in it: each flyout can have settings of its own.
-    each = "You can change these for individual flyouts by right-clicking their flyout button and going to the "
-        .. "Advanced settings tab.",
+    each = "You can change these for individual flyouts by %s their flyout button and going to the \"%s\" tab.",
+    eachListed = "You can change these for individual flyouts by right-clicking them on the Your Flyouts page of "
+        .. "the settings and going to the \"%s\" tab.",
     -- Presets under a heading of their own, apart from the show-last toggle.
     presets = "Preset flyouts",
     own = "You can also make your own from any mix of kinds on the \"Your Flyouts\" page of the settings.",
@@ -121,7 +125,6 @@ local function Build()
     frame.make = Line("GameFontHighlight")
     frame.turn = Line("GameFontHighlight", frame.make, GAP)
     frame.icon = Line("GameFontHighlight", frame.turn, GAP)
-    frame.icon:SetText(TEXT.icon)
     -- "Optional setup": a heading with the toggle the game's settings list opens its groups with, shut at
     -- first, so that what comes before it reads as all there is to do; opened, the presets and the one setting
     local setup = CreateFrame("Button", nil, frame)
@@ -151,7 +154,6 @@ local function Build()
     frame.each:SetPoint("TOPLEFT", optional, "TOPLEFT")
     frame.each:SetWidth(row)
     frame.each:SetJustifyH("LEFT")
-    frame.each:SetText(TEXT.each)
     -- Each part under its own heading: opening and closing, flyout buttons, then presets.
     local words, F = ns.Arrange.TEXT, ns.Flyouts
     local function Tip(self)
@@ -302,9 +304,21 @@ function W.Frame() return frame end
 
 -- Its boxes and its slider as the settings are now: as it comes up, after each change made in it, and when one of
 -- them is changed on the settings page while it is up.
+-- the two lines that tell of a flyout's window, naming the click set to open it now
+local function WindowWords()
+    local I = ns.Icon
+    local named, _, doing = nil, nil, nil
+    if I and I.WinClick then named, _, doing = I.WinClick(nil) end
+    local tab = I and I.TEXT and I.TEXT.tabAdvanced or ""
+    if not named then return TEXT.iconListed, TEXT.eachListed:format(tab) end
+    return TEXT.icon:format(named), TEXT.each:format(doing, tab)
+end
 function W.Sync()
     if not frame then return end
     local F = ns.Flyouts
+    local icon, each = WindowWords()
+    frame.icon:SetText(icon)
+    frame.each:SetText(each)
     frame.last:SetChecked(F.ShowLast())
     frame.hover:SetChecked(F.Hover())
     frame.away:SetChecked(F.Away())
