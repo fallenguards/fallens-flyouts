@@ -14634,6 +14634,67 @@ do
         tostring(open), tostring(atlas)))
 end
 
+print("a flyout's window on a client of the classic kind: no error, the game's list its full size, classic side tabs")
+do
+    -- His error and snip on TBC Anniversary (2026-12-11): "Icon.lua:582: attempt to call a nil value", the window with
+    -- its icons run off in one row and no tabs: "completely screwed here." That client's window has no
+    -- UpdateStateFromCursorType (it shows its parts in its OnEvent), gives its list no size, and has no
+    -- RightSideTabTemplate (its spellbook's side tabs are SpellBookSkillLineTabTemplate).
+    local mixin = IconSelectorPopupFrameTemplateMixin
+    local update, onEvent = mixin.UpdateStateFromCursorType, mixin.OnEvent
+    mixin.UpdateStateFromCursorType = nil
+    mixin.OnEvent = function(self, event)
+        if event == "CURSOR_CHANGED" then
+            local kind = GetCursorInfo()
+            local carried = kind == "item" or kind == "spell" or kind == "macro" or kind == "mount"
+            self.BorderBox.IconDragArea:SetShown(carried)
+            self.BorderBox.IconSelectionText:SetShown(not carried)
+            self.BorderBox.IconTypeDropdown:SetShown(not carried)
+            self.IconSelector:SetShown(not carried)
+        end
+        if event == "GLOBAL_MOUSE_UP" then self:SetIconFromMouse() end
+    end
+    ValidIconSelectorCursorTypes = { "item", "spell", "macro", "mount" }
+    boot()
+    flushAll()
+    -- (after the login: a new session starts the test client's world afresh)
+    W.noTemplate = { RightSideTabTemplate = true }
+    local F, I = NS.Flyouts, NS.Icon
+    if not F.At("ActionButton1") then stack("ActionButton1", 501) end
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton1")
+    local errors = #W.errors
+    local opened, err = pcall(I.Open, flyout)
+    local popup = W.frames.FallensFlyoutsIconPopup
+    local list = popup and popup.IconSelector
+    local tab1, tab2 = I.tabs and I.tabs[1], I.tabs and I.tabs[2]
+    local tabbed = tab1 ~= nil and tab2 ~= nil and tab1.tabTemplate == "SpellBookSkillLineTabTemplate"
+        and tab2.tabTemplate == "SpellBookSkillLineTabTemplate" and tab1:IsShown() and tab2:IsShown()
+        and tab1:GetChecked() == true and tab2:GetChecked() ~= true
+    -- the second tab turns the window to its own settings, and a cursor change leaves them up
+    if tab2 then tab2.scripts.OnClick(tab2, "LeftButton") end
+    local advanced = I.advanced and I.advanced:IsShown()
+    W.cursor = { "spell", 7, "spell", 501, 501 }
+    fire("CURSOR_CHANGED")
+    local stays = I.advanced and I.advanced:IsShown() and not list:IsShown()
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    if tab1 then tab1.scripts.OnClick(tab1, "LeftButton") end
+    local back = list:IsShown() and not I.advanced:IsShown() and tab1:GetChecked() == true
+    if popup then popup:CancelButton_OnClick() end
+    check(opened and #W.errors == errors and list ~= nil and list:GetWidth() == 494 and list:GetHeight() > 300
+        and tabbed and advanced and stays and back,
+        ("opened with no error (%s), the list %sx%s, the classic spellbook's side tabs shown (%s); the second tab "
+        .. "turns it to its settings (%s), which a cursor change leaves up (%s); the first turns it back (%s)"):format(
+        tostring(err or "none"), tostring(list and list:GetWidth()), tostring(list and list:GetHeight()),
+        tostring(tab1 and tab1.tabTemplate), tostring(advanced), tostring(stays), tostring(back)))
+    -- as before this
+    mixin.UpdateStateFromCursorType, mixin.OnEvent = update, onEvent
+    W.noTemplate = nil
+    boot()
+    flushAll()
+end
+
 for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")
     check(not (text:find("FallensFlyoutsDev")),

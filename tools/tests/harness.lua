@@ -668,6 +668,10 @@ local function iconWindow(f)
         ClearAllPoints = function(self) self.point = nil end,
         SetPoint = function(self, ...) self.point = { ... } end,
         SetHeight = function(self, h) self.height = h end,
+        -- (as large as the game's own window has it in Forever: a client of the classic kind gives it no size)
+        SetSize = function(self, w, h) self.width, self.height = w, h end,
+        GetWidth = function(self) return self.width or 494 end,
+        GetHeight = function(self) return self.height or 361 end,
         GetFrameLevel = function() return 2 end,
         SetShown = function(self, on) self.hidden = not on end,
         IsShown = function(self) return not self.hidden end,
@@ -931,6 +935,11 @@ ACTIONBAR_HOTKEY_FONT_COLOR = { GetRGB = function() return 0.8, 0.8, 0.8 end }
 -- the red the game writes a bar key in out of range, and its dot for the range of a button with no key
 RED_FONT_COLOR = { GetRGB = function() return 1, 0.1, 0.1 end }
 RANGE_INDICATOR = "\226\151\143"
+-- whether this client has a template: every one asked of, but those a test takes away (W.noTemplate)
+C_XMLUtil = { GetTemplateInfo = function(name)
+    if W and W.noTemplate and W.noTemplate[name] then return nil end
+    return { type = "Frame", width = 0, height = 0 }
+end }
 C_Texture = { GetAtlasInfo = function(atlas)
     if W.noArt == atlas then return nil end
     local size = ART_SIZE[atlas]
