@@ -355,10 +355,35 @@ function UI.SetBack(on)
     UI.Refresh()
 end
 
+-- HEADINGS AND ROWS OF A SETTINGS PAGE TOLD APART. A heading is the only gold on a page and has the game's own
+-- dividing line under it, as far as the page goes; the words of a row (a slider's name and its value, a check box's,
+-- a key's) are white. His snips and words (2026-12-11): "can we make sections more clear? it's hard to tell what's
+-- related to what. something distinguishing the headers would be good", and his pick of the four drawn for him: a
+-- line under each heading, with the rows' words white.
+-- The line: the art that sets the default binds off from the flyouts' own (Options/Arrange.lua), in the room between
+-- a heading and what stands under it.
+local RULE_ART, RULE_FILE = "Options_HorizontalDivider", "Interface/Common/UI-TooltipDivider-Transparent"
+local RULE_H, RULE_DOWN = 2, 4
+function ns.OptionsRule(head)
+    local parent = head:GetParent()
+    local rule = parent:CreateTexture(nil, "ARTWORK")
+    if ns.Art.Known(RULE_ART) then rule:SetAtlas(RULE_ART) else rule:SetTexture(RULE_FILE) end
+    rule:SetHeight(RULE_H)
+    rule:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -RULE_DOWN)
+    rule:SetPoint("RIGHT", parent, "RIGHT", -EDGE, 0)
+    head.rule = rule
+    return head
+end
+-- a check box's words in white, at their own size
+function ns.OptionsWhite(label)
+    if label and label.SetFontObject then label:SetFontObject("GameFontHighlightSmall") end
+    return label
+end
+
 -- The game's slider with its steppers, its value at its right (in percent, or as `say` puts it); `run` is told
 -- each value it is moved to. A row: its name, then the slider.
 local function Slider(content, name, low, high, step, run, say)
-    local label = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    local label = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     label:SetText(name)
     local slider = CreateFrame("Frame", nil, content, "MinimalSliderWithSteppersTemplate")
     slider:SetWidth(SLIDER_W)
@@ -370,6 +395,8 @@ local function Slider(content, name, low, high, step, run, say)
     slider:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(_, value) run(value) end,
         slider)
     slider.label = label
+    -- (its value in white too)
+    if slider.RightText and slider.RightText.SetFontObject then slider.RightText:SetFontObject("GameFontHighlight") end
     return slider, label
 end
 ns.OptionsSlider = Slider
@@ -404,6 +431,7 @@ function UI.BuildProfiles()
     local head = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     head:SetPoint("TOPLEFT", content, "TOPLEFT", EDGE, -EDGE)
     head:SetText(TEXT.profiles)
+    ns.OptionsRule(head)
     local intro = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     intro:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -GAP)
     intro:SetPoint("RIGHT", content, "RIGHT", -EDGE, 0)
@@ -450,6 +478,7 @@ function UI.Build()
     local sizeHead = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     sizeHead:SetPoint("TOPLEFT", clicks, "BOTTOMLEFT", 0, -GAP * 2.5)
     sizeHead:SetText(TEXT.sizeHead)
+    ns.OptionsRule(sizeHead)
     -- the size, and beside it a button for the bar's own icon size
     local sizeLabel
     panel.slider, sizeLabel = Slider(content, TEXT.size, SIZE_LOW, SIZE_HIGH, SIZE_STEP, UI.SetSize)
@@ -466,6 +495,7 @@ function UI.Build()
         backText:SetPoint("LEFT", back, "RIGHT", GAP / 2, 0)
     end
     backText:SetText(TEXT.back)
+    ns.OptionsWhite(backText)
     back.label, back.tip = TEXT.back, TEXT.backTip
     back:SetScript("OnClick", function(self) UI.SetBack(self:GetChecked() and true or false) end)
     back:SetScript("OnEnter", ShowTip)
@@ -616,6 +646,7 @@ local function BuildHome()
         return line
     end
     local pad = ns.Welcome and ns.Welcome.PadMode and ns.Welcome.PadMode()
+    -- (no line under it: the version stands right under the addon's name, as one with it)
     home.title = Line(TITLE, "GameFontNormalLarge")
     home.version = Line(ns.Welcome and ns.Welcome.Version and ns.Welcome.Version() or "", "GameFontDisable", GAP / 2)
     home.make = Line(pad and words.makePad or words.make, "GameFontHighlight", GAP * 2)
@@ -888,6 +919,7 @@ do
         local head = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
         head:SetPoint("TOPLEFT", content, "TOPLEFT", EDGE, -EDGE)
         head:SetText(SAY.title)
+        ns.OptionsRule(head)
         local intro = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         intro:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -GAP)
         intro:SetPoint("RIGHT", content, "RIGHT", -EDGE, 0)
@@ -916,7 +948,7 @@ do
             page[spec.key] = button
             last = button
         end
-        page.copy = content:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        page.copy = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         page.copy:SetPoint("TOPLEFT", page.bug, "BOTTOMLEFT", 0, -GAP * 2)
         page.copy:SetText(SAY.copy)
         page.copy:Hide()
@@ -939,6 +971,7 @@ do
         local statusHead = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
         statusHead:SetPoint("TOPLEFT", page.copy, "BOTTOMLEFT", 0, -GAP * 3 - LINE)
         statusHead:SetText(SAY.statusHead)
+        ns.OptionsRule(statusHead)
         local note = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         note:SetPoint("TOPLEFT", statusHead, "BOTTOMLEFT", 0, -GAP)
         note:SetPoint("RIGHT", content, "RIGHT", -EDGE, 0)

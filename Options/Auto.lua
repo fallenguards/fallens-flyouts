@@ -255,12 +255,12 @@ function UI.Build()
         line:SetText(text)
         return line
     end
-    local top = Line(TEXT.page, "GameFontNormalLarge")
+    local top = ns.OptionsRule(Line(TEXT.page, "GameFontNormalLarge"))
     local pageIntro = Line(TEXT.pageIntro, "GameFontHighlight", top, GAP)
     local grid = ns.LibraryUI.Build(content, pageIntro)
     ns.LibraryUI.Fitted = UI.Fit
     panel.top = top
-    local head = Line(TEXT.title, "GameFontNormalLarge", grid, GAP * 4)
+    local head = ns.OptionsRule(Line(TEXT.title, "GameFontNormalLarge", grid, GAP * 4))
     local shown, spells = Auto.Shown(), false
     for _, kind in ipairs(shown) do spells = spells or kind.flyouts ~= nil end
     local intro = Line(spells and (TEXT.intro .. " " .. TEXT.spells) or TEXT.intro, "GameFontHighlight", head, GAP)
@@ -283,7 +283,7 @@ function UI.Build()
     local slash = Line(TEXT.slash, "GameFontDisable", fight, GAP)
 
     -- the player's own: a list of kinds to tick, a button that makes a flyout of them, and their row
-    local ownHead = Line(TEXT.ownHead, "GameFontNormalLarge", slash, GAP * 3)
+    local ownHead = ns.OptionsRule(Line(TEXT.ownHead, "GameFontNormalLarge", slash, GAP * 3))
     local ownIntro = Line(TEXT.ownIntro, "GameFontHighlight", ownHead, GAP)
     local drop = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
     drop:SetPoint("TOPLEFT", ownIntro, "BOTTOMLEFT", 0, -GAP * 2)

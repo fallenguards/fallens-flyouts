@@ -511,6 +511,11 @@ function A.Boxes()
     w.wheel:SetChecked(F.Wheel())
     w.wheel:SetEnabled(F.ShowLast())
     w.wheel.warn = not F.ShowLast() and TEXT.wheelNeeds or nil
+    -- (its words grayed with it: white, they would read as in use)
+    if w.wheel.words then
+        local shade = F.ShowLast() and 1 or 0.5
+        w.wheel.words:SetTextColor(shade, shade, shade)
+    end
     w.away:SetChecked(F.Away())
     w.other:SetChecked(F.Other())
     w.hover:SetChecked(F.Hover())
@@ -737,7 +742,7 @@ function Row(banner, i)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(ROW_ICON, ROW_ICON)
     row.icon:SetPoint("LEFT", ROW_IN, 0)
-    row.label = row:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    row.label = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     row.label:SetPoint("LEFT", row.icon, "RIGHT", GAP, 0)
     row.label:SetWidth(LABEL_W)
     row.label:SetJustifyH("LEFT")
@@ -955,6 +960,9 @@ local function Check(parent, text, tip, run, after, under)
         label:SetPoint("LEFT", box, "RIGHT", GAP / 2, 0)
     end
     label:SetText(text)
+    -- its words in white, a heading being the only gold on a page (Options/Profiles.lua, ns.OptionsRule tells why)
+    ns.OptionsWhite(label)
+    box.words = label
     box.tip = tip
     box:SetScript("OnClick", function(self) run(self:GetChecked() and true or false) end)
     box:SetScript("OnEnter", ShowTip)
@@ -967,7 +975,7 @@ local function Head(parent, text, above, down)
     local head = parent:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     head:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, down)
     head:SetText(text)
-    return head
+    return ns.OptionsRule(head)
 end
 
 -- a flyout changed elsewhere shows here at once, on whichever page is up
@@ -1003,6 +1011,7 @@ function A.BuildClicks(page, scrolled)
     local head = on:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     head:SetPoint("TOPLEFT", each, "BOTTOMLEFT", 0, -GAP * 2)
     head:SetText(TEXT.clicksHead)
+    ns.OptionsRule(head)
     local part = { head = head, each = each, clicks = {}, labels = {}, resets = {} }
     -- the rows: the keybind's and the three mouse buttons', then the one for a click with a key held
     local rows = {}
@@ -1157,6 +1166,7 @@ function A.BuildPad(page, scrolled)
     local title = padHolder:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", padHolder, "TOPLEFT", EDGE, -EDGE)
     title:SetText(TEXT.pad)
+    ns.OptionsRule(title)
     -- as wide as the page, on as many lines as it takes
     p.live = padHolder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     p.live:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -GAP)
