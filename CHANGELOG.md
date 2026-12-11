@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.7.0] - 2026-12-11
+
+### Added
+- A new setting, "Keybind action", lets a flyout's keybind cast the ability its button shows instead of opening the flyout.
+- A new setting, "Scroll on its button to change the ability shown", changes the ability a flyout's button shows with the mouse wheel, without opening the flyout.
+- A new setting, "Modifier-click actions", sets what a click on a flyout's button does with Ctrl, Alt, or Shift held.
+- Each keybind and click setting now has a button beside it that resets it to the default.
+
+### Changed
+- The click settings are now "Left-click action", "Right-click action", and "Middle-click action", each with a list of what that click does. Clicks set in 1.6.0 carry over.
+- The "Advanced settings" tab of a flyout's window is now "Settings (this flyout)".
+- The General page now says where to change settings for a single flyout.
+- The first-install window's "Optional setup" now opens with the keybind and click settings.
+- Headings on the settings pages now have a line under them.
+- Flyouts now use less CPU, most of all in combat.
+
+### Fixed
+- The "Flyout size" and "Background opacity" sliders no longer stutter while dragged.
+
 ## [1.6.0] - 2026-12-10
 
 ### Added
