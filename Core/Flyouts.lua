@@ -3039,6 +3039,7 @@ local function Lay(unit)
     root:SetAttribute("mstep" .. unit.index, Art.ICON + Art.NEXT)
     root:SetAttribute("auto" .. unit.index, flyout.auto and true or nil)
     unit.placed = Bars.Placed(host)
+    unit.spotWay, unit.spotX, unit.spotY, unit.spotWide, unit.spotScale = Bars.Spot(host)
     if ready then Laid()[flyout.host] = { way = way, scale = scale } end
     Hung(unit)
     -- one that fills itself, or stands around its button, has no icon moved in a fight
@@ -3552,6 +3553,16 @@ end
 -- fn() true while the bars are put away for a moment; flyouts stay put till it is over
 function F.StillWhile(fn) stills[#stills + 1] = fn end
 
+-- Whether a flyout's button moved since its layout: direction, width, scale, or 2+ points off.
+-- Positions come in whole points, so a button can read a point off without moving.
+F.NEAR = 2
+function F.Elsewhere(unit, host)
+    if unit.spotWay == nil then return Bars.Placed(host) ~= unit.placed end
+    local way, x, y, wide, scale = Bars.Spot(host)
+    return way ~= unit.spotWay or math.abs(x - unit.spotX) >= F.NEAR or math.abs(y - unit.spotY) >= F.NEAR
+        or math.abs(wide - unit.spotWide) >= 1 or math.abs(scale - unit.spotScale) >= 0.005
+end
+
 -- keeps each flyout on the button that holds its action
 function F.Follow()
     if not list or InCombatLockdown() then return end
@@ -3626,7 +3637,7 @@ function F.Follow()
             if at and flyout.at ~= at then flyout.at = at end
             if state.lost then
                 state.lost, change = nil, true
-            elseif state.unit and held and Bars.Placed(held) ~= state.unit.placed then
+            elseif state.unit and held and F.Elsewhere(state.unit, held) then
                 change = true
             elseif state.unit and (state.unit.asleep == true) ~= asleep then
                 -- awake on a page out of view, or asleep on the one in view: the secure code missed a
