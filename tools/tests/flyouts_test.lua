@@ -9870,6 +9870,42 @@ do
     check(keysHead.text == "Flyout keybindings" and keysHead.point[2] == w.closeOn and x(keysHead) == 0
         and -keysHead.point[5] > w.close:GetHeight(),
         "and Flyout keybindings under the slider, at the boxes' edge")
+    -- Headings and rows told apart: a divider under each heading, row text white, headings gold.
+    do
+        local ruled, why = true, ""
+        for name, head in pairs({ clicks = clicksHead, sizes = sizes, general = w.ranks.point[2], closing = w.closing,
+            keys = keysHead }) do
+            local rule = head.rule
+            local fine = rule ~= nil and rule.points[1][1] == "TOPLEFT" and rule.points[1][2] == head
+                and rule.points[1][3] == "BOTTOMLEFT" and rule.points[1][5] < 0 and rule.points[1][5] > -8
+                and rule.points[2][1] == "RIGHT" and rule.points[2][2] == head:GetParent()
+                and (rule.atlas == "Options_HorizontalDivider" or rule.texture ~= nil) and head.font == "GameFontNormalLarge"
+            if not fine then ruled, why = false, why .. " " .. name end
+        end
+        check(ruled, "each heading of the General page has the game's dividing line under it, in the room over its "
+            .. "first row, as far as the page goes:" .. why)
+        local white = general.slider.label.font == "GameFontHighlight"
+            and general.opacity.label.font == "GameFontHighlight" and general.window.label.font == "GameFontHighlight"
+        for _, name in ipairs({ "ranks", "hide", "twice", "last", "hints", "wheel", "hover", "away", "other", "closeOn",
+            "keysShow" }) do
+            white = white and w[name].words ~= nil and w[name].words.font == "GameFontHighlightSmall"
+        end
+        check(white and w.clickLabels.keyShown.font == "GameFontHighlight",
+            "the words of each row are white, a slider's name and a check box's as a drop down's: only headings are gold")
+        -- a box out of use has its words grayed with it
+        local F = NS.Flyouts
+        local had = F.ShowLast()
+        F.SetShowLast(false)
+        NS.Arrange.Refresh()
+        local off = not w.wheel:IsEnabled() and w.wheel.words.textColor ~= nil and w.wheel.words.textColor[1] == 0.5
+        F.SetShowLast(true)
+        NS.Arrange.Refresh()
+        local on = w.wheel:IsEnabled() and w.wheel.words.textColor[1] == 1
+        F.SetShowLast(had)
+        for _ = 1, 4 do flushAll() end
+        NS.Arrange.Refresh()
+        check(off and on, "a check box out of use has its words grayed with it, and white again in use")
+    end
     for _, name in ipairs({ "ranks", "hide", "twice", "last", "hints" }) do
         if w[name].point[2] == w.closing then check(false, "General's box " .. name .. " stands under General") end
     end
