@@ -51,7 +51,7 @@ local TEXT = {
         .. "the settings and going to the \"%s\" tab.",
     -- Presets under a heading of their own, apart from the show-last toggle.
     presets = "Preset flyouts",
-    own = "You can also make your own from any mix of kinds on the \"Your Flyouts\" page of the settings.",
+    own = "You can also make your own from any mix of kinds on the \"Automatic Flyouts\" page of the settings.",
     buttons = "Flyout buttons",
     last = "Show the last used ability on its button",
     lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "

@@ -1,6 +1,6 @@
 local _, ns = ...
 -- luacheck: read globals CreateFrame GameTooltip C_Spell C_Item issecretvalue UIParent CANCEL UISpecialFrames
--- luacheck: read globals InCombatLockdown LOCALIZED_CLASS_NAMES_MALE MenuResponse
+-- luacheck: read globals InCombatLockdown LOCALIZED_CLASS_NAMES_MALE MenuResponse C_Timer Settings
 
 -- Your Flyouts: every flyout in the game's icon picker grid, by General, class or character.
 -- Left click or drag picks one up for a bar; right click opens its window; hover lists its contents.
@@ -9,6 +9,8 @@ ns.LibraryUI = L
 local P = ns.Profiles
 
 local TEXT = {
+    page = "Your Flyouts",
+    pageIntro = "Every flyout you have made. Drag one onto a bar button to put it on this character's bars.",
     none = "None yet.",
     general = "General",
     on = "On this character's bars.",
@@ -577,4 +579,57 @@ function L.Build(content, above)
         if what == "laid" and content:IsVisible() then L.Refresh() end
     end)
     return page.after
+end
+
+-- Your Flyouts page: the grid and its export codes, after General.
+do
+    local EDGE = 16
+    local panel = CreateFrame("Frame")
+    panel:Hide()
+    panel.name = TEXT.page
+    L.panel = panel
+
+    function L.BuildPage()
+        if panel.built then return end
+        ns.Start()
+        -- the page scrolls inside the game's window: nothing is drawn outside
+        local content = ns.OptionsScroller(panel)
+        local top = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+        top:SetPoint("TOPLEFT", content, "TOPLEFT", EDGE, -EDGE)
+        top:SetPoint("RIGHT", content, "RIGHT", -EDGE, 0)
+        top:SetJustifyH("LEFT")
+        top:SetText(TEXT.page)
+        ns.OptionsRule(top)
+        local intro = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        intro:SetPoint("TOPLEFT", top, "BOTTOMLEFT", 0, -GAP)
+        intro:SetPoint("RIGHT", content, "RIGHT", -EDGE, 0)
+        intro:SetJustifyH("LEFT")
+        intro:SetText(TEXT.pageIntro)
+        panel.top, panel.intro = top, intro
+        L.Fitted = L.Fit
+        panel.built = true
+        panel.foot = L.Build(content, intro)
+    end
+
+    -- it scrolls as far as its last row
+    function L.Fit()
+        if panel.built and panel.foot then ns.OptionsFit(panel, panel.foot) end
+    end
+
+    function L.Register()
+        if Settings and Settings.RegisterCanvasLayoutSubcategory and ns.OptionsCategory then
+            L.category = Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, panel, TEXT.page)
+        end
+    end
+
+    panel:SetScript("OnShow", function()
+        L.BuildPage()
+        L.Refresh()
+        -- measured once the game has placed the page in its window
+        C_Timer.After(0, L.Fit)
+        if ns.OptionsPageShown then ns.OptionsPageShown(panel) end
+    end)
+    panel:SetScript("OnHide", function()
+        if ns.OptionsPageHidden then ns.OptionsPageHidden() end
+    end)
 end
