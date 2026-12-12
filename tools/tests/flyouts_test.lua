@@ -14435,6 +14435,152 @@ do
     flyout, unit = F.At("ActionButton9")
     check(F.Bind() and #keys("key") > 0, "ticked again, every flyout's icons take keys")
 end
+print("a bar button showing an equipped item from its flyout has the game's green border, whatever its slot holds, "
+    .. "and an open flyout's equipped items have it too")
+do
+    -- The green equipped border follows the shown icon.
+    local F = NS.Flyouts
+    local flyout, unit = KEEP_BIND.Start()
+    local bar = W.frames.ActionButton9
+    local border = bar.Border
+    -- the game's own drawing of a bar button's border, for what its slot holds (ActionButton.lua, Update)
+    local function game()
+        if C_ActionBar.IsEquippedAction(bar.action) then
+            border:SetVertexColor(0, 1.0, 0, 0.5)
+            border:Show()
+        else
+            border:Hide()
+        end
+    end
+    local function green()
+        local r, g, b, a = border:GetVertexColor()
+        return border:IsShown() and r == 0 and g == 1 and b == 0 and a == 0.5
+    end
+    local function shows(one)
+        flyout.last = one
+        F.Face(unit)
+        drawn()
+    end
+    local function told(event)
+        fire(event)
+        for _ = 1, 2 do flushAll() end
+        drawn()
+    end
+    -- the open flyout's icons with the border, by what each holds
+    local function icons()
+        local on = {}
+        for _, frame in ipairs(unit.entries) do
+            if frame.entry and frame:IsShown() and frame.worn:IsShown() then on[#on + 1] = tostring(frame.entry.id) end
+        end
+        table.sort(on)
+        return table.concat(on, " ")
+    end
+    local hadMacros, hadItem = W.macros, W.macroItem
+    W.worn, W.gearSets = { [7101] = true }, { { id = 3, name = "Tank", icon = 135, equipped = true } }
+    W.macros, W.macroItem = { Trinket = { 135, "/use 13" } }, { ["/use 13"] = 7101 }
+    fire("UPDATE_MACROS")
+    local worn, spare = { kind = "item", id = 7101 }, { kind = "item", id = 7102 }
+    local macro, gear = { kind = "macro", id = "Trinket", text = "/use 13" }, { kind = "equipmentset", id = "Tank" }
+    for _, one in ipairs({ worn, spare, macro, gear }) do flyout.entries[#flyout.entries + 1] = one end
+    flyout.showLast = true
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    game()
+    local got = {}
+    -- it shows the worn item, its slot holding a spell: the border
+    shows(worn)
+    got[#got + 1] = tostring(green())
+    -- the game draws the button for its slot, and hides it: shown again at once
+    game()
+    got[#got + 1] = tostring(green())
+    -- it shows an item not worn: none, and the game showing it does not keep it
+    shows(spare)
+    got[#got + 1] = tostring(border:IsShown())
+    border:SetVertexColor(0, 1.0, 0, 0.5)
+    border:Show()
+    got[#got + 1] = tostring(border:IsShown())
+    check(table.concat(got, " ") == "true true false false",
+        "it has the border while it shows a worn item, its slot holding a spell, and none while it shows one not worn, "
+        .. "whatever the game draws for its slot: " .. table.concat(got, " "))
+    -- that one put on and the other taken off: the border at the game's word that what is worn changed
+    W.worn = { [7102] = true }
+    told("PLAYER_EQUIPMENT_CHANGED")
+    local putOn = green()
+    W.worn = {}
+    told("PLAYER_EQUIPMENT_CHANGED")
+    local takenOff = not border:IsShown()
+    W.worn = { [7101] = true }
+    told("PLAYER_EQUIPMENT_CHANGED")
+    check(putOn and takenOff, "it shows the border when the item it shows is put on, and takes it away when that "
+        .. "item is taken off")
+    -- a macro by the item it uses; a gear set none, though it is on, as the game's bar gives a set none
+    shows(macro)
+    local byMacro = green()
+    shows(gear)
+    local bySet = border:IsShown()
+    check(byMacro and not bySet, "a macro using a worn item has it; a gear set has none though it is on, as the "
+        .. "game's bar gives a set none")
+    -- a bar addon's own green is kept, and none is drawn while the border is the game's to draw
+    border:Hide()
+    border:SetVertexColor(0, 1.0, 0, 0.35)
+    shows(worn)
+    local _, _, _, alpha = border:GetVertexColor()
+    check(border:IsShown() and alpha == 0.35, "it keeps the green its bar gives the border: " .. tostring(alpha))
+    border:SetVertexColor(0, 1.0, 0, 0.5)
+    -- its own ability shown again (no last one used shown): the border is given back, the game's for its slot
+    local ask = C_ActionBar.IsEquippedAction
+    C_ActionBar.IsEquippedAction = function() return true end
+    flyout.showLast = false
+    F.Face(unit)
+    drawn()
+    local back = green()
+    C_ActionBar.IsEquippedAction = ask
+    border:Hide()
+    local theirs = not border:IsShown()
+    flyout.showLast = true
+    check(back and theirs, "showing its own again, the border is given back as the game has it for its slot, and the "
+        .. "game hides it at will")
+    -- in a fight too
+    shows(worn)
+    KEEP_BIND.Fight(true)
+    W.worn = {}
+    told("PLAYER_EQUIPMENT_CHANGED")
+    local fightOff = not border:IsShown()
+    W.worn = { [7101] = true }
+    told("PLAYER_EQUIPMENT_CHANGED")
+    local fightOn = green()
+    KEEP_BIND.Fight(false)
+    check(fightOff and fightOn, "in a fight too, the border follows the worn item it shows")
+    -- an open flyout's icons: the worn item and the macro using it (the set, on, has none)
+    flyout, unit = F.At("ActionButton9")
+    tap("9")
+    drawn()
+    local open = F.Open() == unit
+    local first = icons()
+    W.worn = { [7102] = true }
+    told("PLAYER_EQUIPMENT_CHANGED")
+    local swapped = icons()
+    local art = entry(unit.index, 1).worn
+    check(open and first == "7101 Trinket" and swapped == "7102" and art.atlas == NS.Art.WORN,
+        ("an open flyout's icons have the game's border while what they hold is worn, as the bar gives it: %s, then "
+        .. "the other item put on: %s"):format(first, swapped))
+    -- as before this, for the dev driver's before and after: none on the icons, and the game's border for its slot
+    F.WornOff(true)
+    local offIcons = icons()
+    tap("9")
+    shows(spare)
+    local offBar = not border:IsShown()
+    F.WornOff(false)
+    local onBar = green()
+    check(offIcons == "" and offBar and onBar, "held off for the dev driver, the borders are as before; let go of, "
+        .. "they follow what is shown again")
+    W.worn, W.gearSets, W.macros, W.macroItem = nil, nil, hadMacros, hadItem
+    fire("UPDATE_MACROS")
+    flyout.showLast = nil
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+end
 end
 
 for _, file in ipairs(tocFiles()) do

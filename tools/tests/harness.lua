@@ -228,7 +228,8 @@ function Frame:GetScale() return self.scale or 1 end
 function Frame:SetTexture(v) self.texture = v end
 function Frame:GetTexture() return self.texture end
 function Frame:SetText(v) self.text = v end
-function Frame:SetVertexColor(r, g, b) self.color = { r, g, b } end
+function Frame:SetVertexColor(r, g, b, a) self.color = { r, g, b, a } end
+function Frame:SetBlendMode(mode) self.blend = mode end
 function Frame:SetColorTexture(r, g, b, a) self.colorTexture = { r, g, b, a } end
 function Frame:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
 function Frame:GetTextColor()
@@ -239,7 +240,7 @@ end
 function Frame:GetVertexColor()
     local c = self.color
     if not c then return 1, 1, 1, 1 end
-    return c[1], c[2], c[3], 1
+    return c[1], c[2], c[3], c[4] or 1
 end
 function Frame:SetDesaturated(v) self.gray = v == true end
 function Frame:IsDesaturated() return self.gray == true end
@@ -1475,6 +1476,8 @@ local function askItem(id)
 end
 C_Item = {
     IsHelpfulItem = function(id) return W.helpful ~= nil and W.helpful[id] == true end,
+    -- W.worn: the items the character has on, by number
+    IsEquippedItem = function(id) return W.worn ~= nil and W.worn[id] == true end,
     IsHarmfulItem = function(id) return W.harmful ~= nil and W.harmful[id] == true end,
     GetItemIconByID = function(id) return id end,
     GetItemNameByID = function(id) return "Item " .. id end,
@@ -1592,7 +1595,24 @@ end, IsUsableAction = function(slot)
 end, IsEquippedGearOutfitAction = function(slot)
     local placed = W.placed and W.placed[slot]
     return type(placed) == "table" and placed.bare == true
+end,
+-- Whether a slot's contents are worn, for the green border: an item, a macro's item; a gear set never.
+IsEquippedAction = function(slot)
+    local kind, id = GetActionInfo(slot)
+    local placed = W.placed and W.placed[slot]
+    if kind == "item" then return C_Item.IsEquippedItem(id) end
+    if kind == "macro" and type(placed) == "table" then
+        local _, link = GetMacroItem(placed[2])
+        local item = link and tonumber(link:match("item:(%d+)"))
+        return item ~= nil and C_Item.IsEquippedItem(item)
+    end
+    return false
 end }
+-- what the character has on in an equipment slot (W.wornSlots: by slot number)
+function GetInventoryItemID(unit, slot)
+    if unit ~= "player" then return nil end
+    return W.wornSlots and W.wornSlots[slot] or nil
+end
 -- the keys the game's modified clicks want: Mouseover Cast wants none unless a test sets one
 function IsModifiedClick(what)
     if what == "PICKUPACTION" then return W.shift == true end
@@ -1841,6 +1861,9 @@ local function actionButton(name, slot, parent)
     -- its sweep and its number, as the game's bar button has them
     b.cooldown = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
     b.Count = b:CreateFontString()
+    -- the green border of an equipped item, hidden till the game shows it (ActionButtonTemplate.xml)
+    b.Border = b:CreateTexture()
+    b.Border:Hide()
     -- a hover shows the tooltip of what it holds, as the game's bar button does (ActionButton.lua:
     -- SetTooltip, which a refresh of the tooltip runs again); the mouse off it puts the tooltip away
     function b:SetTooltip()

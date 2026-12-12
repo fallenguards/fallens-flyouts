@@ -585,6 +585,8 @@ KINDS.equipmentset = {
     Name = function(name) return GearInfo(name) and name or nil end,
     Icon = function(name) return (select(2, GearInfo(name))) end,
     Usable = function(name) return GearInfo(name) ~= nil end,
+    -- No worn border for a set (the game's bar gives none); a set that is gone shows only its name.
+    -- Tooltip by set ID, as PaperDollFrame.lua asks: C_TooltipInfo.GetEquipmentSet rejects a name.
     Tip = function(tip, name)
         local id = GearInfo(name)
         if id and tip.SetEquipmentSet then return tip:SetEquipmentSet(id) end

@@ -71,6 +71,29 @@ function A.Known(atlas)
     return C_Texture ~= nil and C_Texture.GetAtlasInfo ~= nil and C_Texture.GetAtlasInfo(atlas) ~= nil
 end
 
+-- The game's green border of an equipped item on a bar button (ActionButtonTemplate.xml, "Border"; ActionButton.lua,
+-- Update, shows it in this green while its slot holds one that is worn). On a small button it is sized as the game
+-- sizes a small button's (SmallActionButtonMixin); a client without that art has the file of its own template, 62 on
+-- a 36 button, centered and added on.
+A.WORN, A.WORN_FILE, A.WORN_COLOR = "UI-HUD-ActionBar-IconFrame-Border", "Interface\\Buttons\\UI-ActionButton-Border",
+    { 0, 1, 0, 0.5 }
+function A.Worn(frame)
+    local worn = frame:CreateTexture(nil, "OVERLAY")
+    if A.Known(A.WORN) then
+        worn:SetAtlas(A.WORN)
+        worn:SetPoint("TOPLEFT")
+        worn:SetSize(A.OVER_W, A.OVER_H)
+    else
+        worn:SetTexture(A.WORN_FILE)
+        worn:SetBlendMode("ADD")
+        worn:SetPoint("CENTER")
+        worn:SetSize(A.ICON * 62 / 36, A.ICON * 62 / 36)
+    end
+    worn:SetVertexColor(unpack(A.WORN_COLOR))
+    worn:Hide()
+    return worn
+end
+
 -- art in quarter turns; no size means its own
 function A.Set(texture, atlas, degrees, w, h)
     texture:SetAtlas(atlas, w == nil)

@@ -2,7 +2,7 @@ local _, ns = ...
 -- luacheck: read globals UIParent CreateFrame GetTime InCombatLockdown C_Timer C_Spell C_Item GetMacroInfo
 -- luacheck: read globals SetOverrideBindingClick ClearOverrideBindings GameTooltip C_GamePad GetBindingText
 -- luacheck: read globals issecretvalue C_CVar C_Container GetMacroSpell GetMacroItem IsUsableItem geterrorhandler
--- luacheck: read globals C_SpellBook Enum hooksecurefunc
+-- luacheck: read globals C_SpellBook Enum hooksecurefunc IsEquippedAction IsEquippedItem
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
 -- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
@@ -1523,6 +1523,20 @@ local function Casts(entry)
     return "item", item
 end
 
+-- Whether what an entry casts is worn, as the game asks it of a bar slot for the green border of an equipped item
+-- (ActionButton.lua, Update: C_ActionBar.IsEquippedAction): an item, a macro by the item it uses (Casts), a kind of
+-- its own by its own word where it has one (a gear set has none: Core/Bars.lua).
+function F.Worn(kind, id)
+    if kind == nil or id == nil then return false end
+    local own = Bars.Kinds[kind]
+    if own then return own.Worn ~= nil and own.Worn(id) == true end
+    if kind ~= "item" then return false end
+    local ask = C_Item.IsEquippedItem or IsEquippedItem
+    local on = ask and ask(id)
+    return not Hidden(on) and on == true
+end
+function F.EntryWorn(entry) return entry ~= nil and F.Worn(Casts(entry)) end
+
 -- plain numbers to the sweep. A hidden one is never passed: the client
 -- refuses it from addon code, and the error would stop the flyout opening.
 -- With no cooldown the sweep is cleared, as the game's own bar buttons clear theirs (ActionButton.lua gives a
@@ -1924,6 +1938,7 @@ local function State(unit)
                 frame.clear = false
             end
             Count(frame.count, kind, id)
+            frame.worn:SetShown(not F.wornOff and F.Worn(kind, id))
         end
     end
     Ranges(unit)
@@ -2037,6 +2052,8 @@ local function EntryButton(unit, i)
     cool:SetSwipeColor(0, 0, 0, COOL_SHADE)
     if cool.SetUsingParentLevel then cool:SetUsingParentLevel(true) end
     entry.cooldown = cool
+    -- the game's green border of an equipped item, as a bar button holding it has it
+    entry.worn = Art.Worn(entry)
     root:SetAttribute("entry" .. unit.index .. "_" .. i, name)
     return entry
 end
@@ -5201,6 +5218,72 @@ do
         end
         Light(host, unit.lit)
     end
+    -- Green equipped border while the shown icon is worn, as C_ActionBar.IsEquippedAction gives a slot.
+    -- The game's word, for the slot's own item, is overridden and given back. On F: no locals to spare.
+    F.wornOf, F.wornHooked = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+    -- the border as the game draws it: shown in the game's green (a bar addon's own green, where it gave one, is kept)
+    function F.Wear(host, on)
+        local border = host.Border
+        if type(border) ~= "table" or type(border.Show) ~= "function" or type(border.Hide) ~= "function" then
+            return
+        end
+        F.wearing = true
+        if on then
+            local r, g, b
+            if type(border.GetVertexColor) == "function" then r, g, b = border:GetVertexColor() end
+            local green = type(g) == "number" and g > 0.9 and r < 0.1 and b < 0.1
+            if not green and type(border.SetVertexColor) == "function" then
+                border:SetVertexColor(unpack(Art.WORN_COLOR))
+            end
+            border:Show()
+        else
+            border:Hide()
+        end
+        F.wearing = nil
+    end
+    -- the game's word on what a bar button's slot holds
+    function F.SlotWorn(host)
+        local slot = Bars.Slot(host)
+        local ask = C_ActionBar and C_ActionBar.IsEquippedAction or IsEquippedAction
+        local on = slot and ask and ask(slot)
+        return not Hidden(on) and on == true
+    end
+    function F.FaceWorn(unit, known)
+        local host = unit.host
+        local border = type(host) == "table" and host.Border or nil
+        if type(border) ~= "table" or type(border.Show) ~= "function" or type(border.Hide) ~= "function" then
+            border = nil
+        end
+        local entry = border and not F.wornOff and unit.hushedOn == host and unit.face:IsShown()
+            and (known or F.LastEntry(unit)) or nil
+        local was = unit.wornHost
+        if was and (not entry or was ~= host) then
+            -- given back: the border for what its slot holds, as the game has it
+            unit.wornHost, unit.worn = nil, nil
+            F.wornOf[was] = nil
+            F.Wear(was, F.SlotWorn(was))
+        end
+        if not entry then return end
+        local worn = F.EntryWorn(entry)
+        -- as it is drawn already, by this (the game's own drawing of it is put right as it comes, below): nothing done
+        if unit.wornHost == host and unit.worn == worn and F.wornOf[host] == unit and F.wornHooked[border] then
+            return
+        end
+        unit.wornHost, unit.worn = host, worn
+        F.wornOf[host] = unit
+        if not F.wornHooked[border] then
+            F.wornHooked[border] = true
+            local function Again()
+                local owner = F.wornOf[host]
+                if F.wearing or not (owner and owner.wornHost == host) then return end
+                F.Wear(host, owner.worn == true)
+            end
+            hooksecurefunc(border, "Show", Again)
+            hooksecurefunc(border, "Hide", Again)
+            if type(border.SetShown) == "function" then hooksecurefunc(border, "SetShown", Again) end
+        end
+        F.Wear(host, worn)
+    end
     function F.LastLook(unit)
         local host, entry = unit.host, F.LastEntry(unit)
         local cool, count = unit.lastCool, unit.lastCount
@@ -5217,6 +5300,7 @@ do
             end
             F.FaceRange(unit)
             F.FaceLit(unit)
+            F.FaceWorn(unit)
             return
         end
         if unit.hushedOn ~= host then
@@ -5266,6 +5350,7 @@ do
         unit.lookKind, unit.lookId, unit.lookLast = kind, id, unit.flyout and unit.flyout.last
         F.FaceRange(unit, entry)
         F.FaceLit(unit, entry)
+        F.FaceWorn(unit, entry)
     end
     -- whether a button's whole look stands, so that one thing of it alone can be drawn anew by what it kept
     local function Kept(unit)
@@ -5323,6 +5408,25 @@ do
             end
         end
     end
+    -- which of them, and of the open flyout's icons, have the green border of an equipped item alone: what is worn
+    -- changed
+    function F.Worns()
+        if open then
+            for _, frame in ipairs(open.entries) do
+                if frame.entry then frame.worn:SetShown(not F.wornOff and F.EntryWorn(frame.entry)) end
+            end
+        end
+        for f = 1, used do
+            local unit = units[f]
+            if unit.hushedOn or unit.wornHost then F.FaceWorn(unit) end
+        end
+    end
+    -- For the dev driver's before and after alone: the borders as they were before the bar button's followed the one
+    -- it shows (the game's for each button's slot, and none on a flyout's icons).
+    function F.WornOff(on)
+        F.wornOff = on == true or nil
+        F.Worns()
+    end
     -- every button showing the last one used, after a cooldown, a cast or the bags changed
     function F.LastLooks()
         passBare = nil
@@ -5335,17 +5439,19 @@ do
         end
         passBare = nil
     end
+    -- Cooldown, usable and bag events batch into one redraw later in the frame, by a frame shown for it.
+    -- Only what the frame's events can change is redrawn (F.LOOKS); an unnamed event redraws all.
     local soon = CreateFrame("Frame")
     soon:Hide()
     F.looks = {}
     F.LOOKS = { ACTIONBAR_UPDATE_STATE = "lit", CURRENT_SPELL_CAST_CHANGED = "lit", SPELL_UPDATE_USABLE = "usable",
         SPELL_UPDATE_COOLDOWN = "cool", ACTIONBAR_UPDATE_COOLDOWN = "cool", BAG_UPDATE_COOLDOWN = "cool",
-        SPELL_UPDATE_CHARGES = "cool" }
+        SPELL_UPDATE_CHARGES = "cool", PLAYER_EQUIPMENT_CHANGED = "worn" }
     soon:SetScript("OnUpdate", function(self)
         self:Hide()
         local needs = F.looks
-        local all, usable, lit, cool = needs.all, needs.usable, needs.lit, needs.cool
-        needs.all, needs.usable, needs.lit, needs.cool = nil, nil, nil, nil
+        local all, usable, lit, cool, worn = needs.all, needs.usable, needs.lit, needs.cool, needs.worn
+        needs.all, needs.usable, needs.lit, needs.cool, needs.worn = nil, nil, nil, nil, nil
         if all then
             if open then State(open) end
             F.LastLooks()
@@ -5356,6 +5462,7 @@ do
         if usable then F.LastDims() end
         if cool then F.LastCools() end
         if lit then F.LastLits() end
+        if worn then F.Worns() end
     end)
     function F.Looks(event)
         F.looks[event and F.LOOKS[event] or "all"] = true
@@ -6098,7 +6205,9 @@ local STATE_EVENTS = { SPELL_UPDATE_COOLDOWN = true, SPELL_UPDATE_USABLE = true,
     ACTIONBAR_UPDATE_COOLDOWN = true, SPELL_UPDATE_CHARGES = true, BAG_UPDATE_DELAYED = true, SPELL_UPDATE_USES = true,
     PLAYER_TARGET_CHANGED = true,
     -- a cast begun or over: the game lights its bar buttons at these (ActionButton.lua), and so a flyout's (F.FaceLit)
-    ACTIONBAR_UPDATE_STATE = true, CURRENT_SPELL_CAST_CHANGED = true }
+    ACTIONBAR_UPDATE_STATE = true, CURRENT_SPELL_CAST_CHANGED = true,
+    -- what is worn changed: the green border of an equipped item (F.FaceWorn)
+    PLAYER_EQUIPMENT_CHANGED = true }
 for event in pairs(STATE_EVENTS) do pcall(events.RegisterEvent, events, event) end
 -- the character's spells changed (one learned, a talent taken or given up): which it has not got is asked anew
 for _, event in ipairs({ "SPELLS_CHANGED", "PLAYER_TALENT_UPDATE" }) do
