@@ -726,6 +726,21 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.8.0", date = "2026-12-12", parts = {
+        { name = "Added", items = {
+            "A new setting, \"Keep a flyout open after casting from it\", leaves a flyout open after a cast, so " ..
+                "you can cast several in a row.",
+            "A new setting, \"Automatically keybind flyouts\", can be turned off so an open flyout's icons take " ..
+                "no keys.",
+        } },
+        { name = "Changed", items = {
+            "\"Automatic Flyouts\" has its own page in the settings again.",
+            "\"Flyout keybindings\" is now on its own page, \"Keybindings\".",
+        } },
+        { name = "Fixed", items = {
+            "Renaming the macro of an automatic flyout can no longer stop it from working.",
+        } },
+    } },
     { version = "1.7.0", date = "2026-12-11", parts = {
         { name = "Added", items = {
             "A new setting, \"Keybind action\", lets a flyout's keybind cast the ability its button shows " ..
