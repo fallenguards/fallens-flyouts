@@ -411,13 +411,21 @@ local function Marked(body, kind)
     return not body:sub(#mark + 1, #mark + 1):find("%w")
 end
 
--- the name of a kind's macro, if it is in the macro list: known by the line that marks it ours
-function A.Macro(id)
+-- A kind's macro, known by its marker line whatever it is named.
+-- Tries `hint` first, then the kind's own names, then every macro (the macro window can rename it).
+function A.Macro(id, hint)
     local kind = A.Kind(id)
     if not kind then return nil end
+    if type(hint) == "string" then
+        local _, _, body = GetMacroInfo(hint)
+        if Marked(body, kind) then return hint end
+    end
     for _, name in ipairs(Names(kind)) do
         local _, _, body = GetMacroInfo(name)
         if Marked(body, kind) then return name end
+    end
+    for _, macro in ipairs(ns.Macros.List()) do
+        if Marked(macro.text, kind) then return macro.name end
     end
     return nil
 end
@@ -495,11 +503,23 @@ function A.Adopt(slot)
         local text = action and action.kind == "macro" and action.text
         if type(text) == "string" and text:find(MARK, 1, true) == 1 then
             local kind = A.Kind(text:sub(#MARK + 1):match("^%w+"))
-            local have = false
-            for _, flyout in ipairs(list) do have = have or (kind ~= nil and flyout.auto == kind.id) end
-            if kind and not have and A.Fits(kind) and A.Macro(kind.id) == action.id then
-                Flyout(kind, action.id)
-                made = true
+            local have
+            for _, flyout in ipairs(list) do
+                if kind ~= nil and flyout.auto == kind.id then have = flyout end
+            end
+            if kind and A.Fits(kind) then
+                if not have then
+                    if A.Macro(kind.id) == action.id then
+                        Flyout(kind, action.id)
+                        made = true
+                    end
+                elseif type(have.main) == "table" and have.main.id ~= action.id
+                    and A.Macro(kind.id, have.main.id) == action.id then
+                    -- its macro renamed in the game's macro window: the flyout goes by the new name, and back on
+                    -- the button (a fresh entry: what was found of the old name is not asked again)
+                    have.main = { kind = "macro", id = action.id }
+                    made = true
+                end
             end
         end
     end
@@ -647,8 +667,10 @@ function A.Refresh()
         if flyout.auto and byId[flyout.auto] then
             local entries = A.Entries(flyout.auto)
             if not Alike(entries, flyout.entries or {}) then changed = true end
-            -- its macro renamed (a kind of the player's own given a name): the flyout goes by the new name
-            local macro = not InCombatLockdown() and A.Macro(flyout.auto)
+            -- its macro renamed (a kind of the player's own given a name, or any kind's in the game's macro
+            -- window): the flyout goes by the new name
+            local macro = not InCombatLockdown()
+                and A.Macro(flyout.auto, type(flyout.main) == "table" and flyout.main.id or nil)
             if macro and type(flyout.main) == "table" and flyout.main.kind == "macro" and flyout.main.id ~= macro then
                 flyout.main.id, changed = macro, true
             end
