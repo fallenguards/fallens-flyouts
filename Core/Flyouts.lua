@@ -1145,6 +1145,15 @@ local ENTRY_WRAP = [[
     -- the icon picked last from its flyout, cast again by the flyout's key pressed twice where that is set
     local mine = self:GetAttribute("fffly")
     if mine then owner:SetAttribute("last" .. mine, self:GetName()) end
+    -- With "Keep a flyout open after casting from it" on (the flyout's own word, else the one for every flyout:
+    -- F.Keep), the cast goes and the flyout stays open with its keys; its key held and let go after it leaves it open
+    -- too (no `picked`), and the time a flyout left open closes by itself counts from this cast (F.BEAT). Its keys are
+    -- bound afresh as at a shut, so that its key pressed again, where that casts the one picked last, casts this one.
+    if mine and owner:GetAttribute("keep" .. mine) then
+        beats = 0
+]] .. BIND .. [[
+        return
+    end
     if held then
         picked = true
         return
@@ -2488,6 +2497,8 @@ function Labels(unit)
     local style = pad and PadStyle()
     -- with "Show keys on flyout icons" off, none: in Quick Keybind Mode all the same (F.ShowKeys)
     local shown = F.ShowKeys(unit.flyout) or (ns.Keys ~= nil and ns.Keys.On())
+    -- with "Automatically keybind flyouts" off for it, no key: a controller's symbol alone (F.Bind)
+    local keyed = F.Bind(unit.flyout) or (ns.Keys ~= nil and ns.Keys.On())
     local scale = F.WordScale(unit.flyout, unit.entries[1], unit.host)
     for i, frame in ipairs(unit.entries) do
         local pick = shown and unit.picks[i]
@@ -2495,7 +2506,7 @@ function Labels(unit)
         if pick then
             text = pad and pick.pad and Glyph(pick.pad, style) or ""
             symbol = text ~= ""
-            if not symbol then text = KeyText(pick.key) end
+            if not symbol and keyed then text = KeyText(pick.key) end
         end
         -- Key text box as on the game's bar: button width less 8, one line 10 high, right-aligned.
         -- Per UpdateHotkeys (ActionButton.lua); a pad symbol keeps its own size; sizes stay the bar's (F.Words).
@@ -3162,8 +3173,11 @@ local function Rebind()
             root:SetAttribute("pspot" .. f .. "_" .. listed, i)
         end
         unit.picks = Picks(unit)
+        -- With "Automatically keybind flyouts" off for it, its icons are given no key: the mouse picks them, and in
+        -- gamepad mode the controller's buttons (F.Bind)
+        local bound = F.Bind(unit.flyout)
         for i, pick in ipairs(unit.picks) do
-            for _, key in ipairs({ pick.key, pick.pad }) do
+            for _, key in ipairs(bound and { pick.key, pick.pad } or { pick.pad }) do
                 List(key, i)
                 plain[key] = true
             end
@@ -3179,7 +3193,7 @@ local function Rebind()
         end
         for mod in pairs(mods) do
             for i, pick in ipairs(unit.picks) do
-                for _, base in ipairs({ pick.key, pick.pad }) do
+                for _, base in ipairs(bound and { pick.key, pick.pad } or { pick.pad }) do
                     local under = mod .. base
                     if not base:find("-", 1, true) and not plain[under] then
                         List(under, i)
@@ -3194,13 +3208,13 @@ local function Rebind()
         unit.defaults = Defaults(unit)
         for i = 1, MAX do
             local d = unit.defaults[i] or {}
-            root:SetAttribute("xkey" .. f .. "_" .. i, d.key)
+            root:SetAttribute("xkey" .. f .. "_" .. i, bound and d.key or nil)
             root:SetAttribute("xpad" .. f .. "_" .. i, d.pad)
         end
         for i, frame in ipairs(unit.entries) do
             local entry, pick = frame.entry, unit.picks[i]
             local key, pad
-            if entry and pick and entry.key ~= nil and entry.key == pick.key then key = pick.key end
+            if bound and entry and pick and entry.key ~= nil and entry.key == pick.key then key = pick.key end
             if entry and pick and entry.pad ~= nil and entry.pad == pick.pad then pad = pick.pad end
             frame:SetAttribute("ffkey", key)
             frame:SetAttribute("ffpad", pad)
@@ -4335,10 +4349,12 @@ function F.Pause(on) paused = on end
 function F.PadInUse() return PadInUse(), witness end
 function F.Wrapped(name) return wrapped[name] == true end
 
+-- Per-flyout settings (`sets`), from the icon window's Advanced side; none set means the profile's.
+-- On or off: hover, twice, away, other, keys, hide, ranks, keep, bind; close seconds (0 never), size, back.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickLeft",
-    "clickRight", "clickMiddle", "clickCtrl", "clickAlt", "clickShift", "wheel", "keyShown" }
--- (keyShown: its keys are bound afresh, to the button that casts or to its arrow)
-F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true }
+    "clickRight", "clickMiddle", "clickCtrl", "clickAlt", "clickShift", "wheel", "keyShown", "keep", "bind" }
+-- (keyShown: its keys are bound afresh, to the button that casts or to its arrow; bind: its icons' keys)
+F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
 -- this flyout's own word on a setting, or nil
@@ -4366,6 +4382,7 @@ function F.SetsLay(unit)
     root:SetAttribute("away" .. f, F.Away(flyout) or nil)
     root:SetAttribute("other" .. f, F.Other(flyout) or nil)
     root:SetAttribute("hover" .. f, F.Hover(flyout) or nil)
+    root:SetAttribute("keep" .. f, F.Keep(flyout) or nil)
     root:SetAttribute("clkleft" .. f, F.Click(flyout, "clickLeft"))
     root:SetAttribute("clkright" .. f, F.Click(flyout, "clickRight"))
     root:SetAttribute("clkmiddle" .. f, F.Click(flyout, "clickMiddle"))
@@ -4996,6 +5013,43 @@ function F.SetShowKeys(on)
     data.noKeys = (not on) or nil
     -- the words on the icons, and nothing else
     for f = 1, used do Labels(units[f]) end
+    return true
+end
+
+-- Automatically keybind flyouts: icons get keys while open (profile, on).
+-- Off, the mouse or controller picks; the flyout's own key opens and shuts it either way.
+function F.Bind(flyout)
+    local own = F.Own(flyout, "bind")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return not (data and data.noBind == true)
+end
+function F.SetBind(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.noBind = (not on) or nil
+    -- the keys bound afresh, with none open, and the words on the icons
+    if root then
+        F.Shut()
+        Rebind()
+    end
+    for f = 1, used do Labels(units[f]) end
+    return true
+end
+
+function F.Keep(flyout)
+    local own = F.Own(flyout, "keep")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return data ~= nil and data.keep == true
+end
+function F.SetKeep(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.keep = on and true or nil
+    F.TellSets()
     return true
 end
 
