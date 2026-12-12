@@ -2921,6 +2921,43 @@ do
     local removed, whyNot = NS.Flyouts.Remove(food, 1)
     check(removed == false and whyNot ~= nil and NS.Flyouts.Move(food, 2, 1) == false and ids(food) == "4544 4540",
         "its icons are not taken off or moved by hand")
+    do
+        -- A player's report on CurseForge (2026-12-11): "if you change the name of the automatic flyouts, they stop
+        -- functioning." Read on his account (2026-12-12, /ffdev presets): Drink renamed Drink2 in the game's macro
+        -- window, its flyout still going by "Drink", off its button, and the button doing nothing.
+        local drink = NS.Flyouts.At("ActionButton10")
+        local function rename(from, to)
+            EditMacro(from, to)
+            fire("ACTIONBAR_SLOT_CHANGED", 10)
+            fire("UPDATE_MACROS")
+            drawn()
+            flushAll()
+        end
+        rename("Drink", "Drink2")
+        local after, unit = NS.Flyouts.At("ActionButton10")
+        mouse(W.frames.ActionButton10)
+        local opens = unit ~= nil and unit.menu:IsShown()
+        NS.Flyouts.Shut()
+        flushAll()
+        check(drink ~= nil and after == drink and after.main.id == "Drink2" and ids(after) == "159" and opens
+            and Auto.Macro("drink") == "Drink2",
+            "its macro renamed in the game's window: the flyout goes by the new name, on its button, and opens: "
+            .. tostring(after and after.main.id) .. ", " .. tostring(opens))
+        W.cursor = nil
+        local picked, name = Auto.Pick("drink")
+        check(picked == true and name == "Drink2" and W.macros.Drink == nil and W.cursor ~= nil and W.cursor[2] == "Drink2",
+            "picked from the addon again: the renamed macro is picked up, and no second one is made")
+        W.cursor = nil
+        bags({ 4540, 159, 4544, 1179 })
+        local kept = NS.Flyouts.At("ActionButton10")
+        check(kept == drink and kept.main.id == "Drink2" and ids(kept) == "1179 159",
+            "the bags changed: it stays with the renamed macro and fills itself as ever: " .. ids(kept))
+        rename("Drink2", "Drink")
+        local back = NS.Flyouts.At("ActionButton10")
+        check(back == drink and back.main.id == "Drink" and W.macros.Drink2 == nil,
+            "named back: the flyout goes by its first name again, on its button")
+        bags({ 4540, 159, 4544 })
+    end
     -- a name already taken by a macro of the player's own
     W.macros.Potions = { 1, "/cast Something" }
     local _, potionName = Auto.Pick("potions")
@@ -6253,10 +6290,13 @@ do
         .. "and the words under them stand under the last: " .. count .. " rows")
     page.content.w = nil
     Page.Refresh()
-    -- a macro of a kind whose number only begins the same is not this kind's
+    -- a macro of a kind whose number only begins the same is not this kind's (its text changed, the game tells of
+    -- the change, as it does at every one: the macro list is read anew)
     macro[2] = "#fallensflyouts mix10"
+    fire("UPDATE_MACROS")
     check(Auto.Macro("mix1") == nil, "the macro of mix10 is not taken for the macro of mix1")
     macro[2] = "#fallensflyouts mix1"
+    fire("UPDATE_MACROS")
     check(Auto.Macro("mix1") == "Food/Drink", "its own is")
     -- nothing of it in a fight
     W.combat = true
