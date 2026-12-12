@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.8.0] - 2026-12-12
+
+### Added
+- A new setting, "Keep a flyout open after casting from it", leaves a flyout open after a cast, so you can cast several in a row.
+- A new setting, "Automatically keybind flyouts", can be turned off so an open flyout's icons take no keys.
+
+### Changed
+- "Automatic Flyouts" has its own page in the settings again.
+- "Flyout keybindings" is now on its own page, "Keybindings".
+
+### Fixed
+- Renaming the macro of an automatic flyout can no longer stop it from working.
+
 ## [1.7.0] - 2026-12-11
 
 ### Added
