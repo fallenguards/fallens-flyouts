@@ -47,7 +47,8 @@ local TEXT = {
     noOthers = "There is no other profile to copy from.",
     -- the home page: what a flyout is made and kept with, and where the rest is
     homeIntro = "General holds the settings for every flyout. Your Flyouts lists each flyout you have made, to put "
-        .. "on a bar from there.",
+        .. "on a bar from there. Automatic Flyouts fill themselves from your bags. Keybindings sets the keys that pick "
+        .. "the icons of an open flyout.",
     fight = "The options open out of a fight.",
     sizeHead = "Size and background",
     size = "Flyout size",

@@ -158,6 +158,7 @@ local TEXT = {
     seconds = "%d sec",
     -- last in a drop down's tip: where the setting its "Default" follows is
     defaultAt = "\"Default\" follows %s on the General page (/ff).",
+    defaultKeys = "\"Default\" follows %s on the Keybindings page (/ff).",
     defaultPad = "\"Default\" follows \"%s\" on the Controller page (/ff).",
     defaultBar = "\"Default\" is the way its action bar opens it.",
     clicksAt = "\"Keybind and clicks on a flyout's button\"",
@@ -819,7 +820,7 @@ local SET_SPECS = {
         name = "Flyout background", tip = "How opaque the game's flyout background behind this flyout's icons is, "
             .. "or none.", at = TEXT.backAt, every = function() return F.Back() and F.BackAlpha() or 0 end },
     { key = "keys", part = 3, row = 5, words = TEXT.keys, choices = Choices(TEXT.shown, TEXT.hidden),
-        page = "keysShow", every = function() return F.ShowKeys() end },
+        page = "keysShow", keysPage = true, every = function() return F.ShowKeys() end },
     { key = "hide", part = 3, row = 6, words = TEXT.hide, page = "hide",
         choices = { { false, TEXT.grayed }, { true, TEXT.hidden } }, every = function() return F.Hiding() end },
     { key = "ranks", part = 3, row = 7, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
@@ -953,7 +954,10 @@ local function SetTip(self, spec)
     end
     -- where its "Default" is set: the settings page's own name for it
     local at = spec.at or (words[spec.page] and ('"' .. words[spec.page] .. '"'))
-    if at then GameTooltip:AddLine(TEXT.defaultAt:format(at), AT_GRAY, AT_GRAY, AT_GRAY, true) end
+    if at then
+        GameTooltip:AddLine((spec.keysPage and TEXT.defaultKeys or TEXT.defaultAt):format(at), AT_GRAY, AT_GRAY,
+            AT_GRAY, true)
+    end
     GameTooltip:Show()
 end
 

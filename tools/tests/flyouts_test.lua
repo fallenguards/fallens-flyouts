@@ -2485,7 +2485,7 @@ do
     local listed, auto
     for i, sub in ipairs(W.subcategories or {}) do
         if sub.frame == pad then listed = i end
-        if sub.frame == NS.AutoUI.panel then auto = i end
+        if sub.frame == NS.LibraryUI.panel then auto = i end
     end
     local sub = listed and W.subcategories[listed]
     check(sub ~= nil and sub.name == "Controller" and sub.parent == W.category and auto ~= nil and listed > auto,
@@ -2507,8 +2507,33 @@ do
     for i, one in ipairs(W.subcategories or {}) do
         if one.frame == NS.ProfileUI.profiles then profilesAt = i end
     end
-    check(table.concat(names, ", ") == "General, Your Flyouts, Controller, Profiles, Feedback" and profilesAt == 4,
-        "the pages in order: " .. table.concat(names, ", "))
+    -- His words (2026-12-12): "i feel like we should have an extra tab here solely for \"Keybindings\" to put the
+    -- flyout keybindings section in", and "i also feel like we're burying \"Automatic Flyouts\". it used to have its
+    -- own tab."
+    check(table.concat(names, ", ") == "General, Your Flyouts, Automatic Flyouts, Keybindings, Controller, Profiles, "
+        .. "Feedback" and profilesAt == 6, "the pages in order: " .. table.concat(names, ", "))
+    -- each page's own: General no longer holds the keys; Keybindings holds them, under its heading at its top; Your
+    -- Flyouts holds the grid and no kinds that fill themselves; Automatic Flyouts holds those, its heading first
+    do
+        NS.KeysUI.Build()
+        local keys = NS.KeysUI.panel.arrange
+        local head = keys and keys.keysHead
+        local onKeys = head ~= nil and head.text == "Flyout keybindings" and head.points[1][2] ~= nil
+            and keys.keysNote.points[1][2] == head and keys.keysShow.point[2] == keys.keysNote
+            and keys.banners ~= nil and keys.keysFoot ~= nil
+        local general = NS.ProfileUI.panel.arrange
+        local foot = general and general.foot
+        local underSlider = foot ~= nil and foot.points[1][2] == general.closeOn
+        NS.LibraryUI.BuildPage()
+        NS.AutoUI.Build()
+        local lib, auto = NS.LibraryUI.panel, NS.AutoUI.panel
+        check(onKeys and underSlider and NS.KeysUI.panel.name == "Keybindings" and lib.name == "Your Flyouts"
+            and lib.top.text == "Your Flyouts" and lib.foot ~= nil and auto.name == "Automatic Flyouts"
+            and auto.top.text == "Automatic Flyouts" and auto.top.points[1][2] ~= lib.foot and auto.icons ~= nil,
+            ("each page holds its own: the keys on Keybindings (%s), General ending under its slider (%s), Your "
+            .. "Flyouts the grid, Automatic Flyouts the kinds under its own heading"):format(tostring(onKeys),
+            tostring(underSlider)))
+    end
     NS.ControllerUI.Build()
     local w = pad.arrange
     check(w ~= nil and w.around ~= nil and w.faces ~= nil and w.plate ~= nil and w.ranks == nil and w.hide == nil,
@@ -3473,12 +3498,13 @@ do
         and wheres[2] == '"Default" follows "Flyout size" on the General page (/ff).'
         and wheres[3] == '"Default" follows "Show the flyout background" and "Background opacity" on the General page (/ff).'
         and wheres[4] == '"Default" follows "Keybind and clicks on a flyout\'s button" on the General page (/ff).'
-        and wheres[5] == '"Default" follows "Show keys on flyout icons" on the General page (/ff).'
+        and wheres[5] == '"Default" follows "Show keys on flyout icons" on the Keybindings page (/ff).'
         and wheres[6] == '"Default" is the way its action bar opens it.',
         "each drop down's tip ends with where its Default is set: " .. table.concat(wheres, " | "))
     for _, spec in ipairs(NS.Icon.SET_SPECS) do
         local line = last(adv.sets[spec.key])
-        if not (line and line:find('"Default" follows "', 1, true) == 1 and line:find("on the General page (/ff).", 1, true)) then
+        local page = spec.keysPage and "on the Keybindings page (/ff)." or "on the General page (/ff)."
+        if not (line and line:find('"Default" follows "', 1, true) == 1 and line:find(page, 1, true)) then
             check(false, "the tip of " .. spec.key .. " says where its Default is set: " .. tostring(line))
         end
     end
@@ -4504,8 +4530,8 @@ do
         and not has(general, mine), "flyouts of spells are listed under the class, the other character's too")
     check(P9.Placed(mine) and not P9.Placed(theirs), "the other character's is on its bars alone")
     -- the page: the class's, in the game's icon grid; the one on these bars in full color, the other grayed
-    NS.AutoUI.Build()
-    NS.AutoUI.panel:Show()
+    NS.LibraryUI.BuildPage()
+    NS.LibraryUI.panel:Show()
     NS.LibraryUI.Refresh()
     local page = NS.LibraryUI.page
     local mineSlot, theirSlot
@@ -4516,7 +4542,7 @@ do
     check(page.pick == "class" and mineSlot ~= nil and theirSlot ~= nil and mineSlot:GetWidth() == 36
         and mineSlot.Icon:GetAlpha() == 1 and not mineSlot.Icon.gray and theirSlot.Icon.gray == true,
         "Your Flyouts opens on the class: both, in the icon grid, the other's grayed")
-    check(NS.AutoUI.panel.name == "Your Flyouts", "the page is Your Flyouts")
+    check(NS.LibraryUI.panel.name == "Your Flyouts", "the page is Your Flyouts")
     theirSlot.scripts.OnEnter(theirSlot)
     local said = {}
     for _, line in ipairs(W.tipLines or {}) do said[#said + 1] = tostring(line[1]) end
@@ -4700,7 +4726,7 @@ do
     -- listed elsewhere by choice, for every character
     check(P9.SetScope(theirs, "general") and has((P9.Views()), theirs), "listed under General by choice")
     P9.SetScope(theirs, nil)
-    NS.AutoUI.panel:Hide()
+    NS.LibraryUI.panel:Hide()
 end
 -- a character whose bars hold the same abilities gets no flyout by that
 login("Player-1-0000000D", "MAGE", "swap")
@@ -6955,8 +6981,9 @@ do
     stack("ActionButton2", 601)
     for _ = 1, 3 do flushAll() end
     NS.ProfileUI.Build()
+    NS.KeysUI.Build()
     NS.ProfileUI.Refresh()
-    local keysPage = NS.ProfileUI.panel
+    local keysPage = NS.KeysUI.panel
     local w, K, F14, Arrange = keysPage.arrange, NS.Keys, NS.Flyouts, NS.Arrange
     local flyout, second = F14.At("ActionButton1"), F14.At("ActionButton2")
     local function banners()
@@ -6982,7 +7009,7 @@ do
         "a banner wears the art of the game's own key menu sections, at their height, shut to begin with")
     check(one.icon.texture == F14.Icon(flyout.main) and one.text.text == F14.Name(flyout.main)
         and two.icon.texture == F14.Icon(second.main), "each banner shows its flyout's picture and name")
-    check(rows(one) == 0 and rows(two) == 0 and under(two) == one and w.foot.point[2] == two,
+    check(rows(one) == 0 and rows(two) == 0 and under(two) == one and w.keysFoot.point[2] == two,
         "shut, a banner shows no rows: the next stands right under it, and what follows the list under the last")
     -- a flyout given a picture and a name of its own shows those
     flyout.icon, flyout.name = 4242, "Heals"
@@ -7000,7 +7027,7 @@ do
         and row(2).key.template == "KeyBindingFrameBindingButtonTemplate" and row(2).h == 25 and row(2).key.w == 160
         and text(1) == "1" and text(2) == "2" and text(3) == "3",
         "a row shows the icon's picture and name and its key, on the game's own key button at the game's sizes")
-    check(under(row(1)) == one and under(row(2)) == row(1) and under(two) == row(3) and w.foot.point[2] == two,
+    check(under(row(1)) == one and under(row(2)) == row(1) and under(two) == row(3) and w.keysFoot.point[2] == two,
         "the rows stand under their banner, and the next banner under the last of them")
     W.focus = nil
     local caught = #W.caught
@@ -7132,7 +7159,7 @@ do
     flushAll()
     -- the other banner opens by itself, with its own rows; a press shuts one again
     two.scripts.OnClick(two)
-    check(rows(two) == 2 and rows(one) == 3 and two.rows[2].key.text == "2" and w.foot.point[2] == two.rows[2],
+    check(rows(two) == 2 and rows(one) == 3 and two.rows[2].key.text == "2" and w.keysFoot.point[2] == two.rows[2],
         "the other flyout's banner opens beside it, with its own icons and keys")
     two.rows[2].key.scripts.OnClick(two.rows[2].key, "LeftButton")
     box = W.focus
@@ -7147,7 +7174,7 @@ do
     F14.Apply()
     flushAll()
     Arrange.Refresh()
-    check(not opens("1") and banners() == 0 and w.foot.point[2] == w.every and not w.split:IsShown()
+    check(not opens("1") and banners() == 0 and w.keysFoot.point[2] == w.every and not w.split:IsShown()
         and w.keysNote.text == "No flyout is on the bars.",
         "none left behind for what follows, and with no flyout the page says so; every flyout's spots stay")
 end
@@ -8389,7 +8416,7 @@ do
         .. "flyout, the flyouts' bar buttons with the box under its own, then the presets")
     -- His words (2026-11-26): "at bottom of preset flyouts of optional setup, before flyout buttons header, should
     -- also say that people can make custom auto-populated flyouts in the settings."
-    check(up.own.text == 'You can also make your own from any mix of kinds on the "Your Flyouts" page of the settings.' and up.own.point[2] == up.icons[1],
+    check(up.own.text == 'You can also make your own from any mix of kinds on the "Automatic Flyouts" page of the settings.' and up.own.point[2] == up.icons[1],
         "under the presets, that one's own can be made in the settings: " .. tostring(up.own.text))
     check(up.more.text == "You can change these and more at any time. Press Escape, then choose Options, AddOns, and "
         .. "Fallen's Flyouts, or type /ff." and up.more.point[2] == up.own,
@@ -9702,8 +9729,8 @@ do
     flushAll()
     local at = {}
     for i, sub in ipairs(W.subcategories or {}) do at[sub.frame] = i end
-    check(at[FB.panel] ~= nil and at[NS.ControllerUI.panel] ~= nil and at[NS.AutoUI.panel] ~= nil
-        and at[FB.panel] > at[NS.ControllerUI.panel] and at[NS.ControllerUI.panel] > at[NS.AutoUI.panel]
+    check(at[FB.panel] ~= nil and at[NS.ControllerUI.panel] ~= nil and at[NS.LibraryUI.panel] ~= nil
+        and at[FB.panel] > at[NS.ControllerUI.panel] and at[NS.ControllerUI.panel] > at[NS.LibraryUI.panel]
         and FB.panel.name == "Feedback", "a page of its own named Feedback, listed after Your Flyouts and Controller")
     FB.panel:Show()
     FB.panel.scripts.OnShow(FB.panel)
@@ -9803,6 +9830,7 @@ do
     rebound()
     flushAll()
     NS.ProfileUI.Build()
+    NS.KeysUI.Build()
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
     local every = w.every
@@ -10261,6 +10289,7 @@ do
     -- His snip (2026-11-25): "ugly. pls have fixed columns, not this mess where one option appears direcrtly asfter
     -- another causing misalignment"
     NS.ProfileUI.Build()
+    NS.KeysUI.Build()
     local w = NS.ProfileUI.panel.arrange
     local function x(box) return box.point[4] end
     local function y(box) return box.point[5] end
@@ -10329,11 +10358,13 @@ do
     local sizes = general.stack[1].frame.point[2]
     check(mark.point[2] == clicksHead and -mark.point[5] >= 8 + 5 * 26 and sizes.text == "Size and background"
         and sizes.point[2] == mark and sizes.point[5] < 0, "and Size and background under those")
-    -- His words (2026-12-10): "\"Flyout keys\" header needs to be \"Flyout keybindings\""
+    -- His words (2026-12-10): "\"Flyout keys\" header needs to be \"Flyout keybindings\"". On a page of its own since
+    -- 2026-12-12, at its top: General ends under the slider.
     local keysHead = w.keysNote.points[1][2]
-    check(keysHead.text == "Flyout keybindings" and keysHead.point[2] == w.closeOn and x(keysHead) == 0
-        and -keysHead.point[5] > w.close:GetHeight(),
-        "and Flyout keybindings under the slider, at the boxes' edge")
+    check(keysHead.text == "Flyout keybindings" and keysHead.point[2] == NS.KeysUI.panel.content
+        and keysHead.point[3] == "TOPLEFT" and w.foot.points[1][2] == w.closeOn
+        and -w.foot.points[1][5] >= w.close:GetHeight(),
+        "and Flyout keybindings at the top of the Keybindings page; General ends under the slider")
     -- HEADINGS AND ROWS TOLD APART: under each heading the game's dividing line, as far as the page goes, and the
     -- words of a row in white, so that a heading is the only gold on the page. His snip and words (2026-12-11): "can
     -- we make sections more clear? it's hard to tell what's related to what. something distinguishing the headers would
@@ -10566,6 +10597,7 @@ do
     -- His words (2026-12-08), of the slider alone under its own name: "why not just make it another checkbox that,
     -- when checked, makes the slider moveable to a time?"
     NS.ProfileUI.Build()
+    NS.KeysUI.Build()
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
     local shown = w.close ~= nil and w.close.RightText ~= nil and w.close.RightText:GetText()
@@ -10930,6 +10962,7 @@ do
         "the status report says the keys are not shown")
     -- the settings page's two boxes
     NS.ProfileUI.Build()
+    NS.KeysUI.Build()
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
     local boxShown = w.keysShow:GetChecked()
@@ -12891,6 +12924,7 @@ do
     -- the box on the addon's page: beside the box for a click elsewhere, under the heading for what shuts a flyout
     T.start()
     NS.ProfileUI.Build()
+    NS.KeysUI.Build()
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
     check(w.other ~= nil and w.other.point[2] == w.closing and w.other.point[4] == w.hide.point[4]
@@ -12916,6 +12950,7 @@ do
     -- report of five stutters of 109 to 682 ms in five seconds: "why stutter so much when change setting".
     T.start()
     NS.ProfileUI.Build()
+    NS.KeysUI.Build()
     NS.Arrange.Refresh()
     w = NS.ProfileUI.panel.arrange
     local laid, drawn, redraw = 0, 0, NS.Arrange.KeysRefresh

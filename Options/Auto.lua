@@ -3,10 +3,11 @@ local _, ns = ...
 -- luacheck: read globals CreateFrame Settings GameTooltip StaticPopup_Show C_Timer
 -- luacheck: read globals UIParent
 
--- Your Flyouts: every flyout made, in a grid (Options/Library.lua), and under it the flyouts that fill themselves:
--- an icon for each kind, picked up here and dropped on an action bar. Under them, the player's own: several kinds
--- ticked in a list make one flyout that holds them all. It was a page of its own, Automatic Flyouts; his words
--- (2026-12-10) put Your Flyouts in its place: "General, then Your Flyouts then Controller then Feedback".
+-- Automatic Flyouts: the flyouts that fill themselves, an icon for each kind, picked up here and dropped on an action
+-- bar. Under them, the player's own: several kinds ticked in a list make one flyout that holds them all.
+-- It stood under the grid of Your Flyouts from 2026-12-10, his words then: "General, then Your Flyouts then Controller
+-- then Feedback". A page of its own again after Your Flyouts (Options/Library.lua); his words (2026-12-12): "i also
+-- feel like we're burying \"Automatic Flyouts\". it used to have its own tab."
 local UI = {}
 ns.AutoUI = UI
 local Auto, Art = ns.Auto, ns.Art
@@ -20,8 +21,6 @@ local DROP_W, LINE, BUTTON_FLOOR, CHROME, NAME_H = 220, 22, 70, 20, 16
 -- the x on each of the player's own: its size, and how far past the icon's corner its middle stands
 local CLOSE, CLOSE_OUT = 18, 2
 local TEXT = {
-    page = "Your Flyouts",
-    pageIntro = "Every flyout you have made. Drag one onto a bar button to put it on this character's bars.",
     title = "Automatic Flyouts",
     intro = "Each of these fills itself with what is in your bags, the best first, and keeps up as your bags change.",
     how = "Drag one onto an action bar. Or click it, then click a bar button.",
@@ -255,12 +254,8 @@ function UI.Build()
         line:SetText(text)
         return line
     end
-    local top = ns.OptionsRule(Line(TEXT.page, "GameFontNormalLarge"))
-    local pageIntro = Line(TEXT.pageIntro, "GameFontHighlight", top, GAP)
-    local grid = ns.LibraryUI.Build(content, pageIntro)
-    ns.LibraryUI.Fitted = UI.Fit
-    panel.top = top
-    local head = ns.OptionsRule(Line(TEXT.title, "GameFontNormalLarge", grid, GAP * 4))
+    local head = ns.OptionsRule(Line(TEXT.title, "GameFontNormalLarge"))
+    panel.top = head
     local shown, spells = Auto.Shown(), false
     for _, kind in ipairs(shown) do spells = spells or kind.flyouts ~= nil end
     local intro = Line(spells and (TEXT.intro .. " " .. TEXT.spells) or TEXT.intro, "GameFontHighlight", head, GAP)
@@ -318,11 +313,10 @@ end
 
 panel = CreateFrame("Frame")
 panel:Hide()
-panel.name = TEXT.page
+panel.name = TEXT.title
 panel:SetScript("OnShow", function()
     UI.Build()
     UI.Refresh()
-    ns.LibraryUI.Refresh()
     -- measured once the game has placed the page in its window
     C_Timer.After(0, UI.Fit)
     if ns.OptionsPageShown then ns.OptionsPageShown(panel) end
@@ -332,11 +326,13 @@ panel:SetScript("OnHide", function()
 end)
 UI.panel = panel
 
--- a page of its own under the addon's, for those who want these
+-- The pages under the addon's, after General: Your Flyouts (Options/Library.lua), this one, Keybindings and the
+-- Controller page (Options/Arrange.lua), then Profiles and Feedback (Options/Profiles.lua)
+if ns.LibraryUI and ns.LibraryUI.Register then ns.LibraryUI.Register() end
 if Settings and Settings.RegisterCanvasLayoutSubcategory and ns.OptionsCategory then
-    UI.category = Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, panel, TEXT.page)
+    UI.category = Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, panel, TEXT.title)
 end
--- the Controller page after it (Options/Arrange.lua), then Profiles and Feedback (Options/Profiles.lua)
+if ns.KeysUI then ns.KeysUI.Register() end
 if ns.ControllerUI then ns.ControllerUI.Register() end
 if ns.ProfileUI and ns.ProfileUI.RegisterProfiles then ns.ProfileUI.RegisterProfiles() end
 if ns.FeedbackUI then ns.FeedbackUI.Register() end

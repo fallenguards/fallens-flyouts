@@ -38,6 +38,8 @@ local SPLIT_LINE, SPLIT_DOWN, SPLIT_GAP, SPLIT_TEXT = 2, 12, 10, 14
 local GROW = 1.25
 local TEXT = {
     keysHead = "Flyout keybindings",
+    -- the page they stand on, in the game's list of the addon's pages
+    keysPage = "Keybindings",
     clicksHead = "Keybind and clicks on a flyout's button",
     -- First on the General page, in the red of the line that answers it in a flyout's window ("For this flyout
     -- only..."): the settings here are every flyout's, and each flyout can have its own. His words (2026-12-11):
@@ -244,8 +246,12 @@ function A.FillHeld(_, root)
     end
 end
 
--- the addon's page and the Controller page, and the part of each that scrolls: what is built hangs on that
-local panel, holder, padPage, padHolder
+-- the addon's page, the Keybindings page and the Controller page, and the part of each that scrolls: what is built
+-- hangs on that
+local panel, holder, padPage, padHolder, keysPage, keysHolder
+-- The widgets of the General page and the Keybindings page, by name: one table, each page filling in its own when it
+-- is built, so that what reads them (A.Boxes, A.KeysRefresh) has them wherever they stand.
+local W = {}
 local at, held = 1, nil
 
 -- THE RESET BUTTON OF A ROW of those: what the addon ships with for the row, in the row's own words; whether the row
@@ -329,8 +335,7 @@ function A.ResetsOf(buttons)
     end
 end
 function A.Resets()
-    local w = panel and panel.arrange
-    A.ResetsOf(w and w.resets)
+    A.ResetsOf(W.resets)
 end
 
 -- the flyouts on the bars, in the order they are laid
@@ -371,15 +376,15 @@ end
 -- The keys section: a banner for each flyout on the bars, and under an open one a row for each icon.
 -- Each stands under the one before it, so the list is as long as it has to be.
 function A.KeysRefresh()
-    local w = panel and panel.arrange
-    if not (w and w.banners) then return end
+    local w = W
+    if not w.banners then return end
     local waiting = ns.Keys and ns.Keys.Waiting()
     local list = Flyouts()
     local last, drop = w.keysWait, -GAP
     local function Under(frame, down)
         frame:ClearAllPoints()
         frame:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, down)
-        frame:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)
+        frame:SetPoint("RIGHT", keysHolder, "RIGHT", -EDGE, 0)
         frame:Show()
         last = frame
     end
@@ -488,8 +493,8 @@ function A.KeysRefresh()
     end
     w.keysWait:SetText(says)
     -- what stands under the list hangs on its last line
-    w.foot:ClearAllPoints()
-    w.foot:SetPoint("TOPLEFT", last, "BOTTOMLEFT")
+    w.keysFoot:ClearAllPoints()
+    w.keysFoot:SetPoint("TOPLEFT", last, "BOTTOMLEFT")
 end
 
 -- a press on a flyout's banner opens or shuts its rows
@@ -506,8 +511,11 @@ function A.KeysOpen(flyout) return opened[flyout == "every" and EVERY or flyout]
 -- The page's boxes and its slider as the settings are now, and nothing else of the page: for a setting changed
 -- somewhere else while the page is there (the first-install window has some of the same, UI/Welcome.lua).
 function A.Boxes()
-    local w = panel and panel.arrange
-    if not w then return end
+    local w = W
+    -- (the Keybindings page's box, with that page built)
+    if w.keysShow then w.keysShow:SetChecked(F.ShowKeys()) end
+    -- the General page's, with that page built
+    if not w.ranks then return end
     w.ranks:SetChecked(F.Ranked())
     w.hide:SetChecked(F.Hiding())
     w.twice:SetChecked(F.Twice())
@@ -524,7 +532,6 @@ function A.Boxes()
     w.away:SetChecked(F.Away())
     w.other:SetChecked(F.Other())
     w.hover:SetChecked(F.Hover())
-    w.keysShow:SetChecked(F.ShowKeys())
     w.hints:SetChecked(ns.Profiles.Hints())
     -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked
     local timed = F.CloseAfter() ~= nil
@@ -536,7 +543,7 @@ function A.Boxes()
 end
 
 function A.Refresh()
-    local w = panel and panel.arrange
+    local w = ((panel and panel.arrange) or (keysPage and keysPage.arrange)) and W
     if w then
         A.KeysRefresh()
         A.Boxes()
@@ -572,7 +579,8 @@ function A.Refresh()
         local picked = held and flyout and F.Name(flyout.entries[held])
         p.status:SetText(picked and TEXT.held:format(picked) or TEXT.note)
     end
-    if w and ns.ProfileUI and ns.ProfileUI.Fit then ns.ProfileUI.Fit() end
+    if panel and panel.arrange and ns.ProfileUI and ns.ProfileUI.Fit then ns.ProfileUI.Fit() end
+    if keysPage and keysPage.arrange and ns.KeysUI then ns.KeysUI.Fit() end
     if p and ns.ControllerUI then ns.ControllerUI.Fit() end
 end
 
@@ -588,7 +596,7 @@ function A.Key(flyout, i, button, key)
         local ok, why = F.SetKey(flyout, i, nil, false)
         if not ok and why then ns.Warn(why) end
     elseif not (was and was.flyout == flyout and was.i == i) then
-        local ok, why = K.Listen(flyout, i, holder, A.Refresh, key)
+        local ok, why = K.Listen(flyout, i, keysHolder, A.Refresh, key)
         if not ok and why then ns.Warn(why) end
     end
     A.Refresh()
@@ -605,7 +613,7 @@ function A.SpotKey(i, button, key)
         local ok, why = Binds.SetPick(i, nil, nil)
         if not ok and why then ns.Warn(why) end
     elseif not (was and was.spot and was.i == i) then
-        local ok, why = K.ListenSpot(i, holder, A.Refresh, key)
+        local ok, why = K.ListenSpot(i, keysHolder, A.Refresh, key)
         if not ok and why then ns.Warn(why) end
     end
     A.Refresh()
@@ -703,7 +711,7 @@ end
 
 -- a flyout's banner: the game's own section art, with the flyout's picture before its name
 function Banner()
-    local banner = CreateFrame("Button", nil, holder)
+    local banner = CreateFrame("Button", nil, keysHolder)
     banner:Hide()
     banner:SetHeight(BANNER_H)
     banner.left = banner:CreateTexture(nil, "BACKGROUND")
@@ -729,7 +737,7 @@ end
 
 -- what sets the flyouts' own bars off from the bar of every flyout's spots: a line across, and a heading under it
 function Split()
-    local split = CreateFrame("Frame", nil, holder)
+    local split = CreateFrame("Frame", nil, keysHolder)
     split:Hide()
     split:SetHeight(SPLIT_LINE + SPLIT_GAP + SPLIT_TEXT)
     split.line = split:CreateTexture(nil, "ARTWORK")
@@ -746,7 +754,7 @@ end
 
 -- a row under a banner: an icon's picture and name, and its key as the game's own key button
 function Row(banner, i)
-    local row = CreateFrame("Frame", nil, holder)
+    local row = CreateFrame("Frame", nil, keysHolder)
     row:Hide()
     row:SetHeight(ROW_H)
     row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -806,8 +814,7 @@ end
 -- page is drawn anew for it: the whole page drawn at each tick was part of a hitch at each. His words
 -- (2026-12-08): "why stutter so much when change setting".
 local function Shows(name, on)
-    local w = panel and panel.arrange
-    if w and w[name] then w[name]:SetChecked(on) end
+    if W[name] then W[name]:SetChecked(on) end
     -- the first-install window, if it is up, has some of the same boxes
     if ns.Welcome then ns.Welcome.Sync() end
 end
@@ -834,8 +841,8 @@ end
 -- a flyout left open closes by itself after the slider's time, in seconds (the slider moves only with its box
 -- ticked: A.CloseOn)
 function A.Close(seconds)
-    local w = panel and panel.arrange
-    if w and w.syncing then return end
+    local w = W
+    if w.syncing then return end
     local ok, why = F.SetCloseAfter(seconds)
     if ok then
         -- the first-install window, if it is up, has the same slider
@@ -845,7 +852,7 @@ function A.Close(seconds)
     -- refused (in a fight): it says why, and the slider goes back to the time that is set. Nothing else on the
     -- page turns on this setting, so the page is not drawn anew at each step of the slider.
     if why then ns.Warn(why) end
-    if not w then return end
+    if not w.close then return end
     w.syncing = true
     w.close:SetValue(F.CloseTime())
     w.syncing = nil
@@ -1063,11 +1070,11 @@ function A.BuildClicks(page, scrolled)
 end
 
 -- On the addon's page, under the size: General, the settings for every flyout; what opens and shuts a flyout, under
--- a heading of its own; then the keys of each flyout.
+-- a heading of its own. (The keys of each flyout are on the Keybindings page: A.BuildKeys.)
 function A.Build(page, above, scrolled)
     if page.arrange then return end
     panel, holder = page, scrolled or page
-    local w = {}
+    local w = W
     local general = Head(holder, TEXT.general, above, -GAP * 3)
     -- Two columns at fixed places, each row a pair on one subject: the second column starts past the widest
     -- box and words of the first, measured at this client's size of text, so every row lines up.
@@ -1138,31 +1145,51 @@ function A.Build(page, above, scrolled)
     local top = page.clicksPart or {}
     w.clicks, w.clickLabels, w.clicksHead, w.each = top.clicks or {}, top.labels or {}, top.head, top.each
     w.resets = top.resets or {}
-    -- Flyout keybindings, under the slider: at the box's edge, as far down as the slider reaches
-    local keysHead = Head(holder, TEXT.keysHead, w.closeOn, -(GAP * 2.5 + (w.close:GetHeight() or 0)))
-    w.keysNote = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    -- the page ends under the slider, as far down as it reaches
+    w.foot = CreateFrame("Frame", nil, holder)
+    w.foot:SetSize(FOOT, FOOT)
+    w.foot:SetPoint("TOPLEFT", w.closeOn, "BOTTOMLEFT", 0, -(w.close:GetHeight() or 0))
+    panel.arrange = w
+    Watch()
+    A.Refresh()
+end
+
+-- THE KEYBINDINGS PAGE: the keys that pick each flyout's icons, a page of its own after Automatic Flyouts, as the game
+-- keeps its own Keybindings apart from its options. They stood under General's settings. His words (2026-12-12): "i
+-- feel like we should have an extra tab here solely for \"Keybindings\" to put the flyout keybindings section in.
+-- since those aren't really settings? idk"
+function A.BuildKeys(page, scrolled)
+    if page.arrange then return end
+    keysPage, keysHolder = page, scrolled or page
+    local w = W
+    local keysHead = keysHolder:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    keysHead:SetPoint("TOPLEFT", keysHolder, "TOPLEFT", EDGE, -EDGE)
+    keysHead:SetText(TEXT.keysHead)
+    ns.OptionsRule(keysHead)
+    w.keysHead = keysHead
+    w.keysNote = keysHolder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     w.keysNote:SetPoint("TOPLEFT", keysHead, "BOTTOMLEFT", 0, -GAP)
-    w.keysNote:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)
+    w.keysNote:SetPoint("RIGHT", keysHolder, "RIGHT", -EDGE, 0)
     w.keysNote:SetJustifyH("LEFT")
     w.keysNote:SetText(TEXT.keysNote)
     -- whether the icons show their keys: a box of the keys' own group, under its words and over the list
-    w.keysShow = Check(holder, TEXT.keysShow, TEXT.keysShowTip, A.KeysShow, nil, w.keysNote)
+    w.keysShow = Check(keysHolder, TEXT.keysShow, TEXT.keysShowTip, A.KeysShow, nil, w.keysNote)
     w.keysShow:ClearAllPoints()
     w.keysShow:SetPoint("TOPLEFT", w.keysNote, "BOTTOMLEFT", 0, -GAP / 2)
-    w.keysWait = holder:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    w.keysWait = keysHolder:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     w.keysWait:SetPoint("TOPLEFT", w.keysShow, "BOTTOMLEFT", 0, -GAP / 2)
-    w.keysWait:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)
+    w.keysWait:SetPoint("RIGHT", keysHolder, "RIGHT", -EDGE, 0)
     w.keysWait:SetHeight(WAIT_H)
     w.keysWait:SetJustifyH("LEFT")
     w.keysWait:SetWordWrap(false)
     -- a banner for each flyout, made as there are flyouts (A.KeysRefresh); the page ends under its last line
     w.banners = {}
-    w.foot = CreateFrame("Frame", nil, holder)
-    w.foot:SetSize(FOOT, FOOT)
-    w.foot:SetPoint("TOPLEFT", w.keysWait, "BOTTOMLEFT")
+    w.keysFoot = CreateFrame("Frame", nil, keysHolder)
+    w.keysFoot:SetSize(FOOT, FOOT)
+    w.keysFoot:SetPoint("TOPLEFT", w.keysWait, "BOTTOMLEFT")
     -- the page put away ends a wait for a key
-    holder:HookScript("OnHide", function() if ns.Keys then ns.Keys.Stop() end end)
-    panel.arrange = w
+    keysHolder:HookScript("OnHide", function() if ns.Keys then ns.Keys.Stop() end end)
+    page.arrange = w
     Watch()
     A.Refresh()
 end
@@ -1258,6 +1285,45 @@ do
     function UI.Register()
         if Settings and Settings.RegisterCanvasLayoutSubcategory and ns.OptionsCategory then
             Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, page, TEXT.pad)
+        end
+    end
+
+    page:SetScript("OnShow", function()
+        UI.Build()
+        A.Refresh()
+        -- measured once the game has placed the page in its window
+        C_Timer.After(0, UI.Fit)
+        if ns.OptionsPageShown then ns.OptionsPageShown(page) end
+    end)
+    page:SetScript("OnHide", function()
+        if ns.OptionsPageHidden then ns.OptionsPageHidden() end
+    end)
+end
+
+-- The Keybindings page (A.BuildKeys), listed by Options/Auto.lua after Automatic Flyouts and before Controller.
+do
+    local UI = {}
+    ns.KeysUI = UI
+    local page = CreateFrame("Frame")
+    page:Hide()
+    page.name = TEXT.keysPage
+    UI.panel = page
+
+    function UI.Build()
+        if page.built then return end
+        ns.Start()
+        A.BuildKeys(page, ns.OptionsScroller(page))
+        page.built = true
+    end
+
+    -- it scrolls as far as the last line of its list
+    function UI.Fit()
+        if page.built then ns.OptionsFit(page, page.arrange and page.arrange.keysFoot) end
+    end
+
+    function UI.Register()
+        if Settings and Settings.RegisterCanvasLayoutSubcategory and ns.OptionsCategory then
+            UI.category = Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, page, TEXT.keysPage)
         end
     end
 
