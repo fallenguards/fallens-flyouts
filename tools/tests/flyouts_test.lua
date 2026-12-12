@@ -2519,7 +2519,8 @@ do
         local keys = NS.KeysUI.panel.arrange
         local head = keys and keys.keysHead
         local onKeys = head ~= nil and head.text == "Flyout keybindings" and head.points[1][2] ~= nil
-            and keys.keysNote.points[1][2] == head and keys.keysShow.point[2] == keys.keysNote
+            and keys.keysNote.points[1][2] == head and keys.bind.point[2] == keys.keysNote
+            and keys.keysShow.point[2] == keys.bind
             and keys.banners ~= nil and keys.keysFoot ~= nil
         local general = NS.ProfileUI.panel.arrange
         local foot = general and general.foot
@@ -8429,7 +8430,7 @@ do
     -- (the keybind and click rows: five of them, 30 apart, with half the gap over and under them)
     local holds = up.each:GetStringHeight() + 12 + up.clicksHead:GetStringHeight() + 6 + 5 * 30 + 6
         + up.closingHead:GetStringHeight() + 3 + up.hover:GetHeight()
-        + up.away:GetHeight() + up.other:GetHeight()
+        + up.away:GetHeight() + up.other:GetHeight() + up.keep:GetHeight()
         + up.waitOn:GetHeight() + up.wait:GetHeight() + 12 + up.buttonsHead:GetStringHeight() + 3
         + up.last:GetHeight() + 12 + up.presetsHead:GetStringHeight() + 6 + up.auto:GetStringHeight() + 12
         + NS.Art.ICON + 16 + 6 + up.own:GetStringHeight() + 12
@@ -8467,10 +8468,11 @@ do
     check(up.hover:GetParent() == up.optional and up.away:GetParent() == up.optional
         and up.wait:GetParent() == up.optional and up.hover.point[2] == up.closingHead
         and up.hover.words.text == "Open a flyout on mouseover" and up.away.point[2] == up.hover
-        and up.other.point[2] == up.away and up.waitOn.point[2] == up.other
+        and up.other.point[2] == up.away and up.keep.point[2] == up.other and up.waitOn.point[2] == up.keep
+        and up.keep.words.text == "Keep a flyout open after casting from it"
         and up.wait.point[2] == up.waitOn and up.wait.point[4] > 0,
-        "under its heading opening on mouseover first, then the three boxes for what shuts one, one under the other, "
-        .. "and under the last, in from it, its slider")
+        "under its heading opening on mouseover first, then the four boxes for what shuts one or keeps it open, one "
+        .. "under the other, and under the last, in from it, its slider")
     check(up.away.words.text == "Click elsewhere to shut a flyout"
         and up.other.words.text == "Press another ability's key to shut a flyout"
         and up.waitOn.words.text == "Close a flyout left open"
@@ -10407,10 +10409,12 @@ do
     for _, name in ipairs({ "ranks", "hide", "twice", "last", "hints" }) do
         if w[name].point[2] == w.closing then check(false, "General's box " .. name .. " stands under General") end
     end
-    -- the icons' keys shown or not: a box of the keys' own group, under its words and over the list's line
-    check(w.keysShow ~= nil and w.keysShow.point[2] == w.keysNote and x(w.keysShow) == 0
-        and w.keysWait.points[1][2] == w.keysShow,
-        "the box for the icons' keys stands in Flyout keybindings, under its words and over the list")
+    -- the icons given keys or not, and shown or not: boxes of the keys' own group, under its words and over the list's
+    -- line
+    check(w.bind ~= nil and w.bind.point[2] == w.keysNote and x(w.bind) == 0 and w.keysShow ~= nil
+        and w.keysShow.point[2] == w.bind and x(w.keysShow) == 0 and w.keysWait.points[1][2] == w.keysShow
+        and w.bind.words.text == "Automatically keybind flyouts",
+        "the boxes for the icons' keys stand in Flyout keybindings, under its words and over the list")
 end
 
 print("a flyout left open closes by itself after the time set: by its key as by a click, in a fight as out of one")
@@ -14083,7 +14087,8 @@ do
     local labels = {}
     for _, spec in ipairs(Icon.SET_SPECS) do labels[#labels + 1] = adv.labels[spec.key].text end
     check(table.concat(labels, " | ") == "On mouseover: | Its key again: | Click elsewhere: | Another ability's key: | "
-        .. "Left open: | Size: | Background: | Keys on icons: | Items I have none of: | Spell ranks: | "
+        .. "Left open: | Casting from it: | Size: | Background: | Automatic keybinds: | Keys on icons: | "
+        .. "Items I have none of: | Spell ranks: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | Mouse wheel action:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
@@ -14768,6 +14773,216 @@ do
     W.noTemplate = nil
     boot()
     flushAll()
+end
+
+do
+-- the same start for the two below: a flyout of three on button 9, none open, nothing carried, the settings as shipped
+local KEEP_BIND = {}
+function KEEP_BIND.Start()
+    local F = NS.Flyouts
+    W.placed = W.placed or {}
+    W.base["9"] = "ACTIONBUTTON9"
+    W.combat = false
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    W.placed[9] = 9801
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    F.Apply()
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    for _, id in ipairs({ 9802, 9803 }) do stack("ActionButton9", id) end
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    return F.At("ActionButton9")
+end
+function KEEP_BIND.Fight(on)
+    if on then
+        W.guard = true
+        fire("PLAYER_REGEN_DISABLED")
+        W.combat = true
+        flushAll()
+    else
+        W.combat = false
+        fire("PLAYER_REGEN_ENABLED")
+        for _ = 1, 6 do flushAll() end
+        W.guard = nil
+    end
+end
+-- whether a key is an icon's of this flyout while it is open
+function KEEP_BIND.Icons(unit, key)
+    return GetBindingAction(key, true):find("FallensFlyoutsEntry" .. unit.index .. "_", 1, true) ~= nil
+end
+
+print("with \"Keep a flyout open after casting from it\" on, a cast leaves it open with its keys, by key, by the mouse, "
+    .. "with its key held and in a fight; its key shuts it")
+do
+    -- A player's comment on CurseForge (2026-12-11): "I've selected \"Click elsewhere to shut a flyout\"... I've put 6
+    -- buffs into one flyout but the flyout closes each time I apply a buff... I was hoping to be able to open a
+    -- flyout.. apply all buffs then close it by clicking elsewhere". His words (2026-12-12): "and yes keep a flyout
+    -- open after casting from it".
+    local F = NS.Flyouts
+    local flyout, unit = KEEP_BIND.Start()
+    check(flyout ~= nil and not F.Keep() and root().attrs["keep" .. unit.index] == nil,
+        "off as shipped: the combat code is told nothing of it")
+    tap("9")
+    local casts = #W.casts
+    tap("2")
+    check(#W.casts == casts + 1 and not unit.menu:IsShown() and not KEEP_BIND.Icons(unit, "2"),
+        "off, a cast from it shuts it and gives its keys back")
+    -- turned on from its box on the General page
+    NS.ProfileUI.Build()
+    local w = NS.ProfileUI.panel.arrange
+    w.keep.checked = true
+    w.keep.scripts.OnClick(w.keep)
+    check(F.Keep() and w.keep:GetChecked() and root().attrs["keep" .. unit.index] == true
+        and w.keep.point[2] == w.closing and w.keep.words.text == "Keep a flyout open after casting from it",
+        "ticked under Opening and closing a flyout, it is on, and the combat code is told so for each flyout")
+    for _, fight in ipairs({ false, true }) do
+        flyout, unit = F.At("ActionButton9")
+        if fight then KEEP_BIND.Fight(true) end
+        tap("9")
+        casts = #W.casts
+        tap("2")
+        local byKey = #W.casts == casts + 1 and unit.menu:IsShown() and KEEP_BIND.Icons(unit, "3")
+        mouse(entry(unit.index, 3))
+        local byMouse = #W.casts == casts + 2 and unit.menu:IsShown() and KEEP_BIND.Icons(unit, "2")
+        tap("9")
+        local shut = not unit.menu:IsShown() and not KEEP_BIND.Icons(unit, "2")
+        check(byKey and byMouse and shut, ("%s a cast by its key and one by the mouse each leave it open with its "
+            .. "keys its icons'; its own key shuts it (%s, %s, %s)"):format(fight and "in a fight" or "out of a fight",
+            tostring(byKey), tostring(byMouse), tostring(shut)))
+        if fight then KEEP_BIND.Fight(false) end
+    end
+    -- its key held: a cast while it is down, and let go, it stays open
+    flyout, unit = F.At("ActionButton9")
+    press("9")
+    casts = #W.casts
+    tap("2")
+    release("9")
+    local held = #W.casts == casts + 1 and unit.menu:IsShown() and KEEP_BIND.Icons(unit, "2")
+    tap("9")
+    check(held and not unit.menu:IsShown(), "its key held, a cast from it and the key let go leave it open; pressed "
+        .. "again, it shuts")
+    -- with "Press a flyout's key again for the last one used" on too: its key pressed again casts the one just cast,
+    -- and it stays open; Escape shuts it
+    F.SetTwice(true)
+    tap("9")
+    tap("2")
+    mouse(entry(unit.index, 3))
+    local third = W.casts[#W.casts]
+    casts = #W.casts
+    tap("9")
+    local again = #W.casts == casts + 1 and W.casts[#W.casts] == third and unit.menu:IsShown()
+    tap("ESCAPE")
+    check(again and not unit.menu:IsShown(), "with its key pressed again for the last one used, that casts the one "
+        .. "just cast and it stays open; Escape shuts it: " .. tostring(third) .. ", " .. tostring(W.casts[#W.casts]))
+    F.SetTwice(false)
+    -- off for this flyout alone, in its window
+    check(F.SetSets(flyout, { keep = false }) and root().attrs["keep" .. unit.index] == nil and not F.Keep(flyout),
+        "off for this flyout alone, the combat code is told so for it")
+    tap("9")
+    casts = #W.casts
+    tap("2")
+    check(#W.casts == casts + 1 and not unit.menu:IsShown(), "and a cast from it shuts it again")
+    F.SetSets(flyout, { keep = F.DEFAULT })
+    w.keep.checked = false
+    w.keep.scripts.OnClick(w.keep)
+    check(not F.Keep() and root().attrs["keep" .. unit.index] == nil, "unticked, it is off again")
+end
+
+print("with \"Automatically keybind flyouts\" off, an open flyout's icons take no keys, a controller's buttons still "
+    .. "pick them, and their keys are grayed where they are set")
+do
+    -- A player's comment on CurseForge (2026-12-11): "Could you make it so keybinds are a toggle for flyouts? I really
+    -- only want this for abilities that dont need keybinds." His words (2026-12-12): "maybe they mean the binds that
+    -- are auto-created. like we could have a toggle to not automatically bind at all i guess", and "i don't like
+    -- negative-wording toggles though. so it should be more like \"Automatically keybind flyouts\", enabled by
+    -- default, but you can turn it off."
+    local F = NS.Flyouts
+    local flyout, unit = KEEP_BIND.Start()
+    local function keys(only)
+        local out = {}
+        for k = 1, root().attrs["pkeys" .. unit.index] or 0 do
+            local key = root().attrs["pkey" .. unit.index .. "_" .. k]
+            local pad = key:find("PAD", 1, true) ~= nil
+            if (only == "pad") == pad then out[#out + 1] = key end
+        end
+        return out
+    end
+    check(F.Bind() and #keys("key") > 0 and #keys("pad") > 0, "on as shipped: its icons take keys and pad buttons")
+    NS.ProfileUI.Build()
+    NS.KeysUI.Build()
+    NS.Arrange.Refresh()
+    local w = NS.KeysUI.panel.arrange
+    w.bind.checked = false
+    w.bind.scripts.OnClick(w.bind)
+    flyout, unit = F.At("ActionButton9")
+    check(not F.Bind() and not w.bind:GetChecked() and #keys("key") == 0 and #keys("pad") > 0,
+        "unticked on the Keybindings page: its icons are given no keys, only a controller's buttons")
+    for _, fight in ipairs({ false, true }) do
+        if fight then KEEP_BIND.Fight(true) end
+        tap("9")
+        local open = unit.menu:IsShown()
+        local game = GetBindingAction("2", true) == "ACTIONBUTTON2" and not KEEP_BIND.Icons(unit, "2")
+        local label = entry(unit.index, 2).key.text
+        local casts = #W.casts
+        tap("2")
+        local own = W.casts[#W.casts] == "bar:ACTIONBUTTON2" and #W.casts == casts + 1 and unit.menu:IsShown()
+        local picks = KEEP_BIND.Icons(unit, keys("pad")[1] or "none")
+        tap("9")
+        check(open and game and label == "" and own and picks and not unit.menu:IsShown(),
+            ("%s it opens with its key, 2 stays the bar's own and does what it does with the flyout open, its icon "
+            .. "shows no key, a pad button still picks, and its key shuts it (%s, %s, %q, %s, %s)"):format(
+            fight and "in a fight" or "out of a fight", tostring(open), tostring(game), tostring(label), tostring(own),
+            tostring(picks)))
+        if fight then KEEP_BIND.Fight(false) end
+    end
+    -- its keys on the Keybindings page, and in its window, grayed with why in red; Show keys stays in use (it is for a
+    -- controller's symbols too)
+    if not NS.Arrange.KeysOpen(flyout) then NS.Arrange.KeysToggle(flyout) end
+    local banner
+    for _, one in ipairs(w.banners) do
+        if one:IsShown() and one.flyout == flyout then banner = one end
+    end
+    local row = banner and banner.rows[1]
+    check(row ~= nil and not row.key:IsEnabled() and row.key.warn == 'Needs "Automatically keybind flyouts".'
+        and w.keysShow:IsEnabled(), "on the Keybindings page its keys are grayed, saying why in red")
+    NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+    local adv = NS.Icon.advanced
+    local grayed = not adv.keys[1]:IsEnabled()
+    W.tipLines = nil
+    adv.keys[1].scripts.OnEnter(adv.keys[1])
+    local why = false
+    for _, line in ipairs(W.tipLines or {}) do
+        if line[1] == 'Off while "Automatic keybinds" is off for this flyout.' then why = true end
+    end
+    -- on for this flyout alone, from its window's row
+    local bindRow = adv.sets.bind
+    check(grayed and why and bindRow ~= nil and adv.labels.bind.text == "Automatic keybinds:",
+        "in its window its icons' keys are grayed, saying why, and it has a row of its own for the setting")
+    NS.Icon.PickSet({ spec = NS.Icon.SET_SPECS[9], value = true })
+    flyout, unit = F.At("ActionButton9")
+    tap("9")
+    local back = KEEP_BIND.Icons(unit, "2") and #keys("key") > 0 and entry(unit.index, 2).key.text == "2"
+    tap("9")
+    NS.Arrange.Refresh()
+    row = banner.rows[1]
+    check(NS.Icon.SET_SPECS[9].key == "bind" and F.Bind(flyout) and back and adv.keys[1]:IsEnabled()
+        and row.key:IsEnabled() and row.key.warn == nil,
+        "on for this flyout alone, its icons take their keys again, shown on them, and its keys are in use again")
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    F.SetSets(flyout, { bind = F.DEFAULT })
+    w.bind.checked = true
+    w.bind.scripts.OnClick(w.bind)
+    flyout, unit = F.At("ActionButton9")
+    check(F.Bind() and #keys("key") > 0, "ticked again, every flyout's icons take keys")
+end
 end
 
 for _, file in ipairs(tocFiles()) do

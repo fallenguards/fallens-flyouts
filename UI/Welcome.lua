@@ -265,6 +265,8 @@ local function Build()
     frame.away:SetPoint("TOPLEFT", frame.hover, "BOTTOMLEFT")
     frame.other = Box(words.other, words.otherTip, F.SetOther)
     frame.other:SetPoint("TOPLEFT", frame.away, "BOTTOMLEFT")
+    frame.keep = Box(words.keep, words.keepTip, F.SetKeep)
+    frame.keep:SetPoint("TOPLEFT", frame.other, "BOTTOMLEFT")
     -- A flyout left open: a box as the other two, and under it, in from it, the slider for its time, which moves
     -- only while the box is ticked (W.Sync). It was the slider alone under its own name, and that name stood there
     -- lettered as the headings are. His words (2026-12-08): "why the hell is \"close a flyout left open\" its own
@@ -273,7 +275,7 @@ local function Build()
     frame.waitOn = Box(words.close, words.closeTip, function(on)
         return F.SetCloseAfter(on and F.CloseTime() or 0)
     end)
-    frame.waitOn:SetPoint("TOPLEFT", frame.other, "BOTTOMLEFT")
+    frame.waitOn:SetPoint("TOPLEFT", frame.keep, "BOTTOMLEFT")
     -- (frame.wait: frame.close is the window's own x)
     local unnamed
     frame.wait, unnamed = ns.OptionsSlider(optional, "", 1, F.WAIT_HIGH, 1, function(seconds)
@@ -351,7 +353,8 @@ local function Fit()
     local holds = Tall(frame.each) + GAP + Tall(frame.clicksHead) + frame.clicksTall
         + Tall(frame.closingHead) + GAP / 4 + (frame.hover:GetHeight() or 0)
         + (frame.away:GetHeight() or 0)
-        + (frame.other:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0) + (frame.wait:GetHeight() or 0)
+        + (frame.other:GetHeight() or 0) + (frame.keep:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0)
+        + (frame.wait:GetHeight() or 0)
         + GAP + Tall(frame.buttonsHead) + GAP / 4 + (frame.last:GetHeight() or 0)
         + GAP + Tall(frame.presetsHead) + GAP / 2 + Tall(frame.auto) + GAP + Art.ICON + NAME_H
         + GAP / 2 + Tall(frame.own)
@@ -414,6 +417,7 @@ function W.Sync()
     frame.hover:SetChecked(F.Hover())
     frame.away:SetChecked(F.Away())
     frame.other:SetChecked(F.Other())
+    frame.keep:SetChecked(F.Keep())
     -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked
     local timed = F.CloseAfter() ~= nil
     frame.waitOn:SetChecked(timed)

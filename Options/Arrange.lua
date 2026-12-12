@@ -81,6 +81,18 @@ local TEXT = {
     keyOwn = "This is the icon's own key in this flyout.",
     keySpot = "This is the key of its spot, the same in every flyout.",
     -- A player's ask (issue 3): "a way to not display the keybinds in the flyouts to gain legibility"
+    -- A player's comment on CurseForge (2026-12-11): "Could you make it so keybinds are a toggle for flyouts? I
+    -- really only want this for abilities that dont need keybinds." His words (2026-12-12): "maybe they mean the binds
+    -- that are auto-created. like we could have a toggle to not automatically bind at all i guess", and "i don't like
+    -- negative-wording toggles though. so it should be more like \"Automatically keybind flyouts\", enabled by default,
+    -- but you can turn it off."
+    bind = "Automatically keybind flyouts",
+    bindTip = "While a flyout is open, its icons are picked with the keys under Default flyout binds, or keys of their "
+        .. "own. Off, they are picked with the mouse, and those keys keep their usual use. In gamepad mode the "
+        .. "controller's buttons still pick them.",
+    -- why a key's row is out of use: the setting off for every flyout, or for this one in its window
+    bindNeeds = "Needs \"Automatically keybind flyouts\".",
+    bindOwn = "\"Automatic keybinds\" is off for this flyout, in its window's \"Settings (this flyout)\".",
     keysShow = "Show keys on flyout icons",
     keysShowTip = "Each icon of an open flyout shows the key that picks it, or its controller button. Off, the "
         .. "keys still pick the icons. Quick Keybind Mode shows them all the same.",
@@ -152,6 +164,13 @@ local TEXT = {
     closeTip = "An open flyout closes by itself when nothing is picked from it for the time set. The mouse over "
         .. "the flyout, or its key held down, keeps it open.",
     seconds = "%d sec",
+    -- A player's comment on CurseForge (2026-12-11): "I've selected \"Click elsewhere to shut a flyout\"... I've
+    -- put 6 buffs into one flyout but the flyout closes each time I apply a buff... I was hoping to be able to open
+    -- a flyout.. apply all buffs then close it by clicking elsewhere". His words (2026-12-12): "and yes keep a
+    -- flyout open after casting from it".
+    keep = "Keep a flyout open after casting from it",
+    keepTip = "Casting from an open flyout leaves it open, so you can cast several in a row. Its keybind, a click on "
+        .. "its button, or Escape closes it, as do the other closing settings that are on.",
     away = "Click elsewhere to shut a flyout",
     awayTip = "With a flyout open, a left or right click anywhere off it shuts it, and the click still does what "
         .. "it would. In combat, that one click on the game world targets what is under the mouse (left) or turns "
@@ -425,6 +444,7 @@ function A.KeysRefresh()
             local listening = waiting ~= nil and waiting.spot == true and waiting.i == i
             row.key:SetText(listening and TEXT.keyPress or KeyName(key or F.KEYS[i], pad or F.PADS[i]))
             row.key.tip = TEXT.spotTip:format(KeyName(F.KEYS[i], F.PADS[i]))
+            A.KeyUsable(row.key, F.AnyOn(F.Bind), TEXT.bindNeeds)
             row.key.waiting = listening
             if row.key.SetSelected then row.key:SetSelected(listening) end
             Under(row, i == 1 and -ROW_TOP or 0)
@@ -463,6 +483,7 @@ function A.KeysRefresh()
                 local listening = waiting ~= nil and waiting.flyout == flyout and waiting.i == i
                 row.key:SetText(listening and TEXT.keyPress or KeyName(key, pad))
                 row.key.tip = TEXT.keyTip .. "\n" .. (own and TEXT.keyOwn or TEXT.keySpot)
+                A.KeyUsable(row.key, F.Bind(flyout), F.Own(flyout, "bind") == false and TEXT.bindOwn or TEXT.bindNeeds)
                 -- lit as the game lights a key it is waiting to be given
                 row.key.waiting = listening
                 if row.key.SetSelected then row.key:SetSelected(listening) end
@@ -497,6 +518,15 @@ function A.KeysRefresh()
     w.keysFoot:SetPoint("TOPLEFT", last, "BOTTOMLEFT")
 end
 
+-- A key's button in use, or grayed with why in red in its tip: with "Automatically keybind flyouts" off (`bound`)
+-- its icons take no keys, but in gamepad mode the controller's buttons still pick them, and are set here.
+function A.KeyUsable(button, bound, why)
+    local on = bound or F.PadInUse()
+    button:SetEnabled(on)
+    button.warn = not on and why or nil
+    if button.SetMotionScriptsWhileDisabled then button:SetMotionScriptsWhileDisabled(true) end
+end
+
 -- a press on a flyout's banner opens or shuts its rows
 function A.KeysToggle(flyout)
     if not flyout then return end
@@ -512,7 +542,8 @@ function A.KeysOpen(flyout) return opened[flyout == "every" and EVERY or flyout]
 -- somewhere else while the page is there (the first-install window has some of the same, UI/Welcome.lua).
 function A.Boxes()
     local w = W
-    -- (the Keybindings page's box, with that page built)
+    -- (the Keybindings page's boxes, with that page built)
+    if w.bind then w.bind:SetChecked(F.Bind()) end
     if w.keysShow then w.keysShow:SetChecked(F.ShowKeys()) end
     -- the General page's, with that page built
     if not w.ranks then return end
@@ -532,6 +563,7 @@ function A.Boxes()
     w.away:SetChecked(F.Away())
     w.other:SetChecked(F.Other())
     w.hover:SetChecked(F.Hover())
+    w.keep:SetChecked(F.Keep())
     w.hints:SetChecked(ns.Profiles.Hints())
     -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked
     local timed = F.CloseAfter() ~= nil
@@ -895,6 +927,21 @@ function A.Wheel(on)
     A.Boxes()
 end
 
+-- a flyout stays open after a cast from it, or shuts as the game's own do
+function A.Keep(on)
+    local ok, why = F.SetKeep(on)
+    if not ok and why then ns.Warn(why) end
+    Shows("keep", F.Keep())
+end
+
+-- the icons of an open flyout take keys, or only the mouse and a controller's buttons pick them: the rows of keys go
+-- in or out of use with it
+function A.Bind(on)
+    local ok, why = F.SetBind(on)
+    if not ok and why then ns.Warn(why) end
+    A.Refresh()
+end
+
 -- the icons of an open flyout show their keys, or none
 function A.KeysShow(on)
     F.SetShowKeys(on)
@@ -1093,8 +1140,8 @@ function A.Build(page, above, scrolled)
             -- what opens a flyout first, then what shuts it
             { { "hover", TEXT.hover, TEXT.hoverTip, A.Hover } },
             { { "away", TEXT.away, TEXT.awayTip, A.Away }, { "other", TEXT.other, TEXT.otherTip, A.Other } },
-            -- the box for a flyout left open; its slider stands beside it, in the second column (further down)
-            { { "closeOn", TEXT.close, TEXT.closeTip, A.CloseOn } },
+            -- the box for a flyout left open, its slider under it (further down); beside it, a flyout kept open
+            { { "closeOn", TEXT.close, TEXT.closeTip, A.CloseOn }, { "keep", TEXT.keep, TEXT.keepTip, A.Keep } },
         } },
     }
     local cells, widest = {}, 0
@@ -1172,10 +1219,12 @@ function A.BuildKeys(page, scrolled)
     w.keysNote:SetPoint("RIGHT", keysHolder, "RIGHT", -EDGE, 0)
     w.keysNote:SetJustifyH("LEFT")
     w.keysNote:SetText(TEXT.keysNote)
-    -- whether the icons show their keys: a box of the keys' own group, under its words and over the list
-    w.keysShow = Check(keysHolder, TEXT.keysShow, TEXT.keysShowTip, A.KeysShow, nil, w.keysNote)
-    w.keysShow:ClearAllPoints()
-    w.keysShow:SetPoint("TOPLEFT", w.keysNote, "BOTTOMLEFT", 0, -GAP / 2)
+    -- whether the icons take keys, then whether they show them: boxes of the keys' own group, under its words and
+    -- over the list
+    w.bind = Check(keysHolder, TEXT.bind, TEXT.bindTip, A.Bind, nil, w.keysNote)
+    w.bind:ClearAllPoints()
+    w.bind:SetPoint("TOPLEFT", w.keysNote, "BOTTOMLEFT", 0, -GAP / 2)
+    w.keysShow = Check(keysHolder, TEXT.keysShow, TEXT.keysShowTip, A.KeysShow, nil, w.bind)
     w.keysWait = keysHolder:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     w.keysWait:SetPoint("TOPLEFT", w.keysShow, "BOTTOMLEFT", 0, -GAP / 2)
     w.keysWait:SetPoint("RIGHT", keysHolder, "RIGHT", -EDGE, 0)

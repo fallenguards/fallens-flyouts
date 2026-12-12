@@ -141,6 +141,12 @@ local TEXT = {
     twiceShuts = "Shuts it",
     twiceLast = "Casts the last used",
     away = "Click elsewhere:",
+    keep = "Casting from it:",
+    keepShuts = "Shuts it",
+    keepOpen = "Keeps it open",
+    bind = "Automatic keybinds:",
+    -- why its icons' keys are out of use (KeysFill)
+    keysOff = "Off while \"Automatic keybinds\" is off for this flyout.",
     other = "Another ability's key:",
     close = "Left open:",
     size = "Size:",
@@ -813,17 +819,21 @@ local SET_SPECS = {
         every = function() return F.Other() end },
     { key = "close", part = 2, row = 3, words = TEXT.close, choices = SECONDS, page = "close",
         every = function() return F.CloseAfter() or 0 end },
+    { key = "keep", part = 2, row = 4, words = TEXT.keep, page = "keep",
+        choices = { { false, TEXT.keepShuts }, { true, TEXT.keepOpen } }, every = function() return F.Keep() end },
     { key = "size", part = 3, row = 3, words = TEXT.size, choices = Percents(50, 200, 10),
         name = "Flyout size", tip = "How large this flyout's icons are. 100% is the size of the game's own flyouts, "
             .. "150% that of the icons on the action bars.", at = TEXT.sizeAt, every = function() return F.Size() end },
     { key = "back", part = 3, row = 4, words = TEXT.back, choices = Percents(25, 100, 25, true),
         name = "Flyout background", tip = "How opaque the game's flyout background behind this flyout's icons is, "
             .. "or none.", at = TEXT.backAt, every = function() return F.Back() and F.BackAlpha() or 0 end },
-    { key = "keys", part = 3, row = 5, words = TEXT.keys, choices = Choices(TEXT.shown, TEXT.hidden),
+    { key = "bind", part = 3, row = 5, words = TEXT.bind, choices = Choices(), page = "bind", keysPage = true,
+        every = function() return F.Bind() end },
+    { key = "keys", part = 3, row = 6, words = TEXT.keys, choices = Choices(TEXT.shown, TEXT.hidden),
         page = "keysShow", keysPage = true, every = function() return F.ShowKeys() end },
-    { key = "hide", part = 3, row = 6, words = TEXT.hide, page = "hide",
+    { key = "hide", part = 3, row = 7, words = TEXT.hide, page = "hide",
         choices = { { false, TEXT.grayed }, { true, TEXT.hidden } }, every = function() return F.Hiding() end },
-    { key = "ranks", part = 3, row = 7, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
+    { key = "ranks", part = 3, row = 8, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
         page = "ranks", every = function() return F.Ranked() end },
     { key = "keyShown", part = 4, row = 1, words = TEXT.keyShown, name = TEXT.keyShownName, action = true,
         choices = { { false, TEXT.doesOpen }, { true, TEXT.doesCast } }, at = TEXT.clicksAt,
@@ -866,6 +876,8 @@ local function SetPicked(key, value)
     advanced.sets[key]:GenerateMenu()
     -- what its keybind does picked: the rows that go by it are in or out of use at once
     if key == "keyShown" and advanced.KeyBoxes then advanced.KeyBoxes() end
+    -- its icons given keys or none: their key buttons in or out of use at once
+    if key == "bind" and advanced.KeysFill then advanced.KeysFill() end
 end
 -- Its key pressed again casting the last one used asks first, saying in red what it costs, as its box on the settings
 -- page does (Options/Arrange.lua). His words (2026-11-24): "we need a popup warning in red text, and tooltip for it
@@ -1014,6 +1026,9 @@ local function KeysFill()
     local waiting = ns.Keys and ns.Keys.Waiting()
     -- what the icons are for, until a key is waited for
     local says = #entries > 0 and TEXT.keysHow or ""
+    -- with "Automatic keybinds" off for it, its icons take no keys: grayed, saying why, but in gamepad mode, where the
+    -- controller's buttons still pick them and are set here
+    local usable = target ~= nil and (F.Bind(target) or F.PadInUse())
     -- the part is as tall as its rows of icons
     local rows = math.max(1, math.ceil(#entries / KEYS_ROW))
     advanced.keysPart.h = HEAD_H + KEYS_DOWN + rows * KEY_SLOT + (rows - 1) * KEY_GAP + KEY_UNDER
@@ -1026,6 +1041,7 @@ local function KeysFill()
             local key, pad = F.Picked(target, i)
             local listening = waiting ~= nil and waiting.flyout == target and waiting.i == i
             button.key:SetText(ns.Arrange.KeyName(key, pad))
+            button:SetEnabled(usable)
             Mark(button, listening)
             if listening then says = ns.Arrange.TEXT.keysWait:format(F.Name(entry)) end
         end
@@ -1055,6 +1071,7 @@ local function KeyTip(self)
     GameTooltip:SetText(F.Name(self.entry))
     GameTooltip:AddLine(words.keyTip, 1, 1, 1, true)
     GameTooltip:AddLine(mine and words.keyOwn or words.keySpot, 1, 1, 1, true)
+    if not (F.Bind(target) or F.PadInUse()) then GameTooltip:AddLine(TEXT.keysOff, 1, 0.125, 0.125, true) end
     GameTooltip:Show()
 end
 
@@ -1712,12 +1729,14 @@ local function BuildParts(content)
     Set("away")
     Set("other")
     Set("close")
+    Set("keep")
 
     -- its icons: the way it opens, size, background, keys on them, items of none, ranks, and a controller's cross
     advanced.iconsHead = Head(TEXT.iconsHead)
     advanced.opensLabel, advanced.opens = Row(TEXT.opens, FillShapes, OpensTip)
     Set("size")
     Set("back")
+    Set("bind")
     Set("keys")
     Set("hide")
     Set("ranks")
@@ -1733,6 +1752,7 @@ local function BuildParts(content)
     advanced.keysWait:SetJustifyH("LEFT")
     advanced.keysWait:SetWordWrap(false)
     advanced.keys = {}
+    advanced.KeysFill = KeysFill
     for i = 1, F.MAX do
         local button = CreateFrame("Button", nil, content, "SelectorButtonTemplate")
         button.i = i
@@ -1757,6 +1777,8 @@ local function BuildParts(content)
         end)
         button:SetScript("OnEnter", KeyTip)
         button:SetScript("OnLeave", HideTip)
+        -- (out of use it still shows its tip, which says why)
+        if button.SetMotionScriptsWhileDisabled then button:SetMotionScriptsWhileDisabled(true) end
         advanced.keys[i] = button
     end
 
