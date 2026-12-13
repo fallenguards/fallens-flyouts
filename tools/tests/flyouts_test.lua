@@ -12707,6 +12707,19 @@ do
     check(next() == 9802, "a buff the player has is passed over with no friendly target: " .. tostring(next()))
     buffs("player", { 9801, 9802, 9803 })
     check(next() == 9801, "with every one of them there, the one at its place is cast again: " .. tostring(next()))
+    -- Aura data with secret parts (in or near a fight) is tested before any use.
+    do
+        local SECRET, asked = {}, {}
+        issecretvalue = function(v)
+            if v == SECRET then asked[#asked + 1] = v end
+            return v == SECRET
+        end
+        local caught = #W.caught
+        fire("UNIT_AURA", "player", { isFullUpdate = SECRET, removedAuraInstanceIDs = SECRET })
+        issecretvalue = nil
+        check(#asked >= 1 and #W.caught == caught and next() == 9801,
+            "an aura word with its parts kept secret: asked about before any use, no error, and the turn as it was")
+    end
     -- "When all are up, renew the one ending first": the one with the least time left.
     local function ending(list)
         W.buffs = { player = {} }

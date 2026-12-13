@@ -545,9 +545,17 @@ events:SetScript("OnEvent", function(_, event, a, b, c)
         end)
     elseif event == "UNIT_AURA" then
         if a ~= "player" and a ~= "target" then return end
-        -- a buff gone from the unit: one passed over for a stronger buff may be cast again
-        local gone = type(b) ~= "table" or b.isFullUpdate
-            or (b.removedAuraInstanceIDs ~= nil and #b.removedAuraInstanceIDs > 0)
+        -- A buff gone from the unit: one passed over for a stronger buff may be cast again.
+        -- Secret values (in or near a fight) are tested first and count as gone.
+        local gone = type(b) ~= "table"
+        if not gone then
+            local full, removed = b.isFullUpdate, b.removedAuraInstanceIDs
+            if issecretvalue and (issecretvalue(full) or issecretvalue(removed)) then
+                gone = true
+            else
+                gone = full == true or (type(removed) == "table" and #removed > 0)
+            end
+        end
         local on = Lands()
         if a ~= on then return end
         Each(function(unit)
