@@ -4,7 +4,7 @@ local _, ns = ...
 -- luacheck: read globals issecretvalue C_CVar C_Container GetMacroSpell GetMacroItem IsUsableItem geterrorhandler
 -- luacheck: read globals C_SpellBook Enum hooksecurefunc IsEquippedAction IsEquippedItem IsEquippableItem
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
--- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo GetBuildInfo
+-- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo GetBuildInfo GetCursorPosition
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
 -- luacheck: read globals RED_FONT_COLOR RANGE_INDICATOR UnitExists C_ActionBar IsActionInRange IsUsableAction
 -- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal IsControlKeyDown IsAltKeyDown IsShiftKeyDown
@@ -100,6 +100,84 @@ local SHUT = [[
 -- Four frames set round the mouse where it is now, with a gap of a few pixels at the mouse itself: left of it,
 -- right of it, over it and under it, out past every edge of the screen. The mouse moved onto any of them says it
 -- is free (F.AwayWrap tells of them, and F.SENSED is what is run then). On F: this file has no room for a local.
+-- The flyout's clicker (`by`, Core/Order.lua O.Clicker) told what an icon of it (`icon`) casts, as the icon is (Lay),
+-- to cast it at the clicker's click. On F: this file has no room for a local.
+F.ARM = [[
+            by:SetAttribute("ffhh", nil)
+            by:SetAttribute("unit", nil)
+            by:SetAttribute("checkselfcast", true)
+            by:SetAttribute("checkfocuscast", true)
+            by:SetAttribute("checkmouseovercast", true)
+            by:SetAttribute("type", icon:GetAttribute("type"))
+            by:SetAttribute("spell", icon:GetAttribute("spell"))
+            by:SetAttribute("item", icon:GetAttribute("item"))
+            by:SetAttribute("macro", icon:GetAttribute("macro"))
+            by:SetAttribute("toy", icon:GetAttribute("toy"))
+            by:SetAttribute("macrotext", icon:GetAttribute("macrotext"))
+            by:SetAttribute("outfit-index", icon:GetAttribute("outfit-index"))
+            by:SetAttribute("action", icon:GetAttribute("action"))
+]]
+-- Ring gesture: a ring (radial flyout off the gamepad bars, F.Style) opened by its key and held. The mouse moved
+-- from where it was at the press points at the icon that way (first at the top, then clockwise: F.CircleSpot); letting
+-- go casts it and shuts the ring. Moved less than the dead zone, or after a number pick, it acts as before: open after
+-- a tap, shut after a pick. Secure, in a fight too: a screen-wide secure frame at the ring's middle (`aimer`) reads the
+-- mouse with GetMousePosition (RestrictedFrames.lua); a turn is 4 * atan2(1, 0). The press point is kept on the root
+-- (`aimx`, `aimy`, as parts of the aimer); at the mouse, the ring's middle is there.
+F.AIM_SPAN, F.AIM_DEAD = 10000, 0.4
+-- as the key goes down and the ring opens (in SHOW: `mine`)
+F.AIM_START = [[
+    local aimer = owner:GetAttribute("aim" .. mine) and owner:GetFrameRef("aimer" .. mine)
+    if aimer then
+        local x, y = 0.5, 0.5
+        if not owner:GetAttribute("atmouse" .. mine) then x, y = aimer:GetMousePosition() end
+        owner:SetAttribute("aimx", x)
+        owner:SetAttribute("aimy", y)
+    end
+]]
+-- as the key is let go (in the opener's wrap: `mine`, `picked`): `aimed`, the icon pointed at
+F.AIM = [[
+            do
+                local aimer = not picked and owner:GetAttribute("open") == mine and owner:GetAttribute("aim" .. mine)
+                    and owner:GetFrameRef("aimer" .. mine)
+                local x0, y0 = owner:GetAttribute("aimx"), owner:GetAttribute("aimy")
+                local n = owner:GetAttribute("aimcount" .. mine) or 0
+                if aimer and x0 and y0 and n > 0 then
+                    local x, y = aimer:GetMousePosition()
+                    if x and y then
+                        local dx, dy = (x - x0) * aimer:GetWidth(), (y - y0) * aimer:GetHeight()
+                        local dead = owner:GetAttribute("aimdead" .. mine) or 0
+                        if dx * dx + dy * dy > dead * dead then
+                            local turn = atan2(1, 0) * 4
+                            local way = atan2(dx, dy)
+                            if way < 0 then way = way + turn end
+                            local at = floor(way * n / turn + 0.5) % n + 1
+                            local icon = owner:GetFrameRef("aimicon" .. mine .. "_" .. at)
+                            if icon and icon:IsShown() then aimed = icon end
+                        end
+                    end
+                end
+            end
+            if aimed then
+                local by = owner:GetFrameRef("clicker" .. mine)
+                local name = owner:GetAttribute("clickname" .. mine)
+                if by and name then
+                    local icon = aimed
+]] .. F.ARM .. [[
+                    local text = "/click " .. name
+                    if self:GetAttribute("*macrotext-ffaim") ~= text then
+                        self:SetAttribute("*type-ffaim", "macro")
+                        self:SetAttribute("*macrotext-ffaim", text)
+                    end
+                    -- the one used last, as a pick of it is (ENTRY_WRAP); and the ring shut, unless it is kept open
+                    -- after a cast (F.Keep)
+                    owner:SetAttribute("last" .. mine, aimed:GetName())
+                    if not owner:GetAttribute("keep" .. mine) then picked = true end
+                else
+                    aimed = nil
+                end
+            end
+            owner:SetAttribute("aimheld", nil)
+]]
 F.AROUND = [[
     if owner:GetAttribute("sensors") == 4 then
         local gap, far = 2, 10000
@@ -142,7 +220,14 @@ F.SPOT = [[
 -- Mode: a flyout is opened there to have keys set for its icons.
 local SHOW = [[
     owner:SetAttribute("open", mine)
+    -- a radial flyout at the mouse stands with its middle where the mouse is as it opens (F.Style), kept on the screen
+    if owner:GetAttribute("atmouse" .. mine) then
+        local ring = owner:GetFrameRef("menu" .. mine)
+        ring:ClearAllPoints()
+        ring:SetPoint("CENTER", "$cursor", 0, 0)
+    end
     owner:GetFrameRef("menu" .. mine):Show()
+]] .. F.AIM_START .. [[
     if owner:GetAttribute("away" .. mine) and not owner:GetAttribute("binding") and PlayerInCombat() then
         -- At once only where the mouse is known to be free, with no button of it held down on the world
         -- (F.AwayWrap tells why): with the mouse on the flyout's arrow or its bar button, or with a unit under
@@ -163,7 +248,10 @@ local SHOW = [[
     -- Asking runs one pass at once: it is counted as the half pass that the wait for the first real one comes to.
     -- The frame's attribute is given a value first, so that the game's setting of it at each pass is a change.
     -- Opened by the mouse moved onto its button (F.HOVER), it closes once the mouse has left it (the same passes).
-    local beat = (owner:GetAttribute("autoclose" .. mine) or (hovered == mine and owner:GetAttribute("hoverclose")))
+    -- (Not a radial flyout at the middle of the screen: the mouse leaves its button on the way to it. Opened by the
+    -- mouse, it stays open as one opened by a click.)
+    local beat = (owner:GetAttribute("autoclose" .. mine)
+        or (hovered == mine and owner:GetAttribute("hoverclose") and not owner:GetAttribute("far" .. mine)))
         and not owner:GetAttribute("binding") and owner:GetFrameRef("beat")
     if beat and RegisterUnitWatch then
         beats, beatMods = -1, nil
@@ -255,10 +343,14 @@ local BIND = [[
 local OPENER_WRAP = [[
     local mine = self:GetAttribute("ffindex")
     if not down then
+        local aimed
         if held == mine then
             held = nil
             local kept = own
             own = nil
+]] .. F.AIM .. [[
+            -- a ring set to close as its key is let go (F.RingShut): shut, whether it cast or not
+            if owner:GetAttribute("ringshut" .. mine) and owner:GetAttribute("open") == mine then picked = true end
             if picked then
                 picked = nil
 ]] .. SHUT .. BIND .. [[
@@ -266,6 +358,8 @@ local OPENER_WRAP = [[
 ]] .. BIND .. [[
             end
         end
+        -- the icon pointed at is cast by the flyout's clicker, at this release (F.AIM)
+        if aimed then return "ffaim" end
         return false
     end
     -- Open by the mouse moved onto it (F.HOVER): a click with the mouse on the arrow keeps it open, as one opened by
@@ -280,6 +374,8 @@ local OPENER_WRAP = [[
     if was ~= mine then
 ]] .. SHOW .. [[
         if button ~= "tap" then held = mine else held = nil end
+        -- (for the light on the icon pointed at while it is held, F.AimLook)
+        owner:SetAttribute("aimheld", held == mine and owner:GetAttribute("aim" .. mine) and mine or nil)
         local at = strmatch(button, "^own(%d+)$")
         own = at and owner:GetAttribute("okey" .. mine .. "_" .. at) or nil
     else
@@ -359,19 +455,7 @@ local HOST_WRAP = [[
             local last = owner:GetAttribute("showslast" .. mine) and owner:GetAttribute("last" .. mine)
             local icon = last and owner:GetFrameRef(last)
             if not icon then return end
-            by:SetAttribute("ffhh", nil)
-            by:SetAttribute("unit", nil)
-            by:SetAttribute("checkselfcast", true)
-            by:SetAttribute("checkfocuscast", true)
-            by:SetAttribute("checkmouseovercast", true)
-            by:SetAttribute("type", icon:GetAttribute("type"))
-            by:SetAttribute("spell", icon:GetAttribute("spell"))
-            by:SetAttribute("item", icon:GetAttribute("item"))
-            by:SetAttribute("macro", icon:GetAttribute("macro"))
-            by:SetAttribute("toy", icon:GetAttribute("toy"))
-            by:SetAttribute("macrotext", icon:GetAttribute("macrotext"))
-            by:SetAttribute("outfit-index", icon:GetAttribute("outfit-index"))
-            by:SetAttribute("action", icon:GetAttribute("action"))
+]] .. F.ARM .. [[
         end
         local text = "/click " .. name
         if self:GetAttribute("*macrotext-ffcast") ~= text then
@@ -1377,7 +1461,7 @@ local function Remark(unit)
         ns.Log(("marks: %s is now %.2f of the size it was laid at; its marks follow at once"):format(
             tostring(host:GetName()), unit.grown))
     end
-    Art.LayDots(unit.dots, host, unit.radial, unit.grown)
+    F.Marks(unit, host, unit.grown)
     if not unit.dots.shown then Arrow(unit) end
 end
 
@@ -2134,6 +2218,9 @@ local function EntryButton(unit, i)
     root:WrapScript(entry, "OnReceiveDrag", LAND)
     entry:HookScript("OnEnter", EntryTip)
     entry:HookScript("OnLeave", HideTip)
+    -- a ring of the gamepad look lights the icon the mouse is on, as the game's own wheel lights the one pointed at
+    entry:HookScript("OnEnter", function(self) Art.LitSpot(unit.plate, self, unit.look == "gamepad") end)
+    entry:HookScript("OnLeave", function() Art.LitSpot(unit.plate, nil, false) end)
     -- a mouse button pressed on it while its key is being set is the key (UI/Keys.lua)
     entry:HookScript("OnMouseDown", function(self, button)
         if ns.Keys then ns.Keys.Mouse(self, button) end
@@ -2201,6 +2288,28 @@ local function Unit(f)
     unit.hub:SetPoint("CENTER", menu, "CENTER")
     unit.hub:Hide()
     root:SetFrameRef("menu" .. f, menu)
+    -- Ring gesture (F.AIM): the frame the way the mouse went is read on, at the ring's middle and in its scale (Lay),
+    -- drawing nothing and taking no mouse; and the light on the icon pointed at while the key is held, the bar button's
+    -- lit edge laid on twice (as the gamepad flyout editor marks its icon selected). The aimer is no child of the ring:
+    -- the game's own word on whether the mouse is on a frame or its children asks the first protected child in view
+    -- (RestrictedFrames.lua, RF_CheckUnderMouse), and one as wide as the screen would have the mouse always on the
+    -- ring, for "Click elsewhere to shut a flyout" and the rest (the dev addon's stub run caught it).
+    local aimer = CreateFrame("Frame", nil, UIParent, "SecureFrameTemplate")
+    aimer:SetSize(F.AIM_SPAN, F.AIM_SPAN)
+    aimer:SetPoint("CENTER", menu, "CENTER")
+    aimer:EnableMouse(false)
+    unit.aimer = aimer
+    root:SetFrameRef("aimer" .. f, aimer)
+    local lit = CreateFrame("Frame", nil, menu)
+    lit:SetSize(Art.OVER_W, Art.OVER_H)
+    lit:Hide()
+    for level = 1, 2 do
+        local edge = lit:CreateTexture(nil, "OVERLAY", nil, level)
+        edge:SetAtlas(Art.NAMES.frameOver)
+        edge:SetAllPoints(lit)
+        edge:SetBlendMode("ADD")
+    end
+    unit.aimLit = lit
     -- an open flyout asks its icons' range a few times a second; a frame in it runs only while it shows
     local tick, waited = CreateFrame("Frame", nil, menu), 0
     local function Pass() Ranges(unit) end
@@ -2214,6 +2323,8 @@ local function Unit(f)
     local opener = CreateFrame("Button", OPENER .. f, UIParent, "SecureActionButtonTemplate")
     opener:Hide()
     opener:RegisterForClicks("AnyDown", "AnyUp")
+    -- what it is given to do, it does at the release: the icon a ring's held key points at (F.AIM)
+    opener:SetAttribute("useOnKeyDown", false)
     -- never "unit": the client reads that one as a unit name
     opener:SetAttribute("ffindex", f)
     root:WrapScript(opener, "OnClick", OPENER_WRAP)
@@ -2226,7 +2337,12 @@ local function Unit(f)
         local to, part = 1, nil
     ]] .. ADD)
     root:SetAttribute("opener" .. f, OPENER .. f)
-    opener:SetScript("PostClick", function(_, button, down) Tell("opener", unit, button, down) end)
+    opener:SetScript("PostClick", function(_, button, down)
+        Tell("opener", unit, button, down)
+        if down and root:GetAttribute("aimheld") == f then F.AimLook(unit) end
+        -- an icon cast at the release (F.AIM) is the one used last, as a pick of it is
+        if not down then F.NoteLast(unit) end
+    end)
     unit.opener = opener
     root:SetFrameRef("grip" .. f, opener)
     -- The mouse wheel on its bar button (F.Wheel): a frame of the addon's laid over that button while the setting is
@@ -2533,6 +2649,86 @@ end
 -- the first ring's distance from the button's middle, in the flyout's own measure; and the plate's
 -- reach where `top` is the outermost spot in use
 function F.RingReach(flyout) return Art.BUTTON / 2 / F.Size(flyout) + RING_GAP + Art.ICON / 2 end
+-- A ring of `count` icons (a radial flyout, F.Style): how far from its middle they stand, as near as they go with the
+-- ring's gap between each two and never nearer than the first ring around a button; and where icon i stands, the
+-- first at the top and the rest on clockwise, in the flyout's order.
+function F.CircleReach(flyout, count)
+    local least = F.RingReach(flyout)
+    if count < 2 then return least end
+    return math.max(least, (Art.ICON + RING_GAP) / (2 * math.sin(math.pi / count)))
+end
+function F.CircleSpot(i, count, reach)
+    local angle = 2 * math.pi * (i - 1) / math.max(1, count)
+    return reach * math.sin(angle), reach * math.cos(angle)
+end
+-- How far a ring's plate reaches: past the farthest corner of any icon's frame on it (an icon at a slant reaches out
+-- by its corner, not its half width), and the plate's margin beyond that.
+F.ICON_EDGE = 3
+function F.CirclePlate(count, reach)
+    local half, most = Art.ICON / 2 + F.ICON_EDGE, reach
+    for i = 1, math.max(1, count) do
+        local x, y = F.CircleSpot(i, count, reach)
+        most = math.max(most, math.sqrt((math.abs(x) + half) ^ 2 + (math.abs(y) + half) ^ 2))
+    end
+    return most + PLATE_PAD
+end
+-- The ring gesture (F.AIM): the icon of a ring the mouse points at now, read as the secure code reads it as the key is
+-- let go (the way from where the mouse was as the key went down, past the dead zone); none short of that
+function F.Aimed(unit)
+    local aimer, f = unit and unit.aimer, unit and unit.index
+    if not (root and aimer and f) then return nil end
+    local x0, y0 = root:GetAttribute("aimx"), root:GetAttribute("aimy")
+    local n = root:GetAttribute("aimcount" .. f) or 0
+    if not (x0 and y0 and n > 0) then return nil end
+    local left, bottom, wide, high = aimer:GetRect()
+    local scale = aimer:GetEffectiveScale()
+    if not (left and bottom and wide and high and wide > 0 and high > 0 and scale and scale > 0) then return nil end
+    local cx, cy = GetCursorPosition()
+    local dx, dy = cx / scale - left - x0 * wide, cy / scale - bottom - y0 * high
+    local dead = root:GetAttribute("aimdead" .. f) or 0
+    if dx * dx + dy * dy <= dead * dead then return nil end
+    local atan2 = math.atan2 or math.atan
+    local way = atan2(dx, dy)
+    if way < 0 then way = way + 2 * math.pi end
+    local icon = unit.entries[math.floor(way * n / (2 * math.pi) + 0.5) % n + 1]
+    if icon and icon:IsShown() then return icon end
+end
+-- The light on that icon while the ring's key is held, drawn only (its frames are no secure ones): the bar button's
+-- lit edge on it, and in the gamepad look the wheel lit behind it, as the mouse on an icon lights it. Gone with the
+-- key's release or the ring's shutting.
+function F.AimLook(unit)
+    local look = F.aimLook
+    if not look then
+        look = CreateFrame("Frame")
+        look:SetScript("OnUpdate", function(self) xpcall(F.AimStep, geterrorhandler(), self) end)
+        F.aimLook = look
+    end
+    if look.unit and look.unit ~= unit and look.unit.aimLit then look.unit.aimLit:Hide() end
+    look.unit = unit
+    look:Show()
+    F.AimStep(look)
+end
+function F.AimStep(look)
+    local unit = look.unit
+    local f = unit and unit.index
+    local on = root ~= nil and f ~= nil and root:GetAttribute("aimheld") == f and root:GetAttribute("open") == f
+    local icon = on and F.Aimed(unit) or nil
+    local lit = unit and unit.aimLit
+    if lit and icon then
+        lit:ClearAllPoints()
+        lit:SetPoint("TOPLEFT", icon, "TOPLEFT")
+        lit:SetFrameLevel(icon:GetFrameLevel() + 2)
+        lit:Show()
+    elseif lit then
+        lit:Hide()
+    end
+    if unit and (on or look.lit) then Art.LitSpot(unit.plate, icon, icon ~= nil and unit.look == "gamepad") end
+    look.lit = icon ~= nil
+    if not on then
+        look.unit = nil
+        look:Hide()
+    end
+end
 function F.Rings(top) return math.max(1, math.min(RINGS, math.ceil(top / DPAD))) end
 function F.PlateReach(top, reach)
     local rings = F.Rings(top)
@@ -2542,7 +2738,7 @@ end
 local function PadsOf(unit, count)
     local faces = F.Faces(unit.flyout)
     local out = {}
-    if unit.radial then
+    if unit.radial and not unit.circle then
         -- by place: an icon of the third ring has none, and those after it keep theirs
         local pads = RingPads(unit.flyout.entries, faces)
         for i = 1, count do out[i] = pads[i] end
@@ -2578,7 +2774,7 @@ local function Picks(unit)
         pick.key = pick.key or Free(KEYS[i], KEYS, taken)
         -- Around a button a pad button names a side: an icon of the third ring, which no cross of the
         -- pad is left for, is given none in its stead.
-        if not pick.pad and (pads[i] or not unit.radial) then pick.pad = Free(pads[i], pool, taken) end
+        if not pick.pad and (pads[i] or not unit.radial or unit.circle) then pick.pad = Free(pads[i], pool, taken) end
     end
     return picks
 end
@@ -2974,6 +3170,10 @@ end
 function F.Seat(unit, frame, i)
     if not unit.radial then return F.Put(unit, frame, F.Slot(i)) end
     frame:ClearAllPoints()
+    if unit.circle then
+        frame:SetPoint("CENTER", unit.menu, "CENTER", F.CircleSpot(i, #unit.flyout.entries, unit.reach))
+        return
+    end
     frame:SetPoint("CENTER", unit.menu, "CENTER", F.RingSpot(unit.spots and unit.spots[i] or i, unit.reach))
 end
 
@@ -3097,6 +3297,11 @@ local function Lay(unit)
     -- On a bar of gamepad mode, with no shape of the player's own: around the button, as the pad's
     -- buttons lie around its middle.
     unit.radial = flyout.side == nil and Bars.Pad(host) and F.Around()
+    -- Off the bars of gamepad mode a flyout of the radial style is a ring (F.Style): one around its button in all else
+    -- (no turn, nothing moved in a fight), where its icons stand and what it is pinned to aside. The bars of gamepad
+    -- mode go by "Open around the button in gamepad mode" alone.
+    unit.circle, unit.pad = nil, Bars.Pad(host) and true or nil
+    if not unit.pad and F.Style(flyout) ~= "standard" then unit.radial, unit.circle = true, F.Style(flyout) end
     -- the button's child: shows and hides with its bar
     opener:SetParent(host)
     opener:SetScale(Bars.Size(host))
@@ -3122,27 +3327,49 @@ local function Lay(unit)
     Arrow(unit, "arrow")
     -- Around its button a flyout has no way it opens: four dots mark its button, where an arrow would
     -- seem to name a button of the D-pad.
-    Art.LayDots(unit.dots, host, unit.radial)
-    unit.arrow:SetShown(not unit.dots.shown)
+    F.Marks(unit, host)
     opener:Show()
     -- the bar's scale times the size picked for it (1 is the game's own): its own, else the one for every flyout
     menu:SetScale(scale * F.Size(flyout))
+    -- (the gesture's frame in the ring's measure: its reach and dead zone are the ring's, F.AIM)
+    if unit.aimer then unit.aimer:SetScale(menu:GetScale()) end
     Layer(unit)
     menu:ClearAllPoints()
+    -- (only a radial flyout at the mouse can be opened partly off the screen)
+    menu:SetClampedToScreen(unit.circle == "mouse")
+    unit.look = nil
     if unit.radial then
-        -- the first ring a step off the button, in the menu's own measure; the frame holds two rings,
-        -- and a third when icons stand on it
-        unit.reach = F.RingReach(flyout)
-        unit.spots = Spots(flyout.entries)
-        local rings = math.max(2, F.Rings(TopSpot(flyout.entries)))
-        local span = 2 * (unit.reach + (rings - 1) * (Art.ICON + RING_GAP) + Art.ICON / 2)
-        menu:SetPoint("CENTER", host, "CENTER")
-        menu:SetSize(span, span)
+        -- its look (F.Ring); none with the flyout's background off
+        unit.look = F.Back(flyout) and F.Ring(flyout) or "none"
+        local plate
+        if unit.circle then
+            -- a ring of its icons, as wide as they need, around its button or at the middle of the screen (at the
+            -- mouse it is moved there as it opens, F.SHOW)
+            unit.reach, unit.spots = F.CircleReach(flyout, #flyout.entries), nil
+            plate = F.CirclePlate(#flyout.entries, unit.reach)
+            -- (as wide as its plate: kept on the screen whole where it opens at the mouse)
+            local span = 2 * plate
+            menu:SetPoint("CENTER", unit.circle == "center" and UIParent or host, "CENTER")
+            menu:SetSize(span, span)
+        else
+            -- the first ring a step off the button, in the menu's own measure; the frame holds two rings,
+            -- and a third when icons stand on it
+            unit.reach = F.RingReach(flyout)
+            unit.spots = Spots(flyout.entries)
+            local rings = math.max(2, F.Rings(TopSpot(flyout.entries)))
+            local span = 2 * (unit.reach + (rings - 1) * (Art.ICON + RING_GAP) + Art.ICON / 2)
+            menu:SetPoint("CENTER", host, "CENTER")
+            menu:SetSize(span, span)
+            plate = F.PlateReach(TopSpot(flyout.entries), unit.reach)
+        end
         Art.HideStrip(unit.strip)
-        -- the plate, where wanted, and the button's icon at its middle, as large as the button
-        Art.LayDisc(unit.plate, menu, F.Plate() and F.Back(flyout)
-            and F.PlateReach(TopSpot(flyout.entries), unit.reach) or nil)
-        unit.hub:SetShown(unit.plate.radius ~= nil)
+        -- the plate in its look, where it has one, and the button's icon at its middle, as large as the button: over
+        -- a plate that would else hide the button, and at the middle of a ring away from its button
+        -- (a ring in a circle: in the gamepad look, a wheel of as many sections as it has icons, its spokes from the
+        -- button's icon at its middle)
+        Art.LayDisc(unit.plate, menu, unit.look ~= "none" and plate or nil, unit.look, unit.reach,
+            unit.circle and #flyout.entries or nil, unit.circle and Art.BUTTON / F.Size(flyout) / 2 or nil)
+        unit.hub:SetShown(unit.plate.radius ~= nil or (unit.circle ~= nil and unit.circle ~= "button"))
         unit.hub:SetScale(Art.BUTTON / F.Size(flyout) / Art.ICON)
         unit.hub.icon:SetTexture(flyout.icon or (flyout.main and F.Icon(flyout.main)) or nil)
     elseif sideName == runName or centered then
@@ -3169,6 +3396,8 @@ local function Lay(unit)
         frame.entry, frame.flyout = entry, flyout
         F.Words(frame)
         F.Seat(unit, frame, i)
+        -- (the classic ring look gives its icons the classic bar's own frame)
+        Art.EntryLook(frame, unit.look == "classic")
         Spotted(unit, frame, i)
         local how, attribute, casts
         if entry then how, attribute, casts = F.Casting(entry) end
@@ -3232,6 +3461,16 @@ local function Lay(unit)
     local still
     if unit.radial or flyout.auto then still = true end
     root:SetAttribute("still" .. unit.index, still)
+    -- a radial flyout at the mouse is moved there as it opens; one at the middle of the screen is not shut by the mouse
+    -- leaving its button (F.SHOW)
+    root:SetAttribute("atmouse" .. unit.index, unit.circle == "mouse" or nil)
+    root:SetAttribute("far" .. unit.index, unit.circle == "center" or nil)
+    -- Ring gesture (F.AIM): a ring's count of places, how far the mouse goes before it points, and its icons by place
+    local aim = unit.circle ~= nil
+    root:SetAttribute("aim" .. unit.index, aim or nil)
+    root:SetAttribute("aimcount" .. unit.index, aim and #flyout.entries or nil)
+    root:SetAttribute("aimdead" .. unit.index, aim and unit.reach * F.AIM_DEAD or nil)
+    for i, frame in ipairs(unit.entries) do root:SetFrameRef("aimicon" .. unit.index .. "_" .. i, frame) end
     -- a flyout whose key casts its icons in turn: its key's button, and what that casts (Core/Order.lua)
     if F.OrderLay then F.OrderLay(unit) end
     F.SetsLay(unit)
@@ -4020,7 +4259,7 @@ Rehomed = function(f, name, off)
     unit.glow:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", Art.GLOW, -Art.GLOW)
     unit.ring:ClearAllPoints()
     unit.ring:SetPoint("TOPLEFT", host, "TOPLEFT")
-    Art.LayDots(unit.dots, host, unit.radial)
+    F.Marks(unit, host)
     Face(unit)
     Named(unit)
     State(unit)
@@ -4780,9 +5019,11 @@ function F.Wrapped(name) return wrapped[name] == true end
 -- Per-flyout settings (`sets`), from the icon window's Advanced side; none set means the profile's.
 -- On or off: hover, twice, away, other, keys, hide, ranks, keep, bind; close seconds (0 never), size, back.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickLeft",
-    "clickRight", "clickMiddle", "clickCtrl", "clickAlt", "clickShift", "wheel", "keyShown", "keep", "bind" }
+    "clickRight", "clickMiddle", "clickCtrl", "clickAlt", "clickShift", "wheel", "keyShown", "keep", "bind", "style",
+    "ring", "ringShut", "ringMark", "arrow" }
 -- (keyShown: its keys are bound afresh, to the button that casts or to its arrow; bind: its icons' keys)
-F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true }
+F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
+    ring = true, ringMark = true, arrow = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
 -- this flyout's own word on a setting, or nil
@@ -4821,6 +5062,8 @@ function F.SetsLay(unit)
     end
     root:SetAttribute("showslast" .. f, F.ShowsLast(flyout) or nil)
     root:SetAttribute("autoclose" .. f, wait and wait * 10 or nil)
+    -- a ring around the mouse's way closes as its key is let go (F.RingShut)
+    root:SetAttribute("ringshut" .. f, (unit.circle ~= nil and F.RingShut(flyout)) or nil)
     -- The click set for casting: the flyout's clicker, by its name, for the secure code to hand that click to
     -- (HOST_WRAP). Nothing is set on the bar button here: an attribute set on a bar button of the game's by the addon's
     -- own code taints it (HOST_WRAP tells of it).
@@ -5039,12 +5282,91 @@ function F.SetAround(on)
     return true
 end
 
--- Whether a flyout that stands around its button has a round plate behind it, to tell at a glance
--- that it is open: the profile's, on unless turned off.
-function F.Plate()
+-- Radial style: off the gamepad bars a flyout opens as a strip ("standard") or as a ring of its icons around
+-- its button ("button"), at the mouse ("mouse") or at screen center ("center"). The gamepad bars go by "Open around
+-- the button in gamepad mode" alone.
+F.STYLES = { "standard", "button", "mouse", "center" }
+function F.Style(flyout)
+    local own = F.Own(flyout, "style")
+    if own ~= nil then return own end
     local data = P.Data()
-    return not (data and data.padBare)
+    return data and data.style or "standard"
 end
+function F.SetStyle(style)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.style = style ~= "standard" and style or nil
+    F.Apply()
+    return true
+end
+-- Ring look (a radial flyout, or one around its button in gamepad mode): "forever" round plate, "gamepad" the
+-- game's gamepad wheel, "classic" bar frames on a gold-rimmed plate, "none" icons alone. "Round background behind
+-- it" turned off (padBare) reads as "none".
+F.RINGS = { "forever", "gamepad", "classic", "none" }
+function F.Ring(flyout)
+    local own = F.Own(flyout, "ring")
+    if own ~= nil then return own end
+    local data = P.Data()
+    if data and data.ring then return data.ring end
+    return data and data.padBare and "none" or "forever"
+end
+-- Whether a ring opened by its key closes as the key is let go (on unless turned off), or stays open after a tap.
+-- Its own word, else the profile's (`ringOpen`: kept open). A ring opened by a click stays open either way.
+function F.RingShut(flyout)
+    local own = F.Own(flyout, "ringShut")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return not (data and data.ringOpen == true)
+end
+function F.SetRingShut(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    if on then data.ringOpen = nil else data.ringOpen = true end
+    F.TellSets()
+    return true
+end
+-- Where a ring flyout's button wears its mark (Art.MARK_ORDER), or "hidden": its own word, else the profile's
+function F.RingMark(flyout)
+    local own = F.Own(flyout, "ringMark")
+    if own ~= nil then return own end
+    local data = P.Data()
+    return data and data.ringMark or "TOPRIGHT"
+end
+function F.SetRingMark(spot)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    if spot == "TOPRIGHT" then data.ringMark = nil else data.ringMark = spot end
+    F.Apply()
+    return true
+end
+-- Whether a flyout's button shows the arrow of the way it opens: its own word, else the profile's (shown)
+function F.ArrowShown(flyout)
+    local own = F.Own(flyout, "arrow")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return not (data and data.noArrow == true)
+end
+function F.SetArrow(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    if on then data.noArrow = nil else data.noArrow = true end
+    F.Apply()
+    return true
+end
+-- The marks on a flyout's button, drawings alone (in a fight too): a ring's dots where its setting puts them, else
+-- the arrow, each hidden where its setting says (the arrow stands in for dots a client has no art for)
+function F.Marks(unit, host, grown)
+    local spot = F.RingMark(unit.flyout)
+    Art.LayDots(unit.dots, host, unit.radial and spot ~= "hidden", grown, spot)
+    unit.arrow:SetShown((not unit.radial or not unit.dots.known) and F.ArrowShown(unit.flyout))
+end
+-- Whether a ring has a plate behind it: any look but "none" (the gamepad flyout editor turns that on and off,
+-- UI/PadBind.lua)
+function F.Plate() return F.Ring() ~= "none" end
 
 -- Background art and its opacity: the profile's, shown and whole by default.
 -- A flyout's own setting is one number, the opacity, 0 for none.
@@ -5085,11 +5407,12 @@ function F.SetBackAlpha(alpha)
 end
 -- the size at which a flyout's icons are as large as its bar button's own icon
 function F.BarSize() return Art.BUTTON / Art.ICON end
-function F.SetPlate(on)
+function F.SetRing(ring)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not data then return false end
-    data.padBare = not on or nil
+    data.ring = ring ~= "forever" and ring or nil
+    data.padBare = nil
     local was = open
     F.Apply()
     -- left open, to see it change
@@ -5098,6 +5421,11 @@ function F.SetPlate(on)
         if unit then F.Show(unit.index) end
     end
     return true
+end
+-- the plate on (the round plate, where there was none) or off, from the gamepad flyout editor
+function F.SetPlate(on)
+    if on and F.Ring() ~= "none" then return true end
+    return F.SetRing(on and "forever" or "none")
 end
 
 -- Which cross of the pad presses a button: "dpad", "face", or nil (another pad button, a key, or none).

@@ -52,8 +52,8 @@ local TEXT = {
     match = "Match Base Icon Size",
     matchTip = "Makes a flyout's icons as large as the icon of the bar button it opens from.",
     back = "Show the flyout background",
-    backTip = "The game's flyout background behind the icons, and the round one behind a flyout that opens "
-        .. "around its button. Off, the icons stand on their own.",
+    backTip = "The game's flyout background behind the icons, and the one behind a ring of icons. Off, the icons "
+        .. "stand on their own.",
     alpha = "Background opacity",
     -- the window a right-click on a flyout's bar button opens (UI/Icon.lua, I.Opacity)
     window = "Right-click window opacity",
@@ -540,8 +540,10 @@ function UI.Build()
     local content = Scroller(panel)
     -- at its top, what each click on a flyout's bar button does (Options/Arrange.lua)
     local clicks = ns.Arrange.BuildClicks(panel, content)
+    -- under them, how a flyout opens and how a ring of its icons looks, where those have a use (Options/Arrange.lua)
+    local styled = ns.Arrange.BuildStyle(panel, content, clicks)
     local sizeHead = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    sizeHead:SetPoint("TOPLEFT", clicks, "BOTTOMLEFT", 0, -GAP * 2.5)
+    sizeHead:SetPoint("TOPLEFT", styled, "BOTTOMLEFT", 0, -GAP * 2.5)
     sizeHead:SetText(TEXT.sizeHead)
     ns.OptionsRule(sizeHead)
     -- the size, and beside it a button for the bar's own icon size
@@ -857,7 +859,8 @@ do
         Note(not F.Around(), "open around the button in gamepad mode: off")
         Note(F.Cross() ~= "dpad", "new flyouts pick with: " .. F.Cross())
         Note(F.Faces(), "flyouts made before 1.1.7 pick with the face buttons")
-        Note(not F.Plate(), "round background: off")
+        Note(F.Style() ~= "standard", "flyout style: " .. tostring(F.Style()))
+        Note(F.Ring() ~= "forever", "ring style: " .. tostring(F.Ring()))
         Note(not F.Back(), "flyout background: off")
         Note(F.BackAlpha() < 1, ("background opacity %d%%"):format(math.floor(F.BackAlpha() * 100 + 0.5)))
         local window = ns.Icon and ns.Icon.Opacity and ns.Icon.Opacity()
@@ -881,7 +884,8 @@ do
         local lead = main and (main.kind == "macro" and "a macro" or (tostring(main.kind) .. " " .. tostring(main.id)))
             or "nothing"
         local unit = F.UnitOf(flyout)
-        local shape = unit and (unit.radial and "around its button" or ("opens " .. tostring(unit.side) .. ", runs "
+        local shape = unit and (unit.circle and ("radial, " .. tostring(unit.circle))
+            or unit.radial and "around its button" or ("opens " .. tostring(unit.side) .. ", runs "
             .. tostring(unit.way))) or "not laid out"
         -- its own words on the settings for every flyout, from its Advanced side
         local sets = {}

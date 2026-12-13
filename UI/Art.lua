@@ -165,10 +165,29 @@ end
 -- rim's a little the larger. Its colors are those of the game's own gamepad bar plate.
 local RIM, PLATE = { 0.62, 0.6, 0.55 }, { 0.09, 0.07, 0.06 }
 A.RIM_W = 2
+-- THE LOOKS OF A RING (F.Ring): each a plate behind the icons, in the colors of a part of the game's own UI.
+-- "forever": the plate above. "classic": a darker plate with the gold rim of the classic UI's frames (its icons wear
+-- the classic bar's own frame, A.EntryLook). "gamepad": the game's own gamepad wheel, the art of its radial menu at the
+-- size that puts its places where the icons stand (the game's wheel has its icons 150 from its middle at the art's own
+-- size, as Regular UI Gamepad lays it), and its lit place behind the icon the mouse is on (A.LitSpot); where the client
+-- has no such art, a dark disc and a gold spot.
+local CLASSIC_RIM, CLASSIC_PLATE = { 1, 0.82, 0 }, { 0.03, 0.03, 0.03 }
+A.WHEEL, A.WHEEL_LIT, A.WHEEL_REACH = "gamepad-radial-menu-wheelbg", "gamepad-radial-menu-selected", 150
+local WHEEL_DARK, LIT_GOLD, LIT_ALPHA, LIT_SIZE = 0.75, { 1, 0.82, 0 }, 0.35, 1.8
+-- A gamepad-look ring has one section per icon, each icon in the middle of its own. The game's wheel art has eight
+-- drawn in and there is no other, so this wheel is drawn as the game's is made: dark plate seen through, gray rim
+-- and spokes with a dark core line, one spoke between each two icons, the rim in short pieces. The pointed-at
+-- section is lit gold. The gamepad bars' own dials keep the game's wheel of eight (the pad's eight ways).
+local WHEEL_LINE, WHEEL_CORE = { 0.43, 0.41, 0.38 }, { 0.12, 0.11, 0.1 }
+local WHEEL_BAND, WHEEL_MID, WHEEL_PIECES = 3, 1, 72
 function A.Disc(owner)
     local disc = {
+        owner = owner,
+        lines = {},
         rim = owner:CreateTexture(nil, "BACKGROUND", nil, -8),
         fill = owner:CreateTexture(nil, "BACKGROUND", nil, -7),
+        wheel = owner:CreateTexture(nil, "BACKGROUND", nil, -6),
+        lit = owner:CreateTexture(nil, "BACKGROUND", nil, -5),
     }
     disc.known = A.Known(NAMES.disc)
     if disc.known then
@@ -179,20 +198,204 @@ function A.Disc(owner)
     end
     disc.rim:Hide()
     disc.fill:Hide()
+    disc.wheel:Hide()
+    disc.lit:Hide()
     return disc
 end
--- the plate that far out from the frame's middle; no radius: none
-function A.LayDisc(disc, frame, radius)
-    local on = disc.known and radius ~= nil
-    disc.rim:SetShown(on)
-    disc.fill:SetShown(on)
-    disc.radius = on and radius or nil
-    if not on then return end
+-- one line of a drawn wheel: its band and the dark line down its middle
+local function Line(disc, n)
+    local line = disc.lines[n]
+    if not line then
+        line = { band = disc.owner:CreateTexture(nil, "BACKGROUND", nil, -6),
+            core = disc.owner:CreateTexture(nil, "BACKGROUND", nil, -5) }
+        disc.lines[n] = line
+    end
+    return line
+end
+-- Line n `along` long, its middle `out` from the middle of `frame` at `angle` (clockwise from the top), along the
+-- radius (`radial`, a spoke) or across it (a piece of the rim)
+local function LayLine(disc, n, frame, angle, out, along, radial)
+    local line = Line(disc, n)
+    local x, y = out * math.sin(angle), out * math.cos(angle)
+    for piece, wide in pairs({ [line.band] = WHEEL_BAND, [line.core] = WHEEL_MID }) do
+        piece:ClearAllPoints()
+        piece:SetPoint("CENTER", frame, "CENTER", x, y)
+        if radial then piece:SetSize(wide, along) else piece:SetSize(along, wide) end
+        piece:SetRotation(-angle)
+        piece:SetAlpha(disc.fade or 1)
+        piece:Show()
+    end
+    line.band:SetColorTexture(WHEEL_LINE[1], WHEEL_LINE[2], WHEEL_LINE[3], 1)
+    line.core:SetColorTexture(WHEEL_CORE[1], WHEEL_CORE[2], WHEEL_CORE[3], 1)
+    line.angle, line.spoke = angle, radial
+end
+-- the wheel of `count` sections, `radius` out, its spokes from `hub` (the button's icon at its middle) to the rim
+local function LayWheel(disc, frame, radius, count, hub)
+    local n, turn = 0, 2 * math.pi
+    for k = 1, WHEEL_PIECES do
+        n = n + 1
+        local angle = turn * (k - 0.5) / WHEEL_PIECES
+        local out = radius - WHEEL_BAND / 2
+        LayLine(disc, n, frame, angle, out, 2 * out * math.sin(math.pi / WHEEL_PIECES) + 1, false)
+    end
+    if count > 1 then
+        local from, to = (hub or 0) + 2, radius - WHEEL_BAND
+        for i = 1, count do
+            n = n + 1
+            local angle = turn * (i - 1) / count + math.pi / count
+            LayLine(disc, n, frame, angle, (from + to) / 2, math.max(0, to - from), true)
+        end
+    end
+    for k = n + 1, #disc.lines do
+        disc.lines[k].band:Hide()
+        disc.lines[k].core:Hide()
+    end
+    disc.segments = count
+end
+-- The plate that far out from the frame's middle, in its look (F.Ring; "forever" if none is said); no radius: none.
+-- `reach`: how far from the middle the icons stand, which the gamepad wheel is sized by. `count`: for a ring of that
+-- many icons in a circle, a gamepad wheel of as many sections; `hub`: how far out the icon at its middle reaches.
+function A.LayDisc(disc, frame, radius, look, reach, count, hub)
+    look = look or "forever"
+    disc.look = radius ~= nil and look or nil
+    local drawn = look == "gamepad" and radius ~= nil and count ~= nil and count > 0
+    disc.segments = nil
+    if drawn then
+        LayWheel(disc, frame, radius, count, hub)
+    else
+        for _, line in ipairs(disc.lines) do
+            line.band:Hide()
+            line.core:Hide()
+        end
+    end
+    local wheel = look == "gamepad" and radius ~= nil and not drawn and A.Known(A.WHEEL)
+    local round = disc.known and radius ~= nil and not wheel
+    disc.rim:SetShown(round and look ~= "gamepad")
+    -- (a drawn wheel's plate: inside its rim)
+    if drawn then radius = radius - WHEEL_BAND + A.RIM_W end
+    disc.fill:SetShown(round)
+    disc.wheel:SetShown(wheel and true or false)
+    disc.lit:Hide()
+    disc.radius = (round or wheel) and radius or nil
+    disc.scale = nil
+    if wheel then
+        local info = C_Texture.GetAtlasInfo(A.WHEEL)
+        local scale = (reach or radius) / A.WHEEL_REACH
+        local w, h = info and info.width, info and info.height
+        disc.wheel:SetAtlas(A.WHEEL)
+        disc.wheel:ClearAllPoints()
+        disc.wheel:SetPoint("CENTER", frame, "CENTER")
+        if w and h and w > 0 and h > 0 then
+            disc.wheel:SetSize(w * scale, h * scale)
+        else
+            disc.wheel:SetSize(2 * radius, 2 * radius)
+        end
+        disc.scale = scale
+        return
+    end
+    if not round then return end
+    local rim, fill = RIM, PLATE
+    if look == "classic" then rim, fill = CLASSIC_RIM, CLASSIC_PLATE end
+    disc.rim:SetVertexColor(rim[1], rim[2], rim[3])
+    disc.fill:SetVertexColor(fill[1], fill[2], fill[3])
+    -- (the gamepad look with no wheel art: the dark disc alone, as the game's own wheel has no rim)
+    disc.fillBase = look == "gamepad" and WHEEL_DARK or 1
+    disc.fill:SetAlpha(disc.fillBase * (disc.fade or 1))
     for piece, r in pairs({ [disc.rim] = radius, [disc.fill] = radius - A.RIM_W }) do
         piece:ClearAllPoints()
         piece:SetPoint("CENTER", frame, "CENTER")
         piece:SetSize(2 * r, 2 * r)
     end
+end
+-- The gamepad look's lit place behind `icon` (the icon the mouse is on), or put away: the game's own art at the wheel's
+-- scale, else a gold spot
+function A.LitSpot(disc, icon, on)
+    if not (disc and disc.lit) then return end
+    if disc.segments then return A.LitSection(disc, on and icon or nil) end
+    if not (on and icon and disc.look == "gamepad") then return disc.lit:Hide() end
+    local lit = disc.lit
+    lit:ClearAllPoints()
+    lit:SetPoint("CENTER", icon, "CENTER")
+    local info = A.Known(A.WHEEL_LIT) and C_Texture.GetAtlasInfo(A.WHEEL_LIT)
+    if info and disc.scale then
+        lit:SetAtlas(A.WHEEL_LIT)
+        lit:SetVertexColor(1, 1, 1)
+        lit:SetAlpha(1)
+        if info.width and info.height and info.width > 0 then
+            lit:SetSize(info.width * disc.scale, info.height * disc.scale)
+        else
+            lit:SetSize(A.ICON * LIT_SIZE, A.ICON * LIT_SIZE)
+        end
+    elseif disc.known then
+        lit:SetAtlas(NAMES.disc)
+        lit:SetVertexColor(LIT_GOLD[1], LIT_GOLD[2], LIT_GOLD[3])
+        lit:SetAlpha(LIT_ALPHA)
+        lit:SetSize(A.ICON * LIT_SIZE, A.ICON * LIT_SIZE)
+    else
+        return lit:Hide()
+    end
+    lit:Show()
+end
+-- A drawn wheel's section of `icon` lit gold, its two spokes and its piece of the rim; none: every line gray again. The
+-- section is the one whose middle is nearest the way the icon stands from the wheel's middle.
+function A.LitSection(disc, icon)
+    local count, at = disc.segments, nil
+    if icon and count then
+        local _, _, _, x, y = icon:GetPoint()
+        if type(x) == "number" and type(y) == "number" and (x ~= 0 or y ~= 0) then
+            local way = (math.atan2 or math.atan)(x, y)
+            if way < 0 then way = way + 2 * math.pi end
+            at = 2 * math.pi * (math.floor(way * count / (2 * math.pi) + 0.5) % count) / count
+        end
+    end
+    local half = count and math.pi / count or 0
+    for _, line in ipairs(disc.lines) do
+        local lit = false
+        if at and line.angle and line.band:IsShown() then
+            local off = math.abs((line.angle - at + math.pi) % (2 * math.pi) - math.pi)
+            lit = off <= half + 1e-6
+        end
+        local color = lit and LIT_GOLD or WHEEL_LINE
+        line.band:SetColorTexture(color[1], color[2], color[3], 1)
+    end
+    disc.litAt = at
+end
+-- An icon of a flyout in the classic bar's own frame (the classic look of a ring), or in the game's small flyout
+-- button's as all others: its frame, pressed and lit art, the classic ones the size the classic bar gives its 36 button
+local CLASSIC = { normal = "Interface\\Buttons\\UI-Quickslot2", pushed = "Interface\\Buttons\\UI-Quickslot-Depress",
+    lit = "Interface\\Buttons\\ButtonHilight-Square" }
+local CLASSIC_FRAME = 66 / 36
+function A.EntryLook(entry, classic)
+    classic = classic == true
+    if entry.classicLook == classic then return end
+    entry.classicLook = classic
+    if classic then
+        entry:SetNormalTexture(CLASSIC.normal)
+        entry:SetPushedTexture(CLASSIC.pushed)
+        entry:SetHighlightTexture(CLASSIC.lit, "ADD")
+        local size = A.ICON * CLASSIC_FRAME
+        for _, art in ipairs({ entry:GetNormalTexture(), entry:GetPushedTexture() }) do
+            art:ClearAllPoints()
+            art:SetPoint("CENTER")
+            art:SetSize(size, size)
+        end
+        local lit = entry:GetHighlightTexture()
+        lit:ClearAllPoints()
+        lit:SetAllPoints()
+        return
+    end
+    entry:SetNormalAtlas(NAMES.frame)
+    entry:SetPushedAtlas(NAMES.frameDown)
+    entry:SetHighlightAtlas(NAMES.frameOver)
+    for _, art in ipairs({ entry:GetNormalTexture(), entry:GetPushedTexture() }) do
+        art:ClearAllPoints()
+        art:SetPoint("TOPLEFT")
+        art:SetSize(A.FRAME, A.FRAME)
+    end
+    local over = entry:GetHighlightTexture()
+    over:ClearAllPoints()
+    over:SetPoint("TOPLEFT")
+    over:SetSize(A.OVER_W, A.OVER_H)
 end
 -- A mark for a button whose flyout opens around it: four small gold dots in a cross, as the pad's
 -- buttons lie. It points no way, where the bar arrow would seem to name a D-pad button.
@@ -217,21 +420,30 @@ function A.Dots(owner)
     end
     return dots
 end
--- At the top right corner of that button, or put away. `grown`: how much larger the button is now than
+-- Where on its button the mark may stand: each spot by the game's anchor name, with which way it lies from the
+-- middle (set in from each edge it is at). Top right as shipped.
+A.MARK_ORDER = { "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIGHT", "BOTTOMLEFT", "BOTTOM", "BOTTOMRIGHT" }
+A.MARK_WAYS = { TOPLEFT = { -1, 1 }, TOP = { 0, 1 }, TOPRIGHT = { 1, 1 }, LEFT = { -1, 0 }, CENTER = { 0, 0 },
+    RIGHT = { 1, 0 }, BOTTOMLEFT = { -1, -1 }, BOTTOM = { 0, -1 }, BOTTOMRIGHT = { 1, -1 } }
+-- At `spot` of that button (top right as shipped), or put away. `grown`: how much larger the button is now than
 -- when its marks were last laid (the game grows a group of gamepad mode while it is picked).
-function A.LayDots(dots, host, on, grown)
+function A.LayDots(dots, host, on, grown, spot)
     grown = grown or 1
+    if not A.MARK_WAYS[spot] then spot = "TOPRIGHT" end
+    local way = A.MARK_WAYS[spot]
     dots.shown = on == true and dots.known
+    dots.spot = dots.shown and spot or nil
     for i, piece in ipairs(dots.pieces) do
         piece.rim:SetShown(dots.shown)
         piece.dot:SetShown(dots.shown)
         if dots.shown then
-            local x, y = -DOT_IN + DOT_WAYS[i][1] * DOT_OUT, -DOT_IN + DOT_WAYS[i][2] * DOT_OUT
+            local x = -way[1] * DOT_IN + DOT_WAYS[i][1] * DOT_OUT
+            local y = -way[2] * DOT_IN + DOT_WAYS[i][2] * DOT_OUT
             piece.rim:SetSize((DOT + 2 * DOT_RIM) * grown, (DOT + 2 * DOT_RIM) * grown)
             piece.dot:SetSize(DOT * grown, DOT * grown)
             for _, texture in ipairs({ piece.rim, piece.dot }) do
                 texture:ClearAllPoints()
-                texture:SetPoint("CENTER", host, "TOPRIGHT", x * grown, y * grown)
+                texture:SetPoint("CENTER", host, spot, x * grown, y * grown)
             end
         end
     end
@@ -258,8 +470,14 @@ end
 
 -- the background behind a flyout's icons, the strip and the plate, this opaque
 function A.Fade(strip, disc, alpha)
-    for _, piece in ipairs({ strip.first, strip.last, strip.upright, strip.level, disc.rim, disc.fill }) do
+    disc.fade = alpha
+    for _, piece in ipairs({ strip.first, strip.last, strip.upright, strip.level, disc.rim, disc.wheel }) do
         piece:SetAlpha(alpha)
+    end
+    disc.fill:SetAlpha(alpha * (disc.fillBase or 1))
+    for _, line in ipairs(disc.lines or {}) do
+        line.band:SetAlpha(alpha)
+        line.core:SetAlpha(alpha)
     end
 end
 

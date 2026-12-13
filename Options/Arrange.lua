@@ -35,6 +35,12 @@ local TEXT = {
     -- the page they stand on, in the game's list of the addon's pages
     keysPage = "Keybindings",
     clicksHead = "Keybind and clicks on a flyout's button",
+    styleHead = "Flyout style",
+    -- why "Ring style" is there while "Flyout style" is Standard (A.RingWhy)
+    ringOne = "Shown because %s has a Radial style of its own.",
+    ringSome = "Shown because %d flyouts have a Radial style of their own.",
+    ringPad = "Shown because flyouts on the gamepad bars open around their button.",
+    aFlyout = "a flyout",
     -- General page heading, in the red of "For this flyout only...": each flyout can have its own settings.
     -- %s names the click set to open a flyout's window (I.WinClick), else the Your Flyouts right-click.
     each = "These settings are for every flyout. You can change them for individual flyouts by %s their flyout "
@@ -170,9 +176,6 @@ local TEXT = {
     iconName = "Icon and Name",
     iconNameTip = "Opens this flyout's window, which changes what its bar button shows (its icon, tooltip and "
         .. "cooldown) and its name. RB does the same in Edit Flyout.",
-    plate = "Round background behind it",
-    plateTip = "A flyout that opens around its button has a round plate behind it, so an open flyout is "
-        .. "seen at a glance.",
     faces = "New flyouts pick with",
     facesTip = "On a controller, which of the pad's crosses picks the icons of a flyout made from now on. "
         .. "The other cross from its button: a flyout on a face button picks with the D-pad, and one on the "
@@ -616,6 +619,7 @@ function A.Refresh()
         A.KeysRefresh()
         A.Boxes()
         for _, drop in pairs(w.clicks or {}) do drop:GenerateMenu() end
+        A.StyleRefresh()
         -- (the page's first line names the click that opens a flyout's window, as it is set now)
         if w.each then w.each:SetText(A.EachText()) end
         A.Resets()
@@ -635,13 +639,6 @@ function A.Refresh()
         p.icon:SetEnabled(flyout ~= nil)
         p.around:SetChecked(F.Around())
         p.faces:GenerateMenu()
-        p.plate:SetChecked(F.Plate())
-        -- the round background is for a flyout around its button: there only while flyouts open so, and what is under
-        -- it moves up into its room
-        local around = F.Around()
-        p.plate:SetShown(around)
-        p.crossLabel:ClearAllPoints()
-        p.crossLabel:SetPoint("TOPLEFT", around and p.plate or p.around, "BOTTOMLEFT", 0, -GAP)
         for i, button in ipairs(p.icons) do
             local entry = flyout and flyout.entries[i]
             button:SetShown(entry ~= nil)
@@ -731,13 +728,23 @@ function A.At() return at end
 
 -- the game's red for a warning
 local WARN_R, WARN_G, WARN_B = 1, 0.125, 0.125
+-- the gray of a tooltip's note on why a row is there, as a flyout's window has it
+local WHY_GRAY = 0.6
 local function ShowTip(self)
     -- a row of what a flyout's keybind or a click does: what its choice does now (UI/Icon.lua, I.ActionTip)
     local lines = self.tipKey and ns.Icon.ActionTip(self.tipKey, nil) or { self.tip }
     if not lines[1] then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(lines[1], 1, 1, 1, 1, true)
-    for i = 2, #lines do GameTooltip:AddLine(lines[i], 1, 1, 1, true) end
+    -- a row with a name of its own (Flyout style, Ring style): that as the title, every line under it
+    if self.tipTitle then
+        GameTooltip:SetText(self.tipTitle)
+        for i = 1, #lines do GameTooltip:AddLine(lines[i], 1, 1, 1, true) end
+    else
+        GameTooltip:SetText(lines[1], 1, 1, 1, 1, true)
+        for i = 2, #lines do GameTooltip:AddLine(lines[i], 1, 1, 1, true) end
+    end
+    local why = (self.tipKey == "ring" or self.tipKey == "ringShut") and A.RingWhy and A.RingWhy()
+    if why then GameTooltip:AddLine(why, WHY_GRAY, WHY_GRAY, WHY_GRAY, true) end
     if self.warn then GameTooltip:AddLine(self.warn, WARN_R, WARN_G, WARN_B, true) end
     GameTooltip:Show()
 end
@@ -1066,11 +1073,6 @@ function A.FillCross(_, root)
         root:CreateRadio(TEXT.cross[cross], IsOn, A.Cross, cross)
     end
 end
-function A.Plate(on)
-    local ok, why = F.SetPlate(on)
-    if not ok and why then ns.Warn(why) end
-    A.Refresh()
-end
 
 -- The Show last used box.
 function A.Last(on)
@@ -1121,6 +1123,153 @@ local function Watch()
     F.Watch(function(what)
         if what == "laid" and ((panel and panel:IsVisible()) or (padPage and padPage:IsVisible())) then A.Refresh() end
     end)
+end
+
+-- Flyout style, under the keybind and clicks: how a flyout opens off the gamepad bars (F.Style) and how a ring
+-- looks (F.Ring). Each row only where it has a use: the style off gamepad mode, the look while some flyout is a ring;
+-- with neither, no heading.
+local STYLE_ROWS = { "style", "ring", "ringShut", "ringMark", "arrow" }
+local stylePage
+-- whether any flyout on the bars stands in a ring (`circle`: one of a Radial style)
+function A.AnyRing(circle)
+    local units, used = F.Units()
+    for f = 1, used do
+        if (circle and units[f].circle) or (not circle and units[f].radial) then return true end
+    end
+    return false
+end
+-- Whether any flyout opens in a row: one on the bars that is no ring, else every flyout's style and the pad
+function A.AnyStrip(pad)
+    local units, used = F.Units()
+    local any = false
+    for f = 1, used do
+        if units[f].flyout then
+            any = true
+            if not units[f].radial then return true end
+        end
+    end
+    if any then return false end
+    return F.Style() == "standard" and not (pad and F.Around())
+end
+-- Why the ring look is there while every flyout's style is Standard: a flyout's own Radial style (named, where one),
+-- or the gamepad bars' flyouts around their button. Nothing to say while it is there for the style picked here.
+function A.RingWhy()
+    local pad = ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true
+    if pad or F.Style() ~= "standard" then return nil end
+    local units, used = F.Units()
+    local own, first, around = 0, nil, false
+    for f = 1, used do
+        local unit = units[f]
+        if unit.circle and unit.flyout then
+            own = own + 1
+            first = first or unit.flyout
+        elseif unit.radial then
+            around = true
+        end
+    end
+    local name = first and select(2, Face(first)) or ""
+    if own == 1 then return TEXT.ringOne:format(name ~= "" and name or TEXT.aFlyout) end
+    if own > 1 then return TEXT.ringSome:format(own) end
+    if around then return TEXT.ringPad end
+    return nil
+end
+function A.FillStyle(key)
+    return function(_, root)
+        local IT = ns.Icon.TEXT
+        local keys, words, now, set = F.STYLES, IT.styles, F.Style, F.SetStyle
+        if key == "ring" then keys, words, now, set = F.RINGS, IT.rings, F.Ring, F.SetRing end
+        if key == "ringShut" then keys, words, now, set = { true, false }, IT.ringShuts, F.RingShut, F.SetRingShut end
+        if key == "ringMark" then
+            keys, words, now, set = {}, IT.ringMarks, F.RingMark, F.SetRingMark
+            for _, choice in ipairs(ns.Icon.MarkChoices()) do keys[#keys + 1] = choice[1] end
+        end
+        if key == "arrow" then keys, words, now, set = { true, false }, IT.arrows, F.ArrowShown, F.SetArrow end
+        for _, choice in ipairs(keys) do
+            root:CreateRadio(words[choice], function(value) return now() == value end, function(value)
+                local ok, why = set(value)
+                if not ok and why then ns.Warn(why) end
+                A.Refresh()
+            end, choice)
+        end
+    end
+end
+-- Builds the part under `above`; gives back what the next part stands under (a mark under its last row, or where
+-- `above` ends while none of it is there).
+function A.BuildStyle(page, scrolled, above)
+    if page.stylePart then return page.stylePart.foot end
+    local on = scrolled or page
+    local IT = ns.Icon.TEXT
+    local part = { above = above, rows = {}, labelW = 0 }
+    part.head = on:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    part.head:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -GAP * 2.5)
+    part.head:SetText(TEXT.styleHead)
+    ns.OptionsRule(part.head)
+    for _, key in ipairs(STYLE_ROWS) do
+        local label = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        label:SetText(IT[key])
+        part.labelW = math.max(part.labelW, label:GetStringWidth() or 0)
+        local drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
+        drop:SetWidth(CLICK_W)
+        drop.tipKey, drop.tipTitle = key, IT[key .. "Name"]
+        drop:HookScript("OnEnter", ShowTip)
+        drop:HookScript("OnLeave", HideTip)
+        drop:SetupMenu(A.FillStyle(key))
+        -- its step arrows, and no menu under the pad (ns.OptionsSteps)
+        ns.OptionsSteps(drop)
+        -- the row's words show its tip too
+        local over = CreateFrame("Frame", nil, on)
+        over:SetAllPoints(label)
+        over:EnableMouse(true)
+        over.tipKey, over.tipTitle = key, drop.tipTitle
+        over:SetScript("OnEnter", ShowTip)
+        over:SetScript("OnLeave", HideTip)
+        part.rows[key] = { label = label, drop = drop, over = over }
+    end
+    for _, key in ipairs(STYLE_ROWS) do
+        local row = part.rows[key]
+        row.label:SetPoint("LEFT", row.drop, "LEFT", -(part.labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM), 0)
+    end
+    part.foot = CreateFrame("Frame", nil, on)
+    part.foot:SetSize(FOOT, FOOT)
+    page.stylePart, stylePage = part, page
+    A.StyleRefresh()
+    return part.foot
+end
+function A.StyleRefresh()
+    local part = stylePage and stylePage.stylePart
+    if not part then return end
+    local pad = ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true
+    local shows = {
+        style = not pad,
+        ring = (not pad and F.Style() ~= "standard") or (pad and F.Around()) or A.AnyRing(),
+        -- (a ring of a Radial style only: the gamepad bars' dials pick by the pad)
+        ringShut = not pad and (F.Style() ~= "standard" or A.AnyRing(true)),
+        -- (a ring's dots wherever a ring is; the arrow wherever a flyout opens in a row)
+        ringMark = (not pad and F.Style() ~= "standard") or (pad and F.Around()) or A.AnyRing(),
+        arrow = A.AnyStrip(pad),
+    }
+    local n = 0
+    for _, key in ipairs(STYLE_ROWS) do
+        local row = part.rows[key]
+        row.drop:SetShown(shows[key])
+        row.label:SetShown(shows[key])
+        row.over:SetShown(shows[key])
+        if shows[key] then
+            row.drop:ClearAllPoints()
+            row.drop:SetPoint("TOPLEFT", part.head, "BOTTOMLEFT", part.labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM,
+                -GAP - n * CLICK_STEP)
+            row.drop:GenerateMenu()
+            n = n + 1
+        end
+    end
+    part.head:SetShown(n > 0)
+    if part.head.rule then part.head.rule:SetShown(n > 0) end
+    part.foot:ClearAllPoints()
+    if n > 0 then
+        part.foot:SetPoint("TOPLEFT", part.head, "BOTTOMLEFT", 0, -(GAP + n * CLICK_STEP))
+    else
+        part.foot:SetPoint("TOPLEFT", part.above, "BOTTOMLEFT", 0, 0)
+    end
 end
 
 -- Top of General: Keybind action and the three click actions, drop downs labeled in one column.
@@ -1355,10 +1504,11 @@ function A.BuildPad(page, scrolled)
     p.around = Check(padHolder, TEXT.around, TEXT.aroundTip, A.Around, nil, padHead)
     p.around:ClearAllPoints()
     p.around:SetPoint("TOPLEFT", padHead, "BOTTOMLEFT", 0, -GAP)
-    p.plate = Check(padHolder, TEXT.plate, TEXT.plateTip, A.Plate, nil, p.around)
+    -- (the round background behind such a flyout is "Ring style" on the General page, with a radial flyout's: one
+    -- setting for every ring of icons)
     -- which cross picks the icons of a flyout made from now on: the game's drop down, its words over it
     local crossLabel = padHolder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    crossLabel:SetPoint("TOPLEFT", p.plate, "BOTTOMLEFT", 0, -GAP)
+    crossLabel:SetPoint("TOPLEFT", p.around, "BOTTOMLEFT", 0, -GAP)
     crossLabel:SetText(TEXT.faces)
     p.crossLabel = crossLabel
     p.faces = CreateFrame("DropdownButton", nil, padHolder, "WowStyle1DropdownTemplate")

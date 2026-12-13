@@ -2458,8 +2458,9 @@ do
     end
     NS.ControllerUI.Build()
     local w = pad.arrange
-    check(w ~= nil and w.around ~= nil and w.faces ~= nil and w.plate ~= nil and w.ranks == nil and w.hide == nil,
-        "it holds the three settings of gamepad mode, and none of the rest")
+    -- (the round background behind a flyout around its button is "Ring style" on the General page)
+    check(w ~= nil and w.around ~= nil and w.faces ~= nil and w.plate == nil and w.ranks == nil and w.hide == nil,
+        "it holds the two settings of gamepad mode, and none of the rest")
     local Arrange = NS.Arrange
     local function press(button) button.scripts.OnClick(button) end
     check(w ~= nil and #w.icons == 12 and w.off ~= nil, "and the arrange row: twelve icon places, Previous, Next and Take Off")
@@ -3334,7 +3335,10 @@ do
     -- longest words, one part under another
     local column, widest = true, 0
     local rows = { { adv.opensLabel, opens } }
-    for key, drop in pairs(adv.sets) do rows[#rows + 1] = { adv.labels[key], drop } end
+    -- (the rows there for this flyout: one of a mode not in use is not)
+    for key, drop in pairs(adv.sets) do
+        if drop:IsShown() then rows[#rows + 1] = { adv.labels[key], drop } end
+    end
     for _, row in ipairs(rows) do widest = math.max(widest, row[1]:GetStringWidth()) end
     for _, row in ipairs(rows) do
         column = column and row[1].point[4] == 0 and row[2].point[4] == adv.dropX and adv.dropX > widest
@@ -11306,8 +11310,13 @@ do
     -- everything else of the page hangs under them: the mark under the last drop down, the sizes under that
     local mark = general.clicksPart.foot
     local sizes = general.stack[1].frame.point[2]
+    -- (Flyout style between them, where it has a use: with every flyout as standard, the ring's look is not there,
+    -- and Flyout style holds the style alone)
+    local styled = general.stylePart
     check(mark.point[2] == clicksHead and -mark.point[5] >= 8 + 5 * 26 and sizes.text == "Size and background"
-        and sizes.point[2] == mark and sizes.point[5] < 0, "and Size and background under those")
+        and styled.head.point[2] == mark and styled.head:IsShown() and styled.rows.style.drop:IsShown()
+        and not styled.rows.ring.drop:IsShown() and sizes.point[2] == styled.foot and styled.foot.point[2] == styled.head
+        and sizes.point[5] < 0, "and Flyout style under those, its style alone, and Size and background under it")
     -- "Flyout keybindings" heads its own page; General ends under the slider.
     local keysHead = w.keysNote.points[1][2]
     check(keysHead.text == "Flyout keybindings" and keysHead.point[2] == NS.KeysUI.panel.content
@@ -15061,7 +15070,8 @@ do
         .. "Left open: | Casting from it: | Size: | Background: | Automatic keybinds: | Keys on icons: | "
         .. "Items I have none of: | Spell ranks: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | Ctrl-click action: | "
-        .. "Alt-click action: | Shift-click action: | Mouse wheel action:",
+        .. "Alt-click action: | Shift-click action: | Mouse wheel action: | Flyout style: | Ring style: | "
+        .. "On key release: | Ring mark: | Flyout arrow:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
     local atOnce = F.Own(F.At("ActionButton9"), "away") == false
@@ -15726,9 +15736,10 @@ do
     flushAll()
 end
 
+-- (file-wide: the ring test near the end starts from it too)
+local KEEP_BIND = {}
 do
 -- the same start for the two below: a flyout of three on button 9, none open, nothing carried, the settings as shipped
-local KEEP_BIND = {}
 function KEEP_BIND.Start()
     local F = NS.Flyouts
     W.placed = W.placed or {}
@@ -16668,20 +16679,537 @@ do
     NS.Arrange.Refresh()
     check(grayed and usable, "Press a flyout's key again: grayed, saying why, while keybinds cast the ability shown; "
         .. "there to be found all the same, and usable again when they open the flyout")
-    -- The Controller page's round background, a part of flyouts around their button: there only while they open so,
-    -- what is under it moved up into its room
-    local p = NS.ControllerUI.panel.arrange
-    local wasAround = F.Around()
-    F.SetAround(false)
+end
+
+print("a radial flyout: its icons in a ring around its button, at the mouse as it opens, or in the middle of the screen, "
+    .. "in the ring's look; the settings for it only where it has a use")
+do
+    local F, Art = NS.Flyouts, NS.Art
+    local flyout, unit = KEEP_BIND.Start()
+    NS.ProfileUI.Build()
     NS.Arrange.Refresh()
-    local plateGone = not p.plate:IsShown() and p.crossLabel.points[1][2] == p.around
+    local part = NS.ProfileUI.panel.stylePart
+    local count = #flyout.entries
+    local function at(i)
+        local p = entry(unit.index, i).point
+        if not (p and p[1] == "CENTER" and p[2] == unit.menu) then return "not centered" end
+        return math.floor(p[4] + 0.5) .. "," .. math.floor(p[5] + 0.5)
+    end
+    local function spot(i, reach)
+        local x, y = F.CircleSpot(i, count, reach)
+        return math.floor(x + 0.5) .. "," .. math.floor(y + 0.5)
+    end
+    check(F.Style() == "standard" and not unit.radial and part.rows.style.drop:IsShown()
+        and not part.rows.ring.drop:IsShown() and part.rows.style.drop.Text.text == "Standard",
+        "as shipped every flyout is standard: Flyout style shows it, and the ring's look is not there")
+    -- around its button: the icons on a ring, the first at the top and on clockwise, the ring's look offered
+    part.rows.style.drop.rows[2].pick()
+    flyout, unit = F.At("ActionButton9")
+    local reach = F.CircleReach(flyout, count)
+    check(F.Style() == "button" and unit.radial == true and unit.circle == "button" and unit.menu.point[2] == unit.host
+        and at(1) == spot(1, reach) and at(1) == "0," .. math.floor(reach + 0.5) and at(2) == spot(2, reach)
+        and at(3) == spot(3, reach) and part.rows.ring.drop:IsShown() and part.rows.ring.drop.Text.text == "Forever"
+        and unit.plate.rim.shown and unit.plate.fill.shown and unit.hub.shown and unit.dots.shown
+        and root().attrs["still" .. unit.index] == true and root().attrs["atmouse" .. unit.index] == nil,
+        ("Radial at its button: a ring around its button, the first icon at the top (%s), on the round plate, the "
+        .. "button's icon over the plate at its middle, the ring's look offered, nothing moved in a fight"):format(at(1)))
+    -- the ring's looks
+    local ring = part.rows.ring.drop
+    ring.rows[4].pick()
+    flyout, unit = F.At("ActionButton9")
+    local none = F.Ring() == "none" and not unit.plate.rim.shown and not unit.plate.fill.shown and not unit.hub.shown
+    ring.rows[2].pick()
+    flyout, unit = F.At("ActionButton9")
+    local one = entry(unit.index, 1)
+    -- A ring's gamepad wheel has a section for each icon: a spoke between each two, the rim round them, the plate seen
+    -- through; the section of the icon the mouse is on lit gold.
+    local spokes, rim, between = {}, 0, true
+    for _, line in ipairs(unit.plate.lines) do
+        if line.band.shown and line.spoke then spokes[#spokes + 1] = line.angle end
+        if line.band.shown and not line.spoke then rim = rim + 1 end
+    end
+    for i, angle in ipairs(spokes) do
+        local want = 2 * math.pi * (i - 1) / count + math.pi / count
+        between = between and math.abs(angle - want) < 1e-6
+    end
+    local function gold(line) return line.band.colorTexture[1] == 1 and line.band.colorTexture[2] == 0.82 end
+    one.scripts.OnEnter(one)
+    local litSpokes, litOther = 0, 0
+    for _, line in ipairs(unit.plate.lines) do
+        if line.band.shown and line.spoke and gold(line) then litSpokes = litSpokes + 1 end
+        if line.band.shown and not line.spoke and gold(line) then
+            local off = math.abs((line.angle + math.pi) % (2 * math.pi) - math.pi)
+            if off > math.pi / count + 1e-6 then litOther = litOther + 1 end
+        end
+    end
+    local wheel = F.Ring() == "gamepad" and not unit.plate.wheel.shown and #spokes == count and between and rim == 72
+        and not unit.plate.rim.shown and unit.plate.fill.shown and litSpokes == 2 and litOther == 0
+    one.scripts.OnLeave(one)
+    for _, line in ipairs(unit.plate.lines) do wheel = wheel and not (line.band.shown and gold(line)) end
+    check(wheel, ("a ring of %d in the gamepad look: a wheel of as many sections, a spoke between each two icons (%d), "
+        .. "the rim round them, the section of the icon the mouse is on lit gold and no other"):format(count, #spokes))
+    ring.rows[3].pick()
+    flyout, unit = F.At("ActionButton9")
+    local classic = F.Ring() == "classic" and unit.plate.rim.shown and one:GetNormalTexture().texture
+        == "Interface\\Buttons\\UI-Quickslot2" and one.classicLook == true
+    ring.rows[1].pick()
+    flyout, unit = F.At("ActionButton9")
+    local back = F.Ring() == "forever" and one.classicLook == false and one:GetNormalTexture().atlas == Art.NAMES.frame
+    check(none and wheel and classic and back, ("Ring style: No background shows the icons alone; Gamepad the game's "
+        .. "own wheel, lit behind the icon the mouse is on; Classic the classic bar's frames on a gold-rimmed plate; "
+        .. "Forever the round plate and the flyout's own frames again (%s %s %s %s)"):format(tostring(none),
+        tostring(wheel), tostring(classic), tostring(back)))
+    -- in the middle of the screen: pinned there, and not shut by the mouse leaving its button on the way
+    part.rows.style.drop.rows[4].pick()
+    flyout, unit = F.At("ActionButton9")
+    check(unit.circle == "center" and unit.menu.point[2] == UIParent and unit.hub.shown
+        and root().attrs["far" .. unit.index] == true,
+        "Radial at screen center: the ring at the middle of the screen, the button's icon at its middle")
+    -- at the mouse: moved there as it opens, by the secure code, and kept on the screen
+    part.rows.style.drop.rows[3].pick()
+    flyout, unit = F.At("ActionButton9")
+    press("9")
+    local opened = unit.menu:IsShown() and unit.menu.points[1][2] == "$cursor" and unit.menu.clamped == true
+        and root().attrs["atmouse" .. unit.index] == true
+    release("9")
+    KEEP_BIND.Fight(true)
+    press("9")
+    local inFight = unit.menu:IsShown() and unit.menu.points[1][2] == "$cursor"
+    release("9")
+    KEEP_BIND.Fight(false)
+    check(opened and inFight and not unit.menu:IsShown(), "Radial at the mouse: it opens with its middle at the mouse, "
+        .. "kept on the screen, in a fight too")
+    -- The ring gesture: the key held, the mouse moved toward an icon, and the key let go casts it and shuts the ring.
+    do
+        local aimer = unit.aimer
+        local span = NS.Flyouts.AIM_SPAN
+        -- the mouse a ring's reach from where it was as the key went down, toward place i (none: not moved)
+        local function toward(i)
+            if not i then
+                aimer.mouseAt = { 0.5, 0.5 }
+                return
+            end
+            local x, y = F.CircleSpot(i, count, unit.reach)
+            aimer.mouseAt = { 0.5 + x / span, 0.5 + y / span }
+        end
+        local function casts(i) return "spell:" .. tostring(entry(unit.index, i).attrs.spell) end
+        local function last() return W.casts[#W.casts] end
+        -- out of a fight: held, moved toward the second, let go
+        local before = #W.casts
+        press("9")
+        local start = unit.menu:IsShown() and root().attrs.aimx == 0.5 and root().attrs.aimy == 0.5
+            and root().attrs.aimheld == unit.index
+        toward(2)
+        release("9")
+        local cast = #W.casts == before + 1 and last() == casts(2) and not unit.menu:IsShown()
+            and root().attrs.aimheld == nil
+        -- the third, then the first: each the one pointed at, the first at the top
+        press("9")
+        toward(3)
+        release("9")
+        local third = last() == casts(3) and not unit.menu:IsShown()
+        press("9")
+        toward(1)
+        release("9")
+        local first = last() == casts(1) and not unit.menu:IsShown()
+        local noted = flyout.last ~= nil and flyout.last.id == entry(unit.index, 1).entry.id
+            and root().attrs["last" .. unit.index] == entry(unit.index, 1):GetName()
+        check(noted, "the icon cast so is the one used last, as one picked is")
+        check(start and cast and third and first, ("a ring's key held, the mouse moved toward an icon, and the key let "
+            .. "go: that icon is cast and the ring shuts, whichever it is (%s %s %s %s)"):format(tostring(start),
+            tostring(cast), tostring(third), tostring(first)))
+        -- "On key release" as shipped, "Close the ring": let go not pointing, nothing is cast and the ring shuts
+        before = #W.casts
+        press("9")
+        toward(nil)
+        release("9")
+        local shuts = not unit.menu:IsShown() and #W.casts == before and root().attrs["ringshut" .. unit.index] == true
+        -- its own "Keep the ring open" over the setting for every flyout: it stays open; its key again shuts it
+        F.SetSets(flyout, { ringShut = false })
+        local toldOff = root().attrs["ringshut" .. unit.index] == nil
+        press("9")
+        toward(nil)
+        release("9")
+        local stays = unit.menu:IsShown() and #W.casts == before
+        tap("9")
+        F.SetSets(flyout, { ringShut = F.DEFAULT })
+        check(shuts and toldOff and stays and not unit.menu:IsShown() and root().attrs["ringshut" .. unit.index] == true,
+            ("On key release: as shipped a ring let go without pointing shuts and casts nothing; a flyout's own Keep "
+            .. "the ring open leaves it open (%s %s %s)"):format(tostring(shuts), tostring(toldOff), tostring(stays)))
+        -- every ring kept open on release: as before the setting
+        F.SetRingShut(false)
+        -- a tap, the mouse not moved past the dead zone: it stays open, as after a tap before; the key again shuts it
+        before = #W.casts
+        press("9")
+        toward(nil)
+        release("9")
+        local open = unit.menu:IsShown() and #W.casts == before
+        local x, y = F.CircleSpot(2, count, unit.reach * 0.3)
+        aimer.mouseAt = { 0.5 + x / span, 0.5 + y / span }
+        tap("9")
+        local near = not unit.menu:IsShown() and #W.casts == before
+        press("9")
+        aimer.mouseAt = { 0.5 + x / span, 0.5 + y / span }
+        release("9")
+        local short = unit.menu:IsShown() and #W.casts == before
+        tap("9")
+        check(open and near and short, "let go with the mouse not moved, or moved less than the dead zone: nothing is "
+            .. "cast and it stays open, as after a tap; its key again shuts it")
+        F.SetRingShut(true)
+        -- a number key picked while it is held: that is cast, and the release casts nothing more, as before
+        press("9")
+        tap("1")
+        local picked = last() == casts(1)
+        before = #W.casts
+        toward(3)
+        release("9")
+        check(picked and #W.casts == before and not unit.menu:IsShown(), "a number key picked while the key is held: "
+            .. "that one is cast, and the release only shuts the ring")
+        -- with "Keep a flyout open after casting from it" on, it stays open after the cast, as after a pick
+        local wasKeep = F.Keep()
+        F.SetKeep(true)
+        flyout, unit = F.At("ActionButton9")
+        -- "On key release" at "Close the ring", as shipped: letting go of the key shuts it after the cast all the same
+        press("9")
+        toward(2)
+        release("9")
+        local shutAnyway = last() == casts(2) and not unit.menu:IsShown()
+        F.SetRingShut(false)
+        press("9")
+        toward(2)
+        release("9")
+        local kept = last() == casts(2) and unit.menu:IsShown()
+        tap("9")
+        F.SetRingShut(true)
+        F.SetKeep(wasKeep)
+        flyout, unit = F.At("ActionButton9")
+        check(shutAnyway and kept and not unit.menu:IsShown(), "kept up after casting: the icon pointed at is cast; "
+            .. "with Close the ring the ring goes as its key is let go, with Keep the ring open it stays; its key "
+            .. "again shuts it")
+        -- in a fight, the same
+        KEEP_BIND.Fight(true)
+        press("9")
+        toward(2)
+        release("9")
+        local fight = last() == casts(2) and not unit.menu:IsShown()
+        KEEP_BIND.Fight(false)
+        check(fight, "in a fight the icon pointed at is cast as the key is let go, too")
+        -- The light on the icon pointed at while the key is held: the bar button's lit edge, where the mouse is now
+        local wasX, wasY = W.mouseX, W.mouseY
+        aimer.rect = { 0, span, span, 0 }
+        press("9")
+        local scale = aimer:GetEffectiveScale()
+        local px, py = F.CircleSpot(3, count, unit.reach)
+        W.mouseX, W.mouseY = (span / 2 + px) * scale, (span / 2 + py) * scale
+        local look = NS.Flyouts.aimLook
+        look.scripts.OnUpdate(look, 0.02)
+        local lit = unit.aimLit.shown and unit.aimLit.point[2] == entry(unit.index, 3)
+        W.mouseX, W.mouseY = span / 2 * scale, span / 2 * scale
+        look.scripts.OnUpdate(look, 0.02)
+        local dark = not unit.aimLit.shown
+        W.mouseX, W.mouseY = (span / 2 + px) * scale, (span / 2 + py) * scale
+        look.scripts.OnUpdate(look, 0.02)
+        toward(3)
+        release("9")
+        look.scripts.OnUpdate(look, 0.02)
+        local gone = not unit.aimLit.shown and not look.shown
+        check(lit and dark and gone and last() == casts(3), ("while it is held the icon pointed at is lit, none while the "
+            .. "mouse is near the middle, and the light goes with the release (%s %s %s)"):format(tostring(lit),
+            tostring(dark), tostring(gone)))
+        W.mouseX, W.mouseY = wasX, wasY
+        aimer.rect, aimer.mouseAt = nil, nil
+    end
+    -- a ring around its button or in the middle of the screen: the way is from where the mouse was as the key went down
+    do
+        local aimer = unit.aimer
+        local span = NS.Flyouts.AIM_SPAN
+        part.rows.style.drop.rows[4].pick()
+        flyout, unit = F.At("ActionButton9")
+        aimer = unit.aimer
+        aimer.mouseAt = { 0.2, 0.7 }
+        press("9")
+        local from = root().attrs.aimx == 0.2 and root().attrs.aimy == 0.7
+        local x, y = F.CircleSpot(2, count, unit.reach)
+        aimer.mouseAt = { 0.2 + x / span, 0.7 + y / span }
+        release("9")
+        check(from and W.casts[#W.casts] == "spell:" .. tostring(entry(unit.index, 2).attrs.spell)
+            and not unit.menu:IsShown(), "Radial at screen center: the way is read from where the mouse was as the key "
+            .. "went down, wherever that is")
+        aimer.mouseAt = nil
+        part.rows.style.drop.rows[3].pick()
+        flyout, unit = F.At("ActionButton9")
+    end
+    -- a flyout's own: its window has the style and, while it is a ring, the ring's look; no Direction while it is one
+    NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+    local adv = NS.Icon.advanced
+    local ringRows = adv.sets.style:IsShown() and adv.sets.ring:IsShown() and not adv.opens:IsShown()
+        and adv.sets.style.Text.text == "Default (Radial at the mouse)"
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    part.rows.style.drop.rows[1].pick()
+    flyout, unit = F.At("ActionButton9")
+    NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+    local stripRows = adv.sets.style:IsShown() and not adv.sets.ring:IsShown() and adv.opens:IsShown()
+    -- this flyout alone a ring, with every other standard
+    for _, row in ipairs(adv.sets.style.rows) do
+        if row.label == "Radial at its button" then row.pick() end
+    end
+    flyout, unit = F.At("ActionButton9")
+    local own = F.Own(flyout, "style") == "button" and unit.circle == "button" and F.Style() == "standard"
+        and adv.sets.ring:IsShown() and not adv.opens:IsShown()
+    W.frames.FallensFlyoutsIconPopup:OkayButton_OnClick()
+    NS.Arrange.Refresh()
+    local offered = part.rows.ring.drop:IsShown()
+    F.SetSets(flyout, { style = F.DEFAULT })
+    NS.Arrange.Refresh()
+    flyout, unit = F.At("ActionButton9")
+    check(ringRows and stripRows and own and offered and not unit.radial and not part.rows.ring.drop:IsShown(),
+        "in a flyout's window: its style, and its ring's look only while it is a ring, Direction only while not; "
+        .. "this flyout alone a ring, the General page offers the ring's look while it is one")
+    -- Gamepad mode: its bars open around their buttons whatever the style, so the style is not offered there; the
+    -- ring's look is, while flyouts open so; with neither, nor the heading
+    local padBar = W.frames.GamepadMainActionBarFrame or CreateFrame("Frame", "GamepadMainActionBarFrame", UIParent)
+    padBar:Show()
+    local wasAround = F.Around()
     F.SetAround(true)
     NS.Arrange.Refresh()
-    local plateBack = p.plate:IsShown() and p.crossLabel.points[1][2] == p.plate
-    F.SetAround(wasAround)
+    local padOn = not part.rows.style.drop:IsShown() and part.rows.ring.drop:IsShown() and part.head:IsShown()
+        and part.rows.ring.drop.points[1][5] == -8
+    F.SetAround(false)
     NS.Arrange.Refresh()
-    check(plateGone and plateBack, "Round background behind it: not there while flyouts do not open around their button, "
-        .. "the drop down under it moved up; there again when they do")
+    -- (the arrow's row stays wherever a flyout opens in a row, and the heading with it)
+    local padOff = not part.rows.style.drop:IsShown() and not part.rows.ring.drop:IsShown()
+        and not part.rows.ringMark.drop:IsShown() and part.head:IsShown() == part.rows.arrow.drop:IsShown()
+    -- and a flyout on a bar of gamepad mode opens around its button as the pad's buttons lie, whatever the style
+    F.SetAround(true)
+    F.SetStyle("mouse")
+    local NAME = "GamepadMainActionBarFrameTestActionButton7"
+    local button = W.frames[NAME] or actionButton(NAME, 27, padBar)
+    button.id = 27
+    W.placed = W.placed or {}
+    W.placed[27] = 811
+    fire("ACTIONBAR_SLOT_CHANGED", 27)
+    flushAll()
+    for id = 812, 813 do stack(NAME, id) end
+    local _, padUnit = F.At(NAME)
+    local r = Art.BUTTON / 2 + 6 + Art.ICON / 2
+    F.SetRing("gamepad")
+    _, padUnit = F.At(NAME)
+    local eight = padUnit ~= nil and padUnit.plate.wheel.shown and padUnit.plate.wheel.atlas == Art.WHEEL
+        and padUnit.plate.segments == nil
+    F.SetRing("forever")
+    _, padUnit = F.At(NAME)
+    check(eight, "a gamepad bar's dial in the gamepad look keeps the game's wheel of eight: its places are the pad's ways")
+    local dial = padUnit ~= nil and padUnit.pad == true and padUnit.radial == true and padUnit.circle == nil
+        and root().attrs["atmouse" .. padUnit.index] == nil and entry(padUnit.index, 1).point[5] == r
+        and entry(padUnit.index, 2).point[4] == r
+    F.SetStyle("standard")
+    F.SetAround(wasAround)
+    padBar:Hide()
+    NS.Arrange.Refresh()
+    check(dial, "a flyout on a bar of gamepad mode opens around its button as the pad's buttons lie, with every other "
+        .. "flyout set to open at the mouse")
+    check(padOn and padOff and part.rows.style.drop:IsShown(), "in gamepad mode Flyout style is not offered: the ring's "
+        .. "look while flyouts open around their button, and no ring row while they do not")
+    -- "Round background behind it" turned off before is the look No background; the gamepad editor's plate toggle is
+    -- the look's
+    local data = NS.Profiles.Data()
+    data.padBare = true
+    local was = F.Ring() == "none" and not F.Plate()
+    F.SetPlate(true)
+    local on = F.Ring() == "forever" and data.padBare == nil and F.Plate()
+    F.SetPlate(false)
+    local off = F.Ring() == "none" and not F.Plate()
+    F.SetRing("forever")
+    check(was and on and off, "a round background turned off before is No background; the gamepad editor's toggle "
+        .. "sets the look")
+end
+
+print("the ring look's tooltip says which flyouts it is for, and why it is there while every flyout is standard")
+do
+    local F, IT, AT = NS.Flyouts, NS.Icon.TEXT, NS.Arrange.TEXT
+    local flyout = KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    F.SetStyle("standard")
+    NS.Arrange.Refresh()
+    local ring = NS.ProfileUI.panel.stylePart.rows.ring
+    local hidden = not ring.drop:IsShown() and not ring.over:IsShown() and not ring.drop.forward:IsShown()
+    local function tip(frame)
+        W.tipLines = nil
+        frame.scripts.OnEnter(frame)
+        local out = {}
+        for i, line in ipairs(W.tipLines or {}) do out[i] = tostring(line[1]) end
+        return out, W.tipLines or {}
+    end
+    -- this flyout alone opens as a ring, by a style of its own: the row is there for it, and says so
+    F.SetSets(flyout, { style = "mouse" })
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    flyout = F.At("ActionButton9")
+    local lead = flyout.main or flyout.entries[1]
+    local name = flyout.name or F.Name(lead)
+    local byDrop, colors = tip(ring.drop)
+    local byWords = tip(ring.over)
+    local why = AT.ringOne:format(name)
+    local own = ring.drop:IsShown() and ring.over:IsShown() and ring.drop.forward:IsShown()
+        and ring.drop.back:IsShown() and byDrop[1] == "Ring style" and byDrop[2] == IT.ringFor
+        and byDrop[3] == IT.ringTips[F.Ring()] and byDrop[4] == why and colors[4] and colors[4][2] == 0.6
+        and table.concat(byWords, "|") == table.concat(byDrop, "|")
+    -- the style for every flyout a ring: the row is there for that, nothing more to say
+    F.SetStyle("button")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    local plain = tip(ring.drop)
+    local styled = #plain == 3 and plain[2] == IT.ringFor
+    -- the style's own row has its title too
+    local style = tip(NS.ProfileUI.panel.stylePart.rows.style.over)
+    F.SetStyle("standard")
+    F.SetSets(F.At("ActionButton9"), { style = F.DEFAULT })
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    check(hidden and own and styled and style[1] == "Flyout style" and style[2] == IT.styleTips.button,
+        ("Ring style: its tip, on its drop down and on its words, says it is only for flyouts that open as a ring and "
+        .. "what the look is; while every flyout is Standard, in gray, which flyout has it shown; step arrows go with "
+        .. "it (%s %s %s; %s)"):format(tostring(hidden), tostring(own), tostring(styled), table.concat(byDrop, " / ")))
+end
+
+print("On key release: a row only where a flyout is a ring of a Radial style, here and in its window")
+do
+    local F, IT = NS.Flyouts, NS.Icon.TEXT
+    local flyout = KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    F.SetStyle("standard")
+    NS.Arrange.Refresh()
+    local row = NS.ProfileUI.panel.stylePart.rows.ringShut
+    local hidden = not row.drop:IsShown() and not row.over:IsShown()
+    F.SetStyle("button")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    flyout = F.At("ActionButton9")
+    local unit = F.UnitOf(flyout)
+    local shown = row.drop:IsShown() and row.drop.Text.text == IT.ringShuts[true] and F.RingShut() == true
+        and root().attrs["ringshut" .. unit.index] == true
+    -- picked to keep rings open: every ring's word, told to the secure code
+    row.drop.rows[2].pick()
+    local off = F.RingShut() == false and NS.Profiles.Data().ringOpen == true and root().attrs["ringshut" .. unit.index] == nil
+    row.drop.rows[1].pick()
+    local back = F.RingShut() == true and NS.Profiles.Data().ringOpen == nil
+    -- the flyout's window has the row while it is a ring
+    NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+    local inWindow = NS.Icon.advanced.sets.ringShut ~= nil and NS.Icon.advanced.sets.ringShut:IsShown()
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    NS.Icon.Open(F.At("ActionButton9"))
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+    local notInWindow = not NS.Icon.advanced.sets.ringShut:IsShown()
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    check(hidden and shown and off and back and inWindow and notInWindow and not row.drop:IsShown(),
+        ("On key release: not there for Standard; there for a Radial style, Close the ring as shipped; its pick told at "
+        .. "once; in a ring's own window, not in a strip's (%s %s %s %s %s %s)"):format(tostring(hidden), tostring(shown),
+        tostring(off), tostring(back), tostring(inWindow), tostring(notInWindow)))
+end
+
+print("a ring's plate holds every icon whole, corners and frames, whatever the count")
+do
+    local F, Art = NS.Flyouts, NS.Art
+    local flyout = KEEP_BIND.Start()
+    F.SetStyle("button")
+    F.SetRing("classic")
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton9")
+    local unit = F.UnitOf(flyout)
+    local count = #flyout.entries
+    -- the frame of an icon reaches past the icon itself
+    local half = Art.ICON / 2 + 2
+    local laid, worst = unit.plate.radius ~= nil, 0
+    for i = 1, count do
+        local p = entry(unit.index, i).point
+        local x, y = p and p[4] or 0, p and p[5] or 0
+        worst = math.max(worst, math.sqrt((math.abs(x) + half) ^ 2 + (math.abs(y) + half) ^ 2))
+    end
+    local radius = unit.plate.radius
+    local inside = laid and worst <= radius - Art.RIM_W
+    -- and for any count of icons, by the same measure the layout takes
+    local every = true
+    for n = 1, 12 do
+        local reach = F.CircleReach(flyout, n)
+        local plate = F.CirclePlate(n, reach)
+        for i = 1, n do
+            local x, y = F.CircleSpot(i, n, reach)
+            if math.sqrt((math.abs(x) + half) ^ 2 + (math.abs(y) + half) ^ 2) > plate - Art.RIM_W then every = false end
+        end
+    end
+    F.SetRing("forever")
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    check(inside and every, ("a ring's plate holds each icon's frame whole, its corners at a slant too, for %d icons and "
+        .. "for 1 to 12 (%s %s; farthest corner %.1f, plate %s)"):format(count, tostring(inside), tostring(every), worst,
+        tostring(radius)))
+end
+
+print("a ring's mark stands where its setting puts it, or nowhere; the arrow shown or hidden; each per flyout too")
+do
+    local F = NS.Flyouts
+    local flyout = KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    -- in a row: the arrow, as shipped; hidden for every flyout, then shown for this one by its own word
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton9")
+    local unit = F.UnitOf(flyout)
+    local arrowRow = NS.ProfileUI.panel.stylePart.rows.arrow
+    NS.Arrange.Refresh()
+    local arrowAsShipped = unit.arrow:IsShown() and arrowRow.drop:IsShown()
+    F.SetArrow(false)
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local arrowOff = not unit.arrow:IsShown() and not unit.dots.shown
+    F.SetSets(flyout, { arrow = true })
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local ownArrow = unit.arrow:IsShown()
+    F.SetSets(flyout, { arrow = F.DEFAULT })
+    F.SetArrow(true)
+    -- a ring: its dots at the top right as shipped, at the spot picked, none while hidden; this one's own spot
+    F.SetStyle("button")
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    NS.Arrange.Refresh()
+    local function at() local p = unit.dots.pieces[1].dot.point return p and p[3] end
+    local function inward()
+        local p = unit.dots.pieces[1].dot.point
+        return p and p[4] or 0, p and p[5] or 0
+    end
+    local marked = unit.dots.shown and at() == "TOPRIGHT" and not unit.arrow:IsShown()
+        and NS.ProfileUI.panel.stylePart.rows.ringMark.drop:IsShown() and not arrowRow.drop:IsShown()
+    F.SetRingMark("BOTTOMLEFT")
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local x, y = inward()
+    local moved = unit.dots.shown and at() == "BOTTOMLEFT" and x > 0 and y > 0
+    F.SetRingMark("hidden")
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local hidden = not unit.dots.pieces[1].dot:IsShown() and not unit.arrow:IsShown()
+    F.SetSets(flyout, { ringMark = "CENTER" })
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local own = unit.dots.shown and at() == "CENTER"
+    F.SetSets(flyout, { ringMark = F.DEFAULT })
+    F.SetRingMark("TOPRIGHT")
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    check(arrowAsShipped and arrowOff and ownArrow and marked and moved and hidden and own,
+        ("the arrow shown as shipped, hidden by the setting, shown by a flyout's own word; a ring's dots at the top right "
+        .. "as shipped, at the spot picked, gone while hidden (no arrow in their place), at a flyout's own spot; each "
+        .. "row only where it has a use (%s %s %s %s %s %s %s)"):format(tostring(arrowAsShipped), tostring(arrowOff),
+        tostring(ownArrow), tostring(marked), tostring(moved), tostring(hidden), tostring(own)))
 end
 
 for _, file in ipairs(tocFiles()) do

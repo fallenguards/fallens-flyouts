@@ -295,7 +295,8 @@ local function Picture(where, flyout, lead, entries, marked, button, look)
     v.around = where.button
     local plate = F.Plate()
     if look and look.plate ~= nil then plate = look.plate end
-    Art.LayDisc(v.plate, v, plate and radius or nil)
+    -- in the ring's look, as the flyout itself has it (F.Ring)
+    Art.LayDisc(v.plate, v, plate and radius or nil, F.Ring(flyout), reach)
     local faces
     if look and look.faces ~= nil then
         faces = look.faces
@@ -1437,7 +1438,9 @@ local function LayMarks()
             mark:SetScale(Bars.Scale(copy))
             mark:ClearAllPoints()
             mark:SetAllPoints(copy)
-            Art.LayDots(mark.dots, copy, true)
+            -- where the flyout's own setting puts its mark, or none
+            local spot = F.RingMark(flyout)
+            Art.LayDots(mark.dots, copy, spot ~= "hidden", nil, spot)
             CopyFace(mark, copy, flyout)
             mark.on = copy
             mark:Show()

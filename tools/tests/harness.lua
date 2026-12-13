@@ -138,6 +138,12 @@ function Frame:GetAlpha() return self.alpha or 1 end
 -- as the client: a frame's alpha times its parents'
 function Frame:GetEffectiveAlpha() return (self.alpha or 1) * (self.parent and self.parent:GetEffectiveAlpha() or 1) end
 function Frame:GetLeft() return self.rect and self.rect[1] end
+-- left, bottom, width and height, from a test's rect (left, right, top, bottom)
+function Frame:GetRect()
+    local r = self.rect
+    if not r then return nil end
+    return r[1], r[4], r[2] - r[1], r[3] - r[4]
+end
 function Frame:GetRight() return self.rect and self.rect[2] end
 function Frame:GetTop() return self.rect and self.rect[3] end
 -- a text's lettering, and the most letters a box takes
@@ -232,6 +238,8 @@ function Frame:SetText(v) self.text = v end
 function Frame:SetVertexColor(r, g, b, a) self.color = { r, g, b, a } end
 function Frame:SetBlendMode(mode) self.blend = mode end
 function Frame:SetColorTexture(r, g, b, a) self.colorTexture = { r, g, b, a } end
+-- turned about its middle, as the client's texture is: the last turn given, in radians
+function Frame:SetRotation(r) self.rotation = r end
 function Frame:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a } end
 function Frame:GetTextColor()
     local c = self.textColor or { 1, 1, 1, 1 }
@@ -2125,6 +2133,8 @@ local function boot(alone)
         strmatch = string.match,
         abs = math.abs,
         floor = math.floor,
+        -- the game's own, in degrees (its global trigonometry works in degrees, its math table's in radians)
+        atan2 = function(y, x) return math.deg((math.atan2 or math.atan)(y, x)) end,
         strfind = string.find,
         strsub = string.sub,
         tostring = tostring,
@@ -2566,6 +2576,18 @@ local function click(frame, down, button)
     -- The body before may answer with another name for the click: the button's own handler goes on with that
     -- one (the client's Wrapped_Click).
     if type(verdict) == "string" then button = verdict end
+    -- An action for a click of that name alone ("*type-<name>"), the game's /click of a button by its name: that
+    -- button clicked with the left button, as a release, when this one acts (its press or its release)
+    if type(verdict) == "string" and not frame.attrs.type then
+        local kind = attribute("type")
+        local text = kind == "macro" and attribute("macrotext")
+        local delegate = type(text) == "string" and W.frames[text:match("^/click (%S+)$") or ""]
+        local onPress = frame.attrs.useOnKeyDown
+        if onPress == nil then onPress = not W.keyUp end
+        if delegate and down == onPress then click(delegate, false, "LeftButton") end
+        if frame.scripts.PostClick then frame.scripts.PostClick(frame, named, down) end
+        return
+    end
     -- As the client's secure button: it acts on the press, or on the release when told not to. With no word of
     -- its own it goes by the game's setting for it (W.keyUp: "cast on key down" off), and an ability that is
     -- held and let go is used on the press whatever that says (SecureTemplates.lua, SecureActionButton_OnClick).

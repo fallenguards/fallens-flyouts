@@ -107,6 +107,56 @@ local TEXT = {
     wheelNeeds = "Only for a flyout whose button shows the last used ability.",
     wheelNot = "Not with \"Its key casts its icons in turn\" or \"Help a friend, harm an enemy\".",
     twiceNot = "Not for a flyout whose keybind casts.",
+    -- How a flyout opens off the bars of gamepad mode, and how a ring of its icons looks (F.Style, F.Ring): on the
+    -- General page under "Flyout style" and in a flyout's own window, each tooltip saying what its choice does.
+    style = "Flyout style:",
+    styleName = "Flyout style",
+    styles = { standard = "Standard", button = "Radial at its button", mouse = "Radial at the mouse",
+        center = "Radial at screen center" },
+    styleTips = {
+        standard = "A flyout opens as the game's own do, its icons in a row out from its button.",
+        button = "A flyout opens as a ring of its icons around its button.",
+        mouse = "A flyout opens as a ring of its icons with the mouse at its middle.",
+        center = "A flyout opens as a ring of its icons in the middle of the screen.",
+    },
+    ring = "Ring style:",
+    ringName = "Ring style",
+    -- (first line of its tip: which flyouts the look is for)
+    ringFor = "Only for flyouts that open as a ring: a Radial flyout style, or around their button in gamepad mode.",
+    -- what letting go of a ring's key does (F.RingShut); a Radial style only
+    ringShut = "On key release:",
+    ringShutName = "On key release",
+    ringShuts = { [true] = "Close the ring", [false] = "Keep the ring open" },
+    ringShutTips = {
+        [true] = "Letting go of a ring's key closes the ring, casting the icon the mouse points at. A ring opened by a "
+            .. "click stays open.",
+        [false] = "Letting go of a ring's key without pointing at an icon leaves the ring open for a click or a number "
+            .. "key.",
+    },
+    ringShutAt = "\"On key release\"",
+    -- the marks on a flyout's button: where a ring's dots stand, or none; the arrow shown or not
+    ringMark = "Ring mark:",
+    ringMarkName = "Ring mark",
+    ringMarks = { TOPLEFT = "Top left", TOP = "Top", TOPRIGHT = "Top right", LEFT = "Left", CENTER = "Middle",
+        RIGHT = "Right", BOTTOMLEFT = "Bottom left", BOTTOM = "Bottom", BOTTOMRIGHT = "Bottom right",
+        hidden = "Hidden" },
+    ringMarkTip = "Where the four dots that mark a ring flyout's button stand on it.",
+    ringMarkAt = "\"Ring mark\"",
+    arrow = "Flyout arrow:",
+    arrowName = "Flyout arrow",
+    arrows = { [true] = "Shown", [false] = "Hidden" },
+    arrowTip = "The arrow on a flyout's button that points the way it opens.",
+    arrowAt = "\"Flyout arrow\"",
+    rings = { forever = "Forever", gamepad = "Gamepad", classic = "Classic", none = "No background" },
+    ringTips = {
+        forever = "A ring of icons stands on a dark round plate with a light rim.",
+        gamepad = "A ring of icons stands on the game's own gamepad wheel, which lights the icon the mouse is "
+            .. "on.",
+        classic = "A ring of icons wears the classic action bar's frames, on a dark plate with a gold rim.",
+        none = "A ring of icons stands on its own, with nothing behind it.",
+    },
+    styleAt = "\"Flyout style\"",
+    ringAt = "\"Ring style\"",
     -- Click names for I.WinClick: as an order ("Right-click to...") and as a doing ("by right-clicking...").
     clickNames = { clickLeft = "Left-click", clickRight = "Right-click", clickMiddle = "Middle-click",
         clickCtrl = "Ctrl-click", clickAlt = "Alt-click", clickShift = "Shift-click" },
@@ -720,6 +770,11 @@ I.ClickChoices, I.WinClick, I.HeldChoices, I.HeldText = ClickChoices, WinClick, 
 -- first-install window.
 function I.ActionTip(key, flyout)
     if key == "keyShown" then return { F.KeyShown(flyout) and TEXT.keyCastTip or TEXT.keyOpenTip } end
+    if key == "style" then return { TEXT.styleTips[F.Style(flyout)] } end
+    if key == "ring" then return { TEXT.ringFor, TEXT.ringTips[F.Ring(flyout)] } end
+    if key == "ringShut" then return { TEXT.ringShutTips[F.RingShut(flyout)] } end
+    if key == "ringMark" then return { TEXT.ringMarkTip } end
+    if key == "arrow" then return { TEXT.arrowTip } end
     if key == "wheel" then return { F.Wheel(flyout) and TEXT.wheelOnTip or TEXT.wheelOffTip } end
     if key == "held" then
         local out = {}
@@ -736,6 +791,19 @@ function I.ActionTip(key, flyout)
     local line, by = TEXT.doesTip[F.Click(flyout, key)], TEXT.clickBy[key]
     if line and by then return { line:format(by) } end
     return {}
+end
+-- choices by their names in a list, each with its words
+local function OfList(keys, words)
+    local out = {}
+    for i, key in ipairs(keys) do out[i] = { key, words[key] } end
+    return out
+end
+-- a ring mark's spots by their words, then Hidden
+function I.MarkChoices()
+    local out = {}
+    for _, spot in ipairs(ns.Art.MARK_ORDER) do out[#out + 1] = { spot, TEXT.ringMarks[spot] } end
+    out[#out + 1] = { "hidden", TEXT.ringMarks.hidden }
+    return out
 end
 local function ClickSpec(key, row, choices)
     return { key = key, part = 4, row = row, words = TEXT[key], choices = choices or ClickChoices(),
@@ -783,6 +851,18 @@ local SET_SPECS = {
     ClickSpec("clickShift", 7, HeldChoices()),
     { key = "wheel", part = 4, row = 8, words = TEXT.wheel, choices = Choices(TEXT.wheelOn, TEXT.wheelOff),
         name = TEXT.wheelName, action = true, page = "wheel", every = function() return F.Wheel() end },
+    { key = "style", part = 3, row = 9, words = TEXT.style, name = TEXT.styleName, action = true, at = TEXT.styleAt,
+        choices = OfList(F.STYLES, TEXT.styles), every = function() return F.Style() end },
+    { key = "ring", part = 3, row = 10, words = TEXT.ring, name = TEXT.ringName, action = true, at = TEXT.ringAt,
+        choices = OfList(F.RINGS, TEXT.rings), every = function() return F.Ring() end },
+    { key = "ringShut", part = 3, row = 11, words = TEXT.ringShut, name = TEXT.ringShutName, action = true,
+        at = TEXT.ringShutAt, choices = OfList({ true, false }, TEXT.ringShuts),
+        every = function() return F.RingShut() end },
+    { key = "ringMark", part = 3, row = 12, words = TEXT.ringMark, name = TEXT.ringMarkName, action = true,
+        at = TEXT.ringMarkAt, choices = I.MarkChoices(), every = function() return F.RingMark() end },
+    { key = "arrow", part = 3, row = 13, words = TEXT.arrow, name = TEXT.arrowName, action = true,
+        at = TEXT.arrowAt, choices = OfList({ true, false }, TEXT.arrows),
+        every = function() return F.ArrowShown() end },
 }
 local SPEC = {}
 for _, spec in ipairs(SET_SPECS) do SPEC[spec.key] = spec end
@@ -816,6 +896,8 @@ local function SetPicked(key, value)
     advanced.sets[key]:GenerateMenu()
     -- what its keybind does picked: the rows that go by it are in or out of use at once
     if key == "keyShown" and advanced.KeyBoxes then advanced.KeyBoxes() end
+    -- its style picked: the rows that go by it (its ring's look, the way it opens) there or not at once
+    if key == "style" and I.Lay then I.Lay() end
     -- its icons given keys or none: their part and the row of keys on them there or not at once
     if key == "bind" and advanced.KeysFill then
         advanced.KeysFill()
@@ -1634,7 +1716,30 @@ local function BuildParts(content)
 
     -- its icons: the way it opens, size, background, keys on them, items of none, ranks, and a controller's cross
     advanced.iconsHead = Head(TEXT.iconsHead)
-    advanced.opensLabel, advanced.opens = Row(TEXT.opens, FillShapes, OpensTip)
+    -- Its style, off the bars of gamepad mode (there it opens around its button as those bars say); its ring's look
+    -- while it is a ring; the way it opens while it is not. (A setting of a mode not in use is not shown.)
+    local function Ringed()
+        local unit = target and F.UnitOf(target)
+        if unit then return unit.radial == true end
+        return target ~= nil and F.Style(target) ~= "standard"
+    end
+    Set("style", function()
+        local unit = target and F.UnitOf(target)
+        return target ~= nil and not target.kindId and not (unit and unit.pad)
+    end)
+    Set("ring", function() return target ~= nil and not target.kindId and Ringed() end)
+    -- what letting go of its key does: a ring of a Radial style only (the gamepad bars' dials pick by the pad)
+    Set("ringShut", function()
+        if target == nil or target.kindId then return false end
+        local unit = F.UnitOf(target)
+        if unit then return unit.circle ~= nil end
+        return F.Style(target) ~= "standard"
+    end)
+    -- the marks on its button: a ring's dots, or the arrow of one that opens in a row
+    Set("ringMark", function() return target ~= nil and not target.kindId and Ringed() end)
+    Set("arrow", function() return target ~= nil and not target.kindId and not Ringed() end)
+    advanced.Ringed = Ringed
+    advanced.opensLabel, advanced.opens = Row(TEXT.opens, FillShapes, OpensTip, function() return not Ringed() end)
     Set("size")
     Set("back")
     Set("bind")
