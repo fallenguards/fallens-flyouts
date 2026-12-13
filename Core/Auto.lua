@@ -17,8 +17,8 @@ local SUB = { Potion = 1, Elixir = 2, Flasksphials = 3, Scroll = 4, Fooddrink = 
 local SUB_LAST = 12
 -- a kind the game keeps only for old items says so in its name
 local OLD = "OBSOLETE"
--- Food and drink are one kind to the game. They are told apart by the icon
--- of what using one casts: a drink's is this spell's.
+-- Food and drink are one kind to the game. They are told apart by what using one casts: a drink casts a spell
+-- with this spell's name ("Drink", in the client's own language), or with its icon.
 local DRINK = 430
 -- a line of a macro the game passes over: it says the macro is ours, and of which kind
 local MARK = "#fallensflyouts "
@@ -253,10 +253,16 @@ end
 -- Item facts kept once known: the game stops answering for items nothing has asked about.
 local said = { drinks = {}, used = {}, levels = {} }
 
--- whether using an item is drinking; nil while the game has not said what it casts, now or before
+-- Drink or not, by the cast spell's name, else its icon; nil until the game says.
+-- Conjured Crystal Water casts Drink (22734) with icon 132805, unlike the other waters' 132794.
 local function Drinks(item)
     local _, spell = C_Item.GetItemSpell(item)
     if Hidden(spell) or type(spell) ~= "number" then return said.drinks[item] end
+    local name, drinkName = C_Spell.GetSpellName(spell), C_Spell.GetSpellName(DRINK)
+    if not Hidden(name) and not Hidden(drinkName) and type(name) == "string" and name ~= "" and name == drinkName then
+        said.drinks[item] = true
+        return true
+    end
     local texture, drink = C_Spell.GetSpellTexture(spell), C_Spell.GetSpellTexture(DRINK)
     if Hidden(texture) or Hidden(drink) or texture == nil or drink == nil then return said.drinks[item] end
     said.drinks[item] = texture == drink

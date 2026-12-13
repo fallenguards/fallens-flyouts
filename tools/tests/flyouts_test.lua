@@ -2760,6 +2760,15 @@ do
     flushAll()
     check(ids(NS.Flyouts.At("ActionButton10")) == "1179 159" and W.macros.Drink[1] == 132793,
         "the drink flyout holds the drinks and no food, under its own icon")
+    -- Conjured Crystal Water: spell 22734 named Drink, icon 132805, not the other waters' 132794.
+    W.items[8079] = { sub = 5, level = 20, needs = 5, spell = 22734 }
+    W.spellNames = { [430] = "Drink", [22734] = "Drink", [433] = "Food" }
+    bags({ 4540, 159, 118, 1179, 5997, 8079 })
+    check(ids(NS.Flyouts.At("ActionButton10")) == "8079 1179 159" and ids(NS.Flyouts.At("ActionButton9")) == "4540",
+        "a drink casting a spell named Drink with an icon of its own is in the Drink flyout, not the Food one: "
+        .. ids(NS.Flyouts.At("ActionButton10")) .. " | " .. ids(NS.Flyouts.At("ActionButton9")))
+    W.items[8079], W.spellNames = nil, nil
+    bags({ 4540, 159, 118, 1179, 5997 })
     check(ids({ entries = (Auto.Entries("potions")) }) == "118" and ids({ entries = (Auto.Entries("elixirs")) }) == "5997"
         and ids({ entries = (Auto.Entries("scrolls")) }) == "", "potions and elixirs are each their own kind; a kind with nothing is empty")
     -- more kinds of food than a flyout holds

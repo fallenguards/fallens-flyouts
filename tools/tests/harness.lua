@@ -1407,7 +1407,9 @@ C_Spell = {
     IsSpellHarmful = function(id) return W.harmful ~= nil and W.harmful[id] == true end,
     GetSpellTexture = function(id) return id end,
     -- W.ranks: spells that are ranks of one spell, id to its name and rank
+    -- W.spellNames: a name of a spell's own, by its id
     GetSpellName = function(id)
+        if W.spellNames and W.spellNames[id] then return W.spellNames[id] end
         local ranked = W.ranks and W.ranks[id]
         return ranked and ranked[1] or ("Spell " .. id)
     end,
@@ -1531,6 +1533,8 @@ C_Item = {
         if not item or item.unknown then return nil end
         -- one that cannot be used casts nothing
         if item.nouse then return nil end
+        -- W.items[id].spell: a spell of its own (a drink of another picture than spell 430's, say)
+        if item.spell then return "Use", item.spell end
         if item.sub ~= 5 then return "Use", 9000 end
         if item.drink then return "Drink", 430 end
         return "Food", 433
