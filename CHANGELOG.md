@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.8.3] - 2026-12-13
+
+### Fixed
+- A flyout with "Its key casts its icons in turn" can no longer raise an error when its target's buffs change near a fight.
+
 ## [1.8.2] - 2026-12-12
 
 ### Changed

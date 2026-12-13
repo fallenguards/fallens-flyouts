@@ -672,6 +672,12 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.8.3", date = "2026-12-13", parts = {
+        { name = "Fixed", items = {
+            "A flyout with \"Its key casts its icons in turn\" can no longer raise an error when its target's " ..
+                "buffs change near a fight.",
+        } },
+    } },
     { version = "1.8.2", date = "2026-12-12", parts = {
         { name = "Changed", items = {
             "\"/ff status\" opens the status report in a window of its own, ready to copy, and \"/ff feedback\" " ..
