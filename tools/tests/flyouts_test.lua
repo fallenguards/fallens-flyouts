@@ -14621,6 +14621,50 @@ do
     F.Apply()
     for _ = 1, 4 do flushAll() end
 end
+
+print("a bar button's own sweep and count, out of sight while it shows another icon, come back as they were when its "
+    .. "flyout goes, however the flyouts changed hands in between")
+do
+    -- A flyout's last added icon taken off: the button's own sweep shows again.
+    local F = NS.Flyouts
+    local all = F.List()
+    for i = #all, 1, -1 do table.remove(all, i) end
+    F.Apply()
+    flushAll()
+    local wasLast = F.ShowLast()
+    F.SetShowLast(true)
+    W.placed = W.placed or {}
+    local buttons = { "ActionButton5", "ActionButton6", "ActionButton7" }
+    for i, name in ipairs(buttons) do
+        W.placed[4 + i] = 9100 + i * 10
+        fire("ACTIONBAR_SLOT_CHANGED", 4 + i)
+        flushAll()
+        stack(name, 9101 + i * 10)
+        flushAll()
+        local flyout = F.At(name)
+        flyout.last = { kind = "spell", id = 9101 + i * 10 }
+    end
+    F.Apply()
+    flushAll()
+    local function own(name) return W.frames[name].cooldown:GetAlpha() end
+    local hidden = own("ActionButton5") == 0 and own("ActionButton6") == 0 and own("ActionButton7") == 0
+    -- the first flyout goes: the other two change hands, each to the frames of the one before it
+    F.TakeOff(select(2, F.At("ActionButton5")), 2)
+    flushAll()
+    local first = own("ActionButton5") == 1 and own("ActionButton6") == 0 and own("ActionButton7") == 0
+    -- then the second
+    F.TakeOff(select(2, F.At("ActionButton6")), 2)
+    flushAll()
+    local second = own("ActionButton6") == 1 and own("ActionButton7") == 0
+    F.TakeOff(select(2, F.At("ActionButton7")), 2)
+    flushAll()
+    local third = own("ActionButton7") == 1
+    F.SetShowLast(wasLast)
+    check(hidden and first and second and third, ("each button's own sweep out of sight while it shows its last one "
+        .. "used, and back whole as each flyout goes, the first of them and then the ones that changed hands (%s %s %s %s; "
+        .. "%s %s %s)"):format(tostring(hidden), tostring(first), tostring(second), tostring(third),
+        tostring(own("ActionButton5")), tostring(own("ActionButton6")), tostring(own("ActionButton7"))))
+end
 end
 
 for _, file in ipairs(tocFiles()) do

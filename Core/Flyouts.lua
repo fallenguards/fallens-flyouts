@@ -5172,11 +5172,19 @@ do
     local OWN = { "cooldown", "chargeCooldown", "Count" }
     -- whether sweeps go without numbers, read once for a pass over every button (F.LastLooks)
     local passBare
+    -- One record per button: its own drawings before any flyout hid them, and the frames hiding them now.
+    -- Frames handed between flyouts at a layout give back the real drawings. On F: no locals to spare.
+    F.hushOf = setmetatable({}, { __mode = "k" })
     local function GiveBack(unit)
-        local on, was = unit.hushedOn, unit.hushed
-        for part, alpha in pairs(on and was or {}) do
-            local region = on[part]
-            if type(region) == "table" and region.SetAlpha then region:SetAlpha(alpha) end
+        local on = unit.hushedOn
+        local kept = on and F.hushOf[on]
+        -- (frames another has taken the button over from give back nothing: those still keep them out of sight)
+        if kept and kept.by == unit then
+            for part, alpha in pairs(kept.alphas) do
+                local region = on[part]
+                if type(region) == "table" and region.SetAlpha then region:SetAlpha(alpha) end
+            end
+            F.hushOf[on] = nil
         end
         unit.hushedOn, unit.hushed = nil, nil
     end
@@ -5316,14 +5324,20 @@ do
         end
         if unit.hushedOn ~= host then
             GiveBack(unit)
-            unit.hushedOn, unit.hushed = host, {}
-            for _, part in ipairs(OWN) do
-                local region = host[part]
-                if type(region) == "table" and region.GetAlpha and region.SetAlpha then
-                    unit.hushed[part] = region:GetAlpha()
-                    region:SetAlpha(0)
+            local kept = F.hushOf[host]
+            if not kept then
+                kept = { alphas = {} }
+                for _, part in ipairs(OWN) do
+                    local region = host[part]
+                    if type(region) == "table" and region.GetAlpha and region.SetAlpha then
+                        kept.alphas[part] = region:GetAlpha()
+                    end
                 end
+                F.hushOf[host] = kept
             end
+            kept.by = unit
+            unit.hushedOn, unit.hushed = host, kept.alphas
+            for part in pairs(kept.alphas) do host[part]:SetAlpha(0) end
         end
         -- Sweep and count placed where the button's own are, once per button.
         local own, mark = host.cooldown, host.Count
