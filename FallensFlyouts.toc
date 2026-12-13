@@ -1,4 +1,4 @@
-## Interface: 16001, 120105, 120107
+## Interface: 16001, 120105, 120107, 11509, 20506, 50504
 ## Title: Fallen's Flyouts
 ## Notes: Drag a spell onto an action bar button to stack it into your own flyout. Press the button's key, then 1, 2 or 3.
 ## Author: justawower
