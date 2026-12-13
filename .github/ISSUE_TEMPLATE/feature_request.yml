@@ -17,7 +17,7 @@ body:
     id: details
     attributes:
       label: Details from the addon
-      description: Filled in for you by Suggest an Idea on the Feedback page of the addon's settings (`/ff status`).
+      description: Filled in for you by Suggest an Idea on the Feedback page of the addon's settings (`/ff feedback`).
       render: text
     validations:
       required: false

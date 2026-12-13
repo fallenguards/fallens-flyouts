@@ -9387,7 +9387,7 @@ do
     details = url:match("&details=(.*)$"):gsub("+", " "):gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
     check(#url <= 6000 and details:find("    ActionButton1: led by spell 101", 1, true) ~= nil
         and details:find("Other addons on (400): ", 1, true) ~= nil and details:find("Left out of this link for its length: "
-        .. "some of the other addons. The Status on the addon's Feedback page (/ff status) has all of it.", 1, true) ~= nil,
+        .. "some of the other addons. /ff status in the game shows all of it.", 1, true) ~= nil,
         "with 400 addons on, the link stays short enough for GitHub to open, the flyouts' lines kept, and says "
         .. "what it left out: " .. #url)
     local least = NS.FeedbackUI.Text("flyouts")
@@ -9413,16 +9413,37 @@ do
     NS.Welcome.News():Hide()
     page.select.scripts.OnClick(page.select)
     check(page.status:HasFocus() and page.status.highlighted == true, "Select All picks the whole report, to copy")
-    -- /ff status opens the page
+    -- /ff feedback opens the page
     W.opened = nil
-    SlashCmdList.FALLENSFLYOUTS("status")
-    check(W.opened ~= nil and W.opened == FB.category:GetID(), "/ff status opens the Feedback page")
+    SlashCmdList.FALLENSFLYOUTS("feedback")
+    check(W.opened ~= nil and W.opened == FB.category:GetID(), "/ff feedback opens the Feedback page")
     W.combat = true
     W.opened = nil
-    SlashCmdList.FALLENSFLYOUTS("status")
+    SlashCmdList.FALLENSFLYOUTS("feedback")
     check(W.opened == nil and W.errors[#W.errors] == "The options open out of a fight.", "not in a fight, saying so")
     W.combat = false
     page:Hide()
+    -- /ff status shows a window with the text selected for copying.
+    W.opened = nil
+    SlashCmdList.FALLENSFLYOUTS("status")
+    local win = W.frames.FallensFlyoutsStatus
+    check(win ~= nil and win:IsShown() and W.opened == nil and win.template == "DefaultPanelFlatTemplate"
+        and win.box:GetText() == FB.Text(false) and win.box:HasFocus() and win.box.highlighted == true
+        and win.how.text == "Press Ctrl+C to copy it, then paste it into your report. Nothing in it says who you are."
+        and win.select.template == "UIPanelButtonTemplate" and win.okay.template == "UIPanelButtonTemplate"
+        and (win.box:GetText()):find("Fallen's Flyouts " .. NS.Welcome.Version(), 1, true) == 1,
+        "/ff status: the report in a window at once, every word of it picked, ready for Ctrl+C, no options page opened")
+    win.box.scripts.OnTextChanged(win.box, true)
+    local kept = win.box:GetText() == FB.Text(false)
+    win.box.scripts.OnEscapePressed(win.box)
+    local gone = not win:IsShown()
+    W.combat = true
+    SlashCmdList.FALLENSFLYOUTS("status")
+    local inFight = win:IsShown() and win.box:HasFocus()
+    W.combat = false
+    win.okay.scripts.OnClick(win.okay)
+    check(kept and gone and inFight and not win:IsShown(), "typing in it changes nothing; Escape in it puts it away; "
+        .. "in a fight it shows all the same; Close puts it away")
 end
 
 print("the keys of every flyout's spots, in the addon's settings above each flyout's own")

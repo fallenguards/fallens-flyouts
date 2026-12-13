@@ -43,7 +43,7 @@ body:
     id: details
     attributes:
       label: Details from the addon
-      description: Filled in for you by Report a Bug on the Feedback page of the addon's settings (`/ff status`). Came here another way? Paste what that page shows under Status, if you can.
+      description: Filled in for you by Report a Bug on the Feedback page of the addon's settings (`/ff feedback`). Came here another way? Type `/ff status` in the game and paste what it shows, if you can.
       render: text
     validations:
       required: false

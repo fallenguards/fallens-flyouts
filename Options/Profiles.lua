@@ -5,7 +5,7 @@ local _, ns = ...
 -- luacheck: read globals OKAY CANCEL YES NO GameTooltip SettingsPanel SmartNavigation
 -- luacheck: read globals SmartNavigation_MarkFrameIgnored SmartNavigation_ClearIgnoreStatus ScrollUtil
 -- luacheck: read globals GetBuildInfo GetLocale GetPhysicalScreenSize UnitClass UnitLevel C_GamePad C_AddOns
--- luacheck: read globals date UIParent
+-- luacheck: read globals date UIParent CLOSE
 -- luacheck: read globals MinimalSliderWithSteppersMixin CreateMinimalSliderFormatter
 
 -- Options pages: the home page, then General, Your Flyouts, Controller, Profiles and Feedback.
@@ -657,10 +657,12 @@ function FallensFlyouts_OnAddonCompartmentClick() ns.OpenOptions() end
 
 SLASH_FALLENSFLYOUTS1 = "/ff"
 SLASH_FALLENSFLYOUTS2 = "/flyouts"
--- /ff status (or feedback): the Feedback page; anything else, the settings
+-- /ff status: the status report in a window, ready to copy; /ff feedback: the Feedback page; anything else, the
+-- settings
 SlashCmdList.FALLENSFLYOUTS = function(msg)
     local word = type(msg) == "string" and msg:lower():match("^%s*(%a+)%s*$")
-    if (word == "status" or word == "feedback") and ns.FeedbackUI then return ns.FeedbackUI.Open() end
+    if word == "status" and ns.FeedbackUI then return ns.FeedbackUI.ShowStatus() end
+    if word == "feedback" and ns.FeedbackUI then return ns.FeedbackUI.Open() end
     ns.OpenOptions()
 end
 
@@ -686,7 +688,10 @@ do
         statusHead = "Status",
         statusNote = "Everything the addon knows of your setup, with nothing of who you are. Report a Bug and "
             .. "Suggest an Idea put it in the report for you (on a very large setup, as much as a link holds). "
-            .. "/ff status opens this page.",
+            .. "/ff status shows it in a window of its own, ready to copy.",
+        -- the window /ff status opens (FB.ShowStatus)
+        shownTitle = "Fallen's Flyouts Status",
+        shownHow = "Press Ctrl+C to copy it, then paste it into your report. Nothing in it says who you are.",
         select = "Select All",
         fight = "The options open out of a fight.",
     }
@@ -842,8 +847,8 @@ do
         if cut == "flyouts" and #list > 0 then left[#left + 1] = "the line of each flyout" end
         if others[#others] == "..." then left[#left + 1] = "some of the other addons" end
         if #left > 0 then
-            Add(("Left out of this link for its length: %s. The Status on the addon's Feedback page (/ff status) "
-                .. "has all of it."):format(table.concat(left, " and ")))
+            Add(("Left out of this link for its length: %s. /ff status in the game shows all of it."):format(
+                table.concat(left, " and ")))
         end
         return table.concat(lines, "\n")
     end
@@ -1007,7 +1012,106 @@ do
         end
     end
 
-    -- /ff status, /ff feedback
+    -- /ff status: a window with the text selected for Ctrl+C, on the flat panel What's New uses.
+    -- Works in a fight (nothing in it is guarded); Escape in its box hides it.
+    local SHOWN_W, SHOWN_H, SHOWN_EDGE, SHOWN_FOOT, SHOWN_TOP = 560, 400, 16, 14, 30
+    local shown
+    local function Picked()
+        shown.box:SetFocus()
+        shown.box:HighlightText()
+    end
+    local function BuildShown()
+        if shown then return shown end
+        shown = CreateFrame("Frame", "FallensFlyoutsStatus", UIParent, "DefaultPanelFlatTemplate")
+        shown:Hide()
+        shown:SetFrameStrata("DIALOG")
+        shown:SetToplevel(true)
+        shown:SetMovable(true)
+        shown:SetClampedToScreen(true)
+        shown:EnableMouse(true)
+        shown:RegisterForDrag("LeftButton")
+        shown:SetScript("OnDragStart", function(self) self:StartMoving() end)
+        shown:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+        shown:SetSize(SHOWN_W, SHOWN_H)
+        -- opaque, as What's New is
+        local ground = shown:CreateTexture(nil, "BACKGROUND", nil, -8)
+        if shown.Bg then
+            ground:SetAllPoints(shown.Bg)
+        else
+            ground:SetPoint("TOPLEFT", shown, "TOPLEFT", 4, -4)
+            ground:SetPoint("BOTTOMRIGHT", shown, "BOTTOMRIGHT", -4, 4)
+        end
+        ground:SetColorTexture(0, 0, 0, 1)
+        local title = shown.TitleContainer and shown.TitleContainer.TitleText
+        if not title then
+            title = shown:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            title:SetPoint("TOP", shown, "TOP", 0, -GAP / 2)
+        end
+        title:SetText(SAY.shownTitle)
+        shown.close = CreateFrame("Button", nil, shown, "UIPanelCloseButtonDefaultAnchors")
+        shown.close:SetScript("OnClick", function() shown:Hide() end)
+        shown.how = shown:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        shown.how:SetPoint("TOPLEFT", shown, "TOPLEFT", SHOWN_EDGE, -SHOWN_TOP)
+        shown.how:SetPoint("RIGHT", shown, "RIGHT", -SHOWN_EDGE, 0)
+        shown.how:SetJustifyH("LEFT")
+        shown.how:SetText(SAY.shownHow)
+        -- the two buttons at its foot: Select All again, should the words be picked away; and Close
+        shown.select = CreateFrame("Button", nil, shown, "UIPanelButtonTemplate")
+        shown.select:SetText(SAY.select)
+        shown.select:SetSize(math.max(BUTTON_FLOOR, (shown.select:GetTextWidth() or 0) + CHROME / 2), LINE)
+        shown.select:SetPoint("BOTTOMLEFT", shown, "BOTTOMLEFT", SHOWN_EDGE, SHOWN_FOOT)
+        shown.select:SetScript("OnClick", Picked)
+        shown.okay = CreateFrame("Button", nil, shown, "UIPanelButtonTemplate")
+        shown.okay:SetText(CLOSE or "Close")
+        shown.okay:SetSize(math.max(BUTTON_FLOOR, (shown.okay:GetTextWidth() or 0) + CHROME / 2), LINE)
+        shown.okay:SetPoint("BOTTOMRIGHT", shown, "BOTTOMRIGHT", -SHOWN_EDGE, SHOWN_FOOT)
+        shown.okay:SetScript("OnClick", function() shown:Hide() end)
+        -- the report, in a box of the game's own that scrolls as the settings pages do, as long as its words
+        shown.page = CreateFrame("Frame", nil, shown)
+        shown.page:SetPoint("TOPLEFT", shown.how, "BOTTOMLEFT", 0, -GAP)
+        shown.page:SetPoint("BOTTOMRIGHT", shown, "BOTTOMRIGHT", -SHOWN_EDGE / 2, SHOWN_FOOT + LINE + GAP)
+        local content = ns.OptionsScroller(shown.page)
+        shown.box = CreateFrame("EditBox", nil, content)
+        shown.box:SetMultiLine(true)
+        shown.box:SetAutoFocus(false)
+        shown.box:SetFontObject("GameFontHighlightSmall")
+        shown.box:SetPoint("TOPLEFT", content, "TOPLEFT")
+        shown.box:SetPoint("RIGHT", content, "RIGHT", -GAP, 0)
+        shown.box:SetScript("OnTextChanged", function(self, typed)
+            if typed then
+                self:SetText(shown.text or "")
+                self:HighlightText()
+            end
+        end)
+        shown.box:SetScript("OnEscapePressed", function() shown:Hide() end)
+        shown.measure = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        shown.measure:SetPoint("TOPLEFT", shown.box, "TOPLEFT")
+        shown.measure:SetPoint("RIGHT", shown.box, "RIGHT")
+        shown.measure:SetJustifyH("LEFT")
+        shown.measure:SetAlpha(0)
+        return shown
+    end
+    -- read afresh each time; up already, it is read again
+    function FB.ShowStatus()
+        BuildShown()
+        shown.text = FB.Text(false)
+        shown.box:SetText(shown.text)
+        shown.measure:SetText(shown.text)
+        shown.box:SetHeight(math.max(LINE, (shown.measure:GetStringHeight() or 0) + GAP))
+        local scroll = shown.page.scroll
+        if scroll and scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
+        if not shown:IsShown() then
+            shown:ClearAllPoints()
+            shown:SetPoint("CENTER", UIParent, "CENTER")
+        end
+        shown:Show()
+        if scroll and scroll.SetVerticalScroll then scroll:SetVerticalScroll(0) end
+        shown.box:SetCursorPosition(0)
+        Picked()
+        return shown
+    end
+
+    -- /ff feedback (and the Feedback page's own place in the game's options)
     function FB.Open()
         if InCombatLockdown() then return ns.Warn(SAY.fight) end
         local sub = FB.category
