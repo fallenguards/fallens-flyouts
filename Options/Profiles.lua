@@ -66,6 +66,8 @@ local ALPHA_LOW, ALPHA_HIGH, ALPHA_STEP = 0, 100, 5
 -- the right-click window's opacity goes no lower than half: below that its words are lost over the world
 local WINDOW_LOW = 50
 local NAME_W, SLIDER_W = 170, 250
+-- how far in from the background's box its opacity slider's name stands, under it
+local ALPHA_IN = 4
 
 local panel, category, home, profiles
 
@@ -247,7 +249,16 @@ function UI.Refresh()
     panel.opacity:SetValue(math.floor(F.BackAlpha() * 100 + 0.5))
     panel.syncing = nil
     panel.back:SetChecked(F.Back())
-    panel.opacity:SetEnabled(F.Back())
+    -- opacity only while the background is shown; what is under it moves up
+    local shown = F.Back()
+    panel.opacity:SetShown(shown)
+    panel.alphaLabel:SetShown(shown)
+    panel.foot:ClearAllPoints()
+    if shown then
+        panel.foot:SetPoint("TOPLEFT", panel.alphaLabel, "BOTTOMLEFT", 0, -GAP)
+    else
+        panel.foot:SetPoint("TOPLEFT", panel.back, "BOTTOMLEFT", ALPHA_IN, -GAP)
+    end
     if ns.Icon and ns.Icon.Opacity then
         panel.syncing = true
         panel.window:SetValue(math.floor(ns.Icon.Opacity() * 100 + 0.5))
@@ -578,8 +589,9 @@ function UI.Build()
         { frame = sizeNote, kind = "note", x = 0, down = -GAP * 2 },
         { frame = windowLabel, kind = "slider", x = 0, down = -GAP * 3 },
         { frame = back, kind = "check", x = -4, down = -GAP * 2 },
-        { frame = alphaLabel, kind = "slider", with = back, x = 4, down = -GAP * 2 },
+        { frame = alphaLabel, kind = "slider", with = back, x = ALPHA_IN, down = -GAP * 2 },
     }
+    panel.alphaLabel = alphaLabel
     local above = sizeHead
     for _, row in ipairs(panel.stack) do
         row.frame:SetPoint("TOPLEFT", above, "BOTTOMLEFT", row.x, row.down)
@@ -589,6 +601,7 @@ function UI.Build()
     local foot = CreateFrame("Frame", nil, content)
     foot:SetSize(1, 1)
     foot:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -GAP)
+    panel.foot = foot
     ns.Arrange.Build(panel, foot, content)
     panel.built = true
     Listen()

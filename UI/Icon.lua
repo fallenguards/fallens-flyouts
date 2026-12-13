@@ -816,8 +816,11 @@ local function SetPicked(key, value)
     advanced.sets[key]:GenerateMenu()
     -- what its keybind does picked: the rows that go by it are in or out of use at once
     if key == "keyShown" and advanced.KeyBoxes then advanced.KeyBoxes() end
-    -- its icons given keys or none: their key buttons in or out of use at once
-    if key == "bind" and advanced.KeysFill then advanced.KeysFill() end
+    -- its icons given keys or none: their part and the row of keys on them there or not at once
+    if key == "bind" and advanced.KeysFill then
+        advanced.KeysFill()
+        if I.Lay then I.Lay() end
+    end
 end
 -- Double press asks first, in red, as its box on the settings page does (Options/Arrange.lua).
 local function PickSet(data)
@@ -921,8 +924,8 @@ local function KeysFill()
     local waiting = ns.Keys and ns.Keys.Waiting()
     -- what the icons are for, until a key is waited for
     local says = #entries > 0 and TEXT.keysHow or ""
-    -- with "Automatic keybinds" off for it, its icons take no keys: grayed, saying why, but in gamepad mode, where the
-    -- controller's buttons still pick them and are set here
+    -- With "Automatic keybinds" off for it its icons take no keys, and their part is not there (Lay); but in gamepad
+    -- mode the controller's buttons still pick them, and are set here.
     local usable = target ~= nil and (F.Bind(target) or F.PadInUse())
     -- the part is as tall as its rows of icons
     local rows = math.max(1, math.ceil(#entries / KEYS_ROW))
@@ -930,7 +933,7 @@ local function KeysFill()
     for i, button in ipairs(advanced.keys) do
         local entry = entries[i]
         button.entry = entry
-        button:SetShown(entry ~= nil)
+        button:SetShown(entry ~= nil and usable)
         if entry then
             Draw(button, F.Icon(entry))
             local key, pad = F.Picked(target, i)
@@ -941,7 +944,7 @@ local function KeysFill()
             if listening then says = ns.Arrange.TEXT.keysWait:format(F.Name(entry)) end
         end
     end
-    advanced.keysWait:SetText(says)
+    advanced.keysWait:SetText(usable and says or "")
 end
 local function KeyClick(self, button)
     local K = ns.Keys
@@ -1403,10 +1406,15 @@ local function BuildParts(content)
         GameTooltip:Show()
     end
     advanced.sets, advanced.labels = {}, {}
-    local function Set(key)
+    -- `shown`: there only while it says so (Lay)
+    local function Set(key, shown)
         local spec = SPEC[key]
-        advanced.labels[key], advanced.sets[key] = Row(spec.words, FillSet(spec), function(self) SetTip(self, spec) end)
+        advanced.labels[key], advanced.sets[key] = Row(spec.words, FillSet(spec), function(self) SetTip(self, spec) end,
+            shown)
     end
+    -- Its icons take keys, or a controller (whose buttons pick them) is the input in use: the rows of its icons' keys
+    -- are there only then.
+    local function Keyed() return target ~= nil and (F.Bind(target) or F.PadInUse() == true) end
 
     -- Your Flyouts: where it is listed, Default (where what it holds puts it) first, and its deletion. Not for a
     -- kind of the player's own that fills itself, nor for one of the flyouts of that kind.
@@ -1512,6 +1520,8 @@ local function BuildParts(content)
     order:SetScript("OnClick", function(self)
         if target then Warned(F.SetInOrder(target, self:GetChecked() and true or false)) end
         if advanced.KeyBoxes then advanced.KeyBoxes() end
+        -- (the box under it is there only while this is ticked)
+        if I.Lay then I.Lay() end
     end)
     order:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1551,7 +1561,9 @@ local function BuildParts(content)
         if box.label then box.label:SetTextColor(on and 1 or 0.5, on and 1 or 0.5, on and 1 or 0.5) end
     end
     advanced.soonest = soonest
-    stack[#stack + 1] = { frame = soonest, x = ORDER_IN, h = ROW_H, kind = "check" }
+    -- there only while its key casts its icons in turn, which it is a part of
+    stack[#stack + 1] = { frame = soonest, x = ORDER_IN, h = ROW_H, kind = "check",
+        shown = function() return target ~= nil and F.InOrder(target) end }
     -- Help a friend, harm an enemy: the game's own box, grayed unless the flyout holds exactly a helpful spell and a
     -- harmful one, and while its key casts its icons in turn (the two never stand at once); its tip says which.
     local helpHarm = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
@@ -1626,15 +1638,18 @@ local function BuildParts(content)
     Set("size")
     Set("back")
     Set("bind")
-    Set("keys")
+    Set("keys", Keyed)
     Set("hide")
-    Set("ranks")
+    -- (only where the client's spells have ranks)
+    Set("ranks", F.HasRanks)
     advanced.padLabel, advanced.pad = Row(TEXT.pad, FillFaces, PadTip, Pad)
 
     -- the keys: the flyout's icons in a row, each in the game's own icon button with its key in the corner, as a
     -- bar button has its; beside the heading, what is waited for
     advanced.keysHead = Head(TEXT.keysHead, KEYS_DOWN + KEY_SLOT + KEY_UNDER)
     advanced.keysPart = stack[#stack]
+    advanced.keysPart.shown = Keyed
+    advanced.Keyed = Keyed
     advanced.keysWait = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     advanced.keysWait:SetPoint("LEFT", advanced.keysHead, "RIGHT", ADV_GAP * 2, 0)
     advanced.keysWait:SetWidth(CONTENT_W - 100)

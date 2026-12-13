@@ -114,6 +114,8 @@ local TEXT = {
     twiceWarn = "Its key no longer shuts an open flyout: Escape (B on a controller) or a click on its bar "
         .. "button does.",
     twiceAsk = "%s\n\n%s\n\n|cffff2020%s|r",
+    -- why it is grayed: no flyout's key opens it, so its key is never pressed again on an open one
+    twiceNot = "Not while \"Keybind action\" is \"Casts the ability shown\".",
     twiceOn = "Turn On",
     last = "Show the last used ability on its button",
     lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
@@ -367,6 +369,22 @@ function A.KeysRefresh()
     if not w.banners then return end
     local waiting = ns.Keys and ns.Keys.Waiting()
     local list = Flyouts()
+    -- What the keys are for is there only while some flyout's icons take keys, or a controller (whose buttons pick
+    -- them, and are set here) is the input in use: the words over the list, Show keys, the default binds, and the bar
+    -- of each flyout that takes them. With none, the box that turns them on stands under the heading alone.
+    local padIn = F.PadInUse()
+    local keyed = padIn or F.AnyOn(F.Bind)
+    w.keysNote:SetShown(keyed)
+    w.keysShow:SetShown(keyed)
+    w.bind:ClearAllPoints()
+    w.bind:SetPoint("TOPLEFT", keyed and w.keysNote or w.keysHead, "BOTTOMLEFT", 0, keyed and -GAP / 2 or -GAP)
+    w.keysWait:ClearAllPoints()
+    w.keysWait:SetPoint("TOPLEFT", keyed and w.keysShow or w.bind, "BOTTOMLEFT", 0, -GAP / 2)
+    w.keysWait:SetPoint("RIGHT", keysHolder, "RIGHT", -EDGE, 0)
+    local taking = {}
+    for _, flyout in ipairs(list) do
+        if padIn or F.Bind(flyout) then taking[#taking + 1] = flyout end
+    end
     local last, drop = w.keysWait, -GAP
     local function Under(frame, down)
         frame:ClearAllPoints()
@@ -387,11 +405,15 @@ function A.KeysRefresh()
         w.every = every
     end
     every.text:SetText(TEXT.every)
-    local all = opened[EVERY] == true
+    local all = keyed and opened[EVERY] == true
     every.open = all
     every.right:SetAtlas(all and BANNER.open or BANNER.shut, true)
-    Under(every, drop)
-    drop = -GAP / 2
+    if keyed then
+        Under(every, drop)
+        drop = -GAP / 2
+    else
+        every:Hide()
+    end
     for i = 1, F.MAX do
         local row = every.rows[i]
         if all then
@@ -413,12 +435,12 @@ function A.KeysRefresh()
     end
     -- the line and its heading, while there is a flyout's bar to stand under them
     w.split = w.split or Split()
-    if #list > 0 then
+    if #taking > 0 then
         Under(w.split, -SPLIT_DOWN)
     else
         w.split:Hide()
     end
-    for n, flyout in ipairs(list) do
+    for n, flyout in ipairs(taking) do
         local banner = w.banners[n] or Banner()
         w.banners[n] = banner
         banner.flyout = flyout
@@ -452,7 +474,7 @@ function A.KeysRefresh()
             end
         end
     end
-    for n = #list + 1, #w.banners do
+    for n = #taking + 1, #w.banners do
         local banner = w.banners[n]
         banner.flyout = nil
         banner:Hide()
@@ -493,6 +515,39 @@ function A.KeysToggle(flyout)
 end
 function A.KeysOpen(flyout) return opened[flyout == "every" and EVERY or flyout] == true end
 
+-- The General page's boxes in their two columns, each row's shown boxes from the first column on: a box with no use on
+-- this client is not there, and the box beside it takes its place (A.Build makes the cells).
+function A.LayGeneral()
+    local w = W
+    if not w.cells then return end
+    -- rows under the mouseover box stand lower by its choice's line while that is shown
+    local down = w.hoverWith and w.hoverWith:IsShown() and (w.hoverWith.row:GetHeight() or 0) or 0
+    local taken = {}
+    for _, cell in ipairs(w.cells) do
+        local shown = cell.shown == nil or cell.shown() == true
+        cell.box:SetShown(shown)
+        if shown then
+            local place = cell.group .. ":" .. cell.row
+            taken[place] = (taken[place] or 0) + 1
+            cell.box:ClearAllPoints()
+            cell.box:SetPoint("TOPLEFT", cell.head, "BOTTOMLEFT", taken[place] == 1 and 0 or w.cellSecond,
+                -GAP - (cell.row - 1) * w.cellStep - ((cell.group == 2 and cell.row > 1) and down or 0))
+        end
+    end
+end
+
+-- Whether any flyout's key opens it: the setting for every flyout, or one on the bars of its own (its key pressed
+-- again on an open flyout is nothing where none does)
+function A.KeyOpens()
+    if not F.KeyShown() then return true end
+    local units, used = F.Units()
+    for f = 1, used do
+        local flyout = units[f].flyout
+        if flyout and not F.KeyShown(flyout) then return true end
+    end
+    return false
+end
+
 -- The page's boxes and its slider as the settings are now, and nothing else of the page: for a setting changed
 -- somewhere else while the page is there (the first-install window has some of the same, UI/Welcome.lua).
 function A.Boxes()
@@ -502,9 +557,19 @@ function A.Boxes()
     if w.keysShow then w.keysShow:SetChecked(F.ShowKeys()) end
     -- the General page's, with that page built
     if not w.ranks then return end
+    A.LayGeneral()
     w.ranks:SetChecked(F.Ranked())
     w.hide:SetChecked(F.Hiding())
     w.twice:SetChecked(F.Twice())
+    -- Its key pressed again is nothing where no flyout's key opens it: grayed, saying why in red where it says what it
+    -- costs otherwise. A feature of its own, so it stays in sight to be found.
+    local opens = A.KeyOpens()
+    w.twice:SetEnabled(opens)
+    w.twice.warn = opens and TEXT.twiceWarn or TEXT.twiceNot
+    if w.twice.words then
+        local shade = opens and 1 or 0.5
+        w.twice.words:SetTextColor(shade, shade, shade)
+    end
     w.last:SetChecked(F.ShowLast())
     -- the wheel changes the one a button shows: out of use, saying why, while no button shows the last one used
     w.wheel:SetChecked(F.Wheel())
@@ -531,13 +596,18 @@ function A.Boxes()
         w.keepExcept:GenerateMenu()
     end
     w.hints:SetChecked(ns.Profiles.Hints())
-    -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked
+    -- A flyout left open: its box, and under it its slider at the time kept for it, there only while the box is ticked
+    -- (a setting of a mode not in use is not shown); the page ends that much higher without it.
     local timed = F.CloseAfter() ~= nil
     w.closeOn:SetChecked(timed)
     w.syncing = true
     w.close:SetValue(F.CloseTime())
     w.syncing = nil
-    w.close:SetEnabled(timed)
+    w.close:SetShown(timed)
+    if w.foot then
+        w.foot:ClearAllPoints()
+        w.foot:SetPoint("TOPLEFT", w.closeOn, "BOTTOMLEFT", 0, timed and -(w.close:GetHeight() or 0) or 0)
+    end
 end
 
 function A.Refresh()
@@ -566,6 +636,12 @@ function A.Refresh()
         p.around:SetChecked(F.Around())
         p.faces:GenerateMenu()
         p.plate:SetChecked(F.Plate())
+        -- the round background is for a flyout around its button: there only while flyouts open so, and what is under
+        -- it moves up into its room
+        local around = F.Around()
+        p.plate:SetShown(around)
+        p.crossLabel:ClearAllPoints()
+        p.crossLabel:SetPoint("TOPLEFT", around and p.plate or p.around, "BOTTOMLEFT", 0, -GAP)
         for i, button in ipairs(p.icons) do
             local entry = flyout and flyout.entries[i]
             button:SetShown(entry ~= nil)
@@ -889,14 +965,7 @@ end
 function A.LayClosing()
     local w = W
     if not (w.cells and w.hoverWith) then return end
-    local down = w.hoverWith:IsShown() and (w.hoverWith.row:GetHeight() or 0) or 0
-    for _, cell in ipairs(w.cells) do
-        if cell.group == 2 and cell.row > 1 then
-            cell.box:ClearAllPoints()
-            cell.box:SetPoint("TOPLEFT", cell.head, "BOTTOMLEFT", cell.column == 1 and 0 or w.cellSecond,
-                -GAP - (cell.row - 1) * w.cellStep - down)
-        end
-    end
+    A.LayGeneral()
     if ns.ProfileUI and ns.ProfileUI.Fit and panel and panel.arrange then ns.ProfileUI.Fit() end
 end
 -- the key a mouseover wants held (F.HOVER_KEYS), or none (true), as the game's own options list such keys
@@ -1140,12 +1209,14 @@ function A.Build(page, above, scrolled)
         } },
     }
     local cells, widest = {}, 0
+    -- a box only some clients have a use for: there only on those (A.LayGeneral)
+    local only = { ranks = F.HasRanks }
     for g, group in ipairs(groups) do
         for r, row in ipairs(group.rows) do
             for c, spec in ipairs(row) do
                 local box, label = Check(holder, spec[2], spec[3], spec[4], nil, general)
                 w[spec[1]] = box
-                cells[#cells + 1] = { box = box, group = g, row = r, column = c }
+                cells[#cells + 1] = { box = box, group = g, row = r, column = c, shown = only[spec[1]] }
                 if c == 1 then widest = math.max(widest, (box:GetWidth() or 0) + (label:GetStringWidth() or 0)) end
             end
         end
@@ -1162,13 +1233,14 @@ function A.Build(page, above, scrolled)
         if cell.column == 1 then group.last = cell.box end
     end
     w.closing = groups[2].head
-    -- (laid again as a box's own choice comes and goes under it: A.LayClosing)
+    -- (laid again as boxes and their choices come and go: A.LayGeneral)
     w.cells, w.cellSecond, w.cellStep = cells, second, step
     w.twice.warn = TEXT.twiceWarn
     -- (out of use it still shows its tip, which says why)
     if w.wheel.SetMotionScriptsWhileDisabled then w.wheel:SetMotionScriptsWhileDisabled(true) end
+    if w.twice.SetMotionScriptsWhileDisabled then w.twice:SetMotionScriptsWhileDisabled(true) end
     -- Autoclose slider under the group's last box, indented and unnamed (the box names it).
-    -- Enabled only while the box is ticked (A.Boxes); 1 to 5 seconds.
+    -- Shown only while the box is ticked (A.Boxes); 1 to 5 seconds.
     local unnamed
     w.close, unnamed = ns.OptionsSlider(holder, "", 1, F.WAIT_HIGH, 1, A.Close, function(value)
         return TEXT.seconds:format(math.floor((tonumber(value) or 0) + 0.5))
@@ -1288,6 +1360,7 @@ function A.BuildPad(page, scrolled)
     local crossLabel = padHolder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     crossLabel:SetPoint("TOPLEFT", p.plate, "BOTTOMLEFT", 0, -GAP)
     crossLabel:SetText(TEXT.faces)
+    p.crossLabel = crossLabel
     p.faces = CreateFrame("DropdownButton", nil, padHolder, "WowStyle1DropdownTemplate")
     p.faces:SetPoint("TOPLEFT", crossLabel, "BOTTOMLEFT", ns.OPTIONS_STEP_ROOM, -GAP / 2)
     p.faces:SetWidth(260)

@@ -1242,8 +1242,10 @@ do
         .. "(%d times)"):format(laid - before))
     page.back.checked = false
     page.back.scripts.OnClick(page.back)
-    check(not seen() and NS.Profiles.Data().noBack == true and not page.opacity:IsSliderEnabled(),
-        "unticked, no background is drawn, and its opacity is grayed out")
+    -- (a setting of a look not in use is not shown; what is under it moves up into its room)
+    check(not seen() and NS.Profiles.Data().noBack == true and not page.opacity:IsShown() and not page.alphaLabel:IsShown()
+        and page.foot.point[2] == page.back,
+        "unticked, no background is drawn, and its opacity is not there: General stands under the box")
     W.combat = true
     page.back.checked = true
     page.back.scripts.OnClick(page.back)
@@ -1251,6 +1253,8 @@ do
     W.combat = false
     page.back.checked = true
     page.back.scripts.OnClick(page.back)
+    check(page.opacity:IsShown() and page.alphaLabel:IsShown() and page.foot.point[2] == page.alphaLabel,
+        "ticked again, its opacity is back under it, and General under that")
     page.opacity:SetValue(100)
     check(seen() and NS.Profiles.Data().noBack == nil and NS.Profiles.Data().backAlpha == nil and page.opacity:IsSliderEnabled(),
         "ticked again and back at 100%, nothing is kept in the profile: it is how flyouts are")
@@ -8818,13 +8822,13 @@ do
     local holds = up.each:GetStringHeight() + 12 + up.clicksHead:GetStringHeight() + 6 + 5 * 30 + 6
         + up.closingHead:GetStringHeight() + 3 + up.hover:GetHeight()
         + up.away:GetHeight() + up.other:GetHeight() + up.keep:GetHeight()
-        + up.waitOn:GetHeight() + up.wait:GetHeight() + 12 + up.buttonsHead:GetStringHeight() + 3
+        + up.waitOn:GetHeight() + 12 + up.buttonsHead:GetStringHeight() + 3
         + up.last:GetHeight() + 12 + up.presetsHead:GetStringHeight() + 6 + up.auto:GetStringHeight() + 12
         + NS.Art.ICON + 16 + 6 + up.own:GetStringHeight() + 12
         + up.more:GetStringHeight()
     check(up.view:IsShown() and up.optional:IsVisible()
         and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-open"
-        and up.h == closed + 12 + 250 and up.view.h == 250 and up.optional.h == holds
+        and up.h == closed + 12 + 250 and up.view.h == 250 and up.optional.h == holds and not up.wait:IsShown()
         and up.view.scroll ~= nil and up.view.scroll:GetScrollChild() == up.optional and up.view.bar ~= nil,
         ("a click on the heading opens it: the window grows by one height (%s), and what it holds (%s high) scrolls "
         .. "in it with the game's scroll bar"):format(tostring(up.h - closed), tostring(holds)))
@@ -8867,10 +8871,10 @@ do
         and up.wait.label.shown == false and up.wait.label.text == "" and low17 == 1 and high17 == 5,
         "a flyout left open is a box as the other two, and its slider has no name of its own: one to five seconds")
     check(not up.away:GetChecked() and not up.other:GetChecked() and not up.waitOn:GetChecked() and not F17.Away()
-        and not F17.Other() and F17.CloseAfter() == nil and up.wait:IsSliderEnabled() == false
-        and up.wait:GetValue() == 2 and up.wait.RightText:GetText() == "2 sec",
-        "all three off as shipped; the slider cannot be moved, and stands at two seconds: "
-        .. tostring(up.wait.RightText:GetText()))
+        and not F17.Other() and F17.CloseAfter() == nil and not up.wait:IsShown()
+        and up.wait:GetValue() == 2 and up.wait.RightText:GetText() == "2 sec" and up.buttonsHead.point[5] == -12,
+        "all three off as shipped; the slider is not there, the next heading right under the box, and it stands at "
+        .. "two seconds: " .. tostring(up.wait.RightText:GetText()))
     local laid17 = 0
     F17.Watch(function(what)
         if what == "laid" then laid17 = laid17 + 1 end
@@ -8882,9 +8886,9 @@ do
     tick(up.away, true)
     tick(up.other, true)
     tick(up.waitOn, true)
-    check(F17.CloseAfter() == 2 and up.waitOn:GetChecked() and up.wait:IsSliderEnabled()
-        and W.frames.FallensFlyoutsBeat ~= nil,
-        "its box ticked, flyouts close after the two seconds the slider stands at, and the slider can be moved")
+    check(F17.CloseAfter() == 2 and up.waitOn:GetChecked() and up.wait:IsShown()
+        and up.buttonsHead.point[5] == -(up.wait:GetHeight() + 12) and W.frames.FallensFlyoutsBeat ~= nil,
+        "its box ticked, flyouts close after the two seconds the slider stands at, and the slider is there under it")
     up.wait:SetValue(4)
     check(F17.Away() and F17.Other() and F17.CloseAfter() == 4 and up.away:GetChecked() and up.other:GetChecked()
         and root().attrs.away == true and root().attrs.other == true
@@ -8893,32 +8897,32 @@ do
         .. "ability's key %s, left open %s sec, %d layouts"):format(tostring(F17.Away()), tostring(F17.Other()),
         tostring(F17.CloseAfter()), laid17))
     tick(up.waitOn, false)
-    local off = F17.CloseAfter() == nil and not up.wait:IsSliderEnabled() and up.wait:GetValue() == 4
+    local off = F17.CloseAfter() == nil and not up.wait:IsShown() and up.wait:GetValue() == 4
         and toldAll("autoclose") == nil
     tick(up.waitOn, true)
-    check(off and F17.CloseAfter() == 4 and up.wait:IsSliderEnabled(),
-        "its box unticked, no flyout closes by itself, and the slider keeps its time and cannot be moved; ticked "
+    check(off and F17.CloseAfter() == 4 and up.wait:IsShown(),
+        "its box unticked, no flyout closes by itself, and the slider keeps its time and is not there; ticked "
         .. "again, it is that time again")
     -- the settings page and this window show the same, whichever is changed
     NS.ProfileUI.Build()
     NS.Arrange.Refresh()
     local page = NS.ProfileUI.panel.arrange
     check(page.away:GetChecked() and page.other:GetChecked() and page.closeOn:GetChecked()
-        and page.close:GetValue() == 4 and page.close:IsSliderEnabled(), "the settings page shows what was set here")
+        and page.close:GetValue() == 4 and page.close:IsShown(), "the settings page shows what was set here")
     tick(up.other, false)
     tick(up.waitOn, false)
     check(not F17.Other() and F17.CloseAfter() == nil and not page.other:GetChecked() and not page.closeOn:GetChecked()
-        and not page.close:IsSliderEnabled() and page.away:GetChecked(),
+        and not page.close:IsShown() and page.away:GetChecked(),
         "two unticked here: the settings page follows at once")
     tick(page.away, false)
     tick(page.closeOn, true)
     page.close:SetValue(3)
     check(not F17.Away() and not up.away:GetChecked() and up.waitOn:GetChecked() and up.wait:GetValue() == 3
-        and up.wait:IsSliderEnabled() and F17.CloseAfter() == 3,
+        and up.wait:IsShown() and F17.CloseAfter() == 3,
         "and changed on the settings page, this window follows at once")
     tick(page.closeOn, false)
     check(not F17.Away() and not F17.Other() and F17.CloseAfter() == nil and not up.waitOn:GetChecked()
-        and not up.wait:IsSliderEnabled(), "all three off again for what follows")
+        and not up.wait:IsShown(), "all three off again for what follows")
     -- it can be dragged, and stays where it is put
     check(up.movable == true and up.clamped == true and up.scripts.OnDragStart ~= nil and up.scripts.OnDragStop ~= nil,
         "the window may be moved, and is kept on the screen")
@@ -11308,7 +11312,8 @@ do
     local keysHead = w.keysNote.points[1][2]
     check(keysHead.text == "Flyout keybindings" and keysHead.point[2] == NS.KeysUI.panel.content
         and keysHead.point[3] == "TOPLEFT" and w.foot.points[1][2] == w.closeOn
-        and -w.foot.points[1][5] >= w.close:GetHeight(),
+        and (w.close:IsShown() and -w.foot.points[1][5] >= w.close:GetHeight()
+            or not w.close:IsShown() and w.foot.points[1][5] == 0),
         "and Flyout keybindings at the top of the Keybindings page; General ends under the slider")
     -- Headings and rows told apart: a divider under each heading, row text white, headings gold.
     do
@@ -11540,19 +11545,20 @@ do
     local w = NS.ProfileUI.panel.arrange
     local shown = w.close ~= nil and w.close.RightText ~= nil and w.close.RightText:GetText()
     check(w.close ~= nil and w.close.template == "MinimalSliderWithSteppersTemplate" and w.closeOn ~= nil
-        and w.closeOn:GetChecked() and w.close:IsSliderEnabled() and shown == "1 sec",
+        and w.closeOn:GetChecked() and w.close:IsShown() and shown == "1 sec"
+        and -w.foot.points[1][5] == w.close:GetHeight(),
         "the settings page has a box for it, ticked while a time is set, and its slider showing that time: "
         .. tostring(shown))
     w.closeOn.checked = false
     w.closeOn.scripts.OnClick(w.closeOn)
-    check(F.CloseAfter() == nil and toldAll("autoclose") == nil and not w.close:IsSliderEnabled()
-        and w.close.RightText:GetText() == "1 sec" and F.CloseTime() == 1,
-        "its box unticked, no flyout closes by itself; the slider keeps its time and cannot be moved: "
-        .. tostring(w.close.RightText:GetText()))
+    check(F.CloseAfter() == nil and toldAll("autoclose") == nil and not w.close:IsShown()
+        and w.close.RightText:GetText() == "1 sec" and F.CloseTime() == 1 and w.foot.points[1][5] == 0,
+        "its box unticked, no flyout closes by itself; the slider keeps its time and is not there, the page ending "
+        .. "under the box: " .. tostring(w.close.RightText:GetText()))
     w.closeOn.checked = true
     w.closeOn.scripts.OnClick(w.closeOn)
-    check(F.CloseAfter() == 1 and toldAll("autoclose") == 10 and w.close:IsSliderEnabled(),
-        "ticked again, it is the time it was, and the slider can be moved")
+    check(F.CloseAfter() == 1 and toldAll("autoclose") == 10 and w.close:IsShown(),
+        "ticked again, it is the time it was, and the slider is there")
     w.close:SetValue(4)
     check(F.CloseAfter() == 4 and toldAll("autoclose") == 40 and w.close.RightText:GetText() == "4 sec",
         "moved to four it is four seconds")
@@ -14302,12 +14308,18 @@ do
     local kept = F.Soonest(F.At("ActionButton9"))
     F.SetInOrder(F.At("ActionButton9"), false)
     NS.Icon.Open(F.At("ActionButton9"))
-    local grayed = not soon:IsEnabled()
+    -- (a part of casting in turn, it is not there while that is off)
+    local grayed = not soon:IsShown()
+    local order = NS.Icon.advanced.order
+    order.checked = true
+    order.scripts.OnClick(order)
+    local comes = soon:IsShown()
     window:CancelButton_OnClick()
     F.SetInOrder(F.At("ActionButton9"), true)
     F.SetSoonest(F.At("ActionButton9"), false)
-    check(usable and not cancelledSoon and kept and grayed,
-        "its box under the other: usable while its key casts in turn, grayed while not; Cancel leaves it, Okay keeps it")
+    check(usable and not cancelledSoon and kept and grayed and comes,
+        "its box under the other: there while its key casts in turn, not there while not, and there the moment the other "
+        .. "is ticked; Cancel leaves it, Okay keeps it")
     -- not changed in a fight
     W.combat = true
     local refused, why = F.SetInOrder(F.At("ActionButton9"), false)
@@ -15936,40 +15948,45 @@ do
             tostring(picks)))
         if fight then KEEP_BIND.Fight(false) end
     end
-    -- its keys on the Keybindings page, and in its window, grayed with why in red; Show keys stays in use (it is for a
-    -- controller's symbols too)
-    if not NS.Arrange.KeysOpen(flyout) then NS.Arrange.KeysToggle(flyout) end
-    local banner
-    for _, one in ipairs(w.banners) do
-        if one:IsShown() and one.flyout == flyout then banner = one end
+    -- With no flyout taking keys, what they are for is not on the Keybindings page: the words over the list, Show keys,
+    -- the default binds and this flyout's bar; the box stands under the heading alone. In its window, the row of keys
+    -- on its icons and its icons' keys are not there either.
+    NS.Arrange.Refresh()
+    local function barOf(of)
+        for _, one in ipairs(w.banners) do
+            if one:IsShown() and one.flyout == of then return one end
+        end
     end
-    local row = banner and banner.rows[1]
-    check(row ~= nil and not row.key:IsEnabled() and row.key.warn == 'Needs "Automatically keybind flyouts".'
-        and w.keysShow:IsEnabled(), "on the Keybindings page its keys are grayed, saying why in red")
+    local gone = barOf(flyout) == nil and not w.every:IsShown() and not w.split:IsShown() and not w.keysShow:IsShown()
+        and not w.keysNote:IsShown() and w.bind.points[1][2] == w.keysHead and w.keysWait.points[1][2] == w.bind
+    check(gone, "on the Keybindings page its keys, the default binds, Show keys and the words over them are not there, "
+        .. "the box under the heading alone")
     NS.Icon.Open(flyout)
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local adv = NS.Icon.advanced
-    local grayed = not adv.keys[1]:IsEnabled()
-    W.tipLines = nil
-    adv.keys[1].scripts.OnEnter(adv.keys[1])
-    local why = false
-    for _, line in ipairs(W.tipLines or {}) do
-        if line[1] == 'Off while "Automatic keybinds" is off for this flyout.' then why = true end
-    end
+    local hidden = not adv.keys[1]:IsShown() and not adv.keysHead:IsShown() and not adv.labels.keys:IsShown()
+        and not adv.sets.keys:IsShown() and adv.keysWait.text == ""
     -- on for this flyout alone, from its window's row
     local bindRow = adv.sets.bind
-    check(grayed and why and bindRow ~= nil and adv.labels.bind.text == "Automatic keybinds:",
-        "in its window its icons' keys are grayed, saying why, and it has a row of its own for the setting")
+    check(hidden and bindRow ~= nil and bindRow:IsShown() and adv.labels.bind.text == "Automatic keybinds:",
+        "in its window its icons' keys and the row of keys on them are not there, and it has a row of its own for the "
+        .. "setting")
     NS.Icon.PickSet({ spec = NS.Icon.SET_SPECS[9], value = true })
     flyout, unit = F.At("ActionButton9")
     tap("9")
     local back = KEEP_BIND.Icons(unit, "2") and #keys("key") > 0 and entry(unit.index, 2).key.text == "2"
     tap("9")
+    local inWindow = adv.keys[1]:IsShown() and adv.keys[1]:IsEnabled() and adv.keysHead:IsShown()
+        and adv.sets.keys:IsShown()
     NS.Arrange.Refresh()
-    row = banner.rows[1]
-    check(NS.Icon.SET_SPECS[9].key == "bind" and F.Bind(flyout) and back and adv.keys[1]:IsEnabled()
-        and row.key:IsEnabled() and row.key.warn == nil,
-        "on for this flyout alone, its icons take their keys again, shown on them, and its keys are in use again")
+    if not NS.Arrange.KeysOpen(flyout) then NS.Arrange.KeysToggle(flyout) end
+    local banner = barOf(flyout)
+    local row = banner and banner.rows[1]
+    check(NS.Icon.SET_SPECS[9].key == "bind" and F.Bind(flyout) and back and inWindow and row ~= nil
+        and row.key:IsEnabled() and row.key.warn == nil and w.keysShow:IsShown() and w.every:IsShown()
+        and w.keysNote:IsShown() and w.bind.points[1][2] == w.keysNote,
+        "on for this flyout alone, its icons take their keys again, shown on them, and its keys are there again in "
+        .. "its window and on the Keybindings page, with Show keys and the default binds")
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
     F.SetSets(flyout, { bind = F.DEFAULT })
     w.bind.checked = true
@@ -16589,6 +16606,82 @@ do
     check(cuts == 2, ("the library is cut in two places only, each keeping what it cuts (%d)"):format(cuts))
     check(saves == 1, ("this character's placements are written in one place only, which keeps what it had (%d)")
         :format(saves))
+end
+
+print("settings show only what applies: a box of no use on this client is not there, one another box turns off is "
+    .. "grayed saying why, and a part of a mode not in use is not there")
+do
+    local F = NS.Flyouts
+    NS.ProfileUI.Build()
+    NS.KeysUI.Build()
+    NS.ControllerUI.Build()
+    NS.Arrange.Refresh()
+    local w = NS.ProfileUI.panel.arrange
+    -- Spell ranks: on a client of the classic kind the box is there, first in its row; on one with no ranks (Retail, MoP
+    -- Classic) it is not, and the box beside it takes its place
+    local shownRanks = w.ranks:IsShown() and w.ranks.point[4] == 0 and w.hide.point[4] > 0
+    local hadBuild = GetBuildInfo
+    GetBuildInfo = function() return "12.1.7", "70100", "Dec 1 2026", 120107 end
+    NS.Arrange.Refresh()
+    local goneRanks = not w.ranks:IsShown() and w.hide:IsShown() and w.hide.point[4] == 0
+        and w.hide.point[5] == select(5, w.ranks:GetPoint())
+    -- and in a flyout's window, its row of spell ranks (a flyout made for it where none is on the bars)
+    if not F.At("ActionButton9") then
+        W.placed = W.placed or {}
+        W.placed[9] = 901
+        fire("ACTIONBAR_SLOT_CHANGED", 9)
+        flushAll()
+        stack("ActionButton9", 902)
+    end
+    local flyout = F.At("ActionButton9")
+    local rowGone = false
+    if flyout then
+        NS.Icon.Open(flyout)
+        NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+        rowGone = not NS.Icon.advanced.labels.ranks:IsShown() and not NS.Icon.advanced.sets.ranks:IsShown()
+        W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    end
+    GetBuildInfo = hadBuild
+    NS.Arrange.Refresh()
+    local rowBack = false
+    if flyout then
+        NS.Icon.Open(flyout)
+        NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+        rowBack = NS.Icon.advanced.labels.ranks:IsShown() and NS.Icon.advanced.sets.ranks:IsShown()
+        W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    end
+    check(shownRanks and goneRanks and w.ranks:IsShown() and flyout ~= nil and rowGone and rowBack,
+        ("Keep a spell's ranks in order: there where spells have ranks; on a client with none it is not, and Hide items "
+        .. "takes its place in the row; a flyout's window likewise (%s %s %s %s)"):format(tostring(shownRanks),
+        tostring(goneRanks), tostring(rowGone), tostring(rowBack)))
+    -- Its key pressed again: grayed, saying why in red, while every flyout's keybind casts the ability shown; usable,
+    -- with what it costs in red, while one opens it
+    local before = F.KeyShown()
+    F.SetKeyShown(true)
+    NS.Arrange.Refresh()
+    local grayed = not w.twice:IsEnabled() and w.twice.warn == 'Not while "Keybind action" is "Casts the ability shown".'
+        and w.twice:IsShown() and w.twice.words.textColor[1] == 0.5
+    F.SetKeyShown(false)
+    NS.Arrange.Refresh()
+    local usable = w.twice:IsEnabled() and w.twice.warn == NS.Arrange.TEXT.twiceWarn and w.twice.words.textColor[1] == 1
+    F.SetKeyShown(before)
+    NS.Arrange.Refresh()
+    check(grayed and usable, "Press a flyout's key again: grayed, saying why, while keybinds cast the ability shown; "
+        .. "there to be found all the same, and usable again when they open the flyout")
+    -- The Controller page's round background, a part of flyouts around their button: there only while they open so,
+    -- what is under it moved up into its room
+    local p = NS.ControllerUI.panel.arrange
+    local wasAround = F.Around()
+    F.SetAround(false)
+    NS.Arrange.Refresh()
+    local plateGone = not p.plate:IsShown() and p.crossLabel.points[1][2] == p.around
+    F.SetAround(true)
+    NS.Arrange.Refresh()
+    local plateBack = p.plate:IsShown() and p.crossLabel.points[1][2] == p.plate
+    F.SetAround(wasAround)
+    NS.Arrange.Refresh()
+    check(plateGone and plateBack, "Round background behind it: not there while flyouts do not open around their button, "
+        .. "the drop down under it moved up; there again when they do")
 end
 
 for _, file in ipairs(tocFiles()) do

@@ -318,7 +318,7 @@ local function Fit()
         + Tall(frame.closingHead) + GAP / 4 + (frame.hover:GetHeight() or 0)
         + (frame.away:GetHeight() or 0)
         + (frame.other:GetHeight() or 0) + (frame.keep:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0)
-        + (frame.wait:GetHeight() or 0)
+        + (frame.wait:IsShown() and frame.wait:GetHeight() or 0)
         + GAP + Tall(frame.buttonsHead) + GAP / 4 + (frame.last:GetHeight() or 0)
         + GAP + Tall(frame.presetsHead) + GAP / 2 + Tall(frame.auto) + GAP + Art.ICON + NAME_H
         + GAP / 2 + Tall(frame.own)
@@ -382,13 +382,17 @@ function W.Sync()
     frame.away:SetChecked(F.Away())
     frame.other:SetChecked(F.Other())
     frame.keep:SetChecked(F.Keep() and true or false)
-    -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked
+    -- a flyout left open: its box, and its slider under it only while the box is ticked; what follows moves up
     local timed = F.CloseAfter() ~= nil
     frame.waitOn:SetChecked(timed)
     frame.syncing = true
     frame.wait:SetValue(F.CloseTime())
     frame.syncing = nil
-    frame.wait:SetEnabled(timed)
+    frame.wait:SetShown(timed)
+    frame.buttonsHead:ClearAllPoints()
+    frame.buttonsHead:SetPoint("TOPLEFT", frame.waitOn, "BOTTOMLEFT", 4,
+        -((timed and frame.wait:GetHeight() or 0) + GAP))
+    Fit()
 end
 
 -- the window, up now; not in a fight, where nothing can be put on a bar

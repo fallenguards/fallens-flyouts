@@ -4,7 +4,7 @@ local _, ns = ...
 -- luacheck: read globals issecretvalue C_CVar C_Container GetMacroSpell GetMacroItem IsUsableItem geterrorhandler
 -- luacheck: read globals C_SpellBook Enum hooksecurefunc IsEquippedAction IsEquippedItem IsEquippableItem
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
--- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo
+-- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo GetBuildInfo
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
 -- luacheck: read globals RED_FONT_COLOR RANGE_INDICATOR UnitExists C_ActionBar IsActionInRange IsUsableAction
 -- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal IsControlKeyDown IsAltKeyDown IsShiftKeyDown
@@ -5927,6 +5927,12 @@ function F.SetRanked(on)
     data.unranked = not on or nil
     F.Apply()
     return true
+end
+
+-- Whether this client's spells have ranks (gone since Cataclysm); rank settings show only where they do.
+function F.HasRanks()
+    local _, _, _, toc = GetBuildInfo()
+    return (tonumber(toc) or 0) < 40000
 end
 
 function F.Picks(flyout)
