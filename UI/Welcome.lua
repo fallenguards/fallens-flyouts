@@ -672,6 +672,16 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.8.1", date = "2026-12-12", parts = {
+        { name = "Added", items = {
+            "An open flyout's icons have the green border of equipped items, as the action bars do.",
+        } },
+        { name = "Fixed", items = {
+            "With \"Show the last used ability on its button\" on, a flyout's button showing an equipped item " ..
+                "can no longer be missing the green border.",
+            "Items you can equip are no longer grayed out in a flyout as if they could not be used.",
+        } },
+    } },
     { version = "1.8.0", date = "2026-12-12", parts = {
         { name = "Added", items = {
             "A new setting, \"Keep a flyout open after casting from it\", leaves a flyout open after a cast, so " ..

@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.8.1] - 2026-12-12
+
+### Added
+- An open flyout's icons have the green border of equipped items, as the action bars do.
+
+### Fixed
+- With "Show the last used ability on its button" on, a flyout's button showing an equipped item can no longer be missing the green border.
+- Items you can equip are no longer grayed out in a flyout as if they could not be used.
+
 ## [1.8.0] - 2026-12-12
 
 ### Added
