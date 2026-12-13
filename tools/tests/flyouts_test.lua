@@ -14477,6 +14477,8 @@ do
     end
     local hadMacros, hadItem = W.macros, W.macroItem
     W.worn, W.gearSets = { [7101] = true }, { { id = 3, name = "Tank", icon = 135, equipped = true } }
+    -- gear, which the item calls say is unusable
+    W.wearable = { [7101] = true, [7102] = true }
     W.macros, W.macroItem = { Trinket = { 135, "/use 13" } }, { ["/use 13"] = 7101 }
     fire("UPDATE_MACROS")
     local worn, spare = { kind = "item", id = 7101 }, { kind = "item", id = 7102 }
@@ -14496,6 +14498,7 @@ do
     got[#got + 1] = tostring(green())
     -- it shows an item not worn: none, and the game showing it does not keep it
     shows(spare)
+    local spareClear = unit.faceClear
     got[#got + 1] = tostring(border:IsShown())
     border:SetVertexColor(0, 1.0, 0, 0.5)
     border:Show()
@@ -14562,6 +14565,13 @@ do
     told("PLAYER_EQUIPMENT_CHANGED")
     local swapped = icons()
     local art = entry(unit.index, 1).worn
+    -- Gear drawn in full color, as the bar draws equippable gear; on its button too.
+    local bright = 0
+    for _, frame in ipairs(unit.entries) do
+        if frame.entry and frame.entry.kind == "item" and frame:IsShown() and frame.clear then bright = bright + 1 end
+    end
+    check(bright == 2 and spareClear == true, ("gear in an open flyout is drawn usable, as on the bars, worn or not "
+        .. "(%d of 2), and on its button showing it (%s)"):format(bright, tostring(spareClear)))
     check(open and first == "7101 Trinket" and swapped == "7102" and art.atlas == NS.Art.WORN,
         ("an open flyout's icons have the game's border while what they hold is worn, as the bar gives it: %s, then "
         .. "the other item put on: %s"):format(first, swapped))
@@ -14575,7 +14585,7 @@ do
     local onBar = green()
     check(offIcons == "" and offBar and onBar, "held off for the dev driver, the borders are as before; let go of, "
         .. "they follow what is shown again")
-    W.worn, W.gearSets, W.macros, W.macroItem = nil, nil, hadMacros, hadItem
+    W.worn, W.gearSets, W.macros, W.macroItem, W.wearable = nil, nil, hadMacros, hadItem, nil
     fire("UPDATE_MACROS")
     flyout.showLast = nil
     F.Apply()

@@ -1478,6 +1478,7 @@ C_Item = {
     IsHelpfulItem = function(id) return W.helpful ~= nil and W.helpful[id] == true end,
     -- W.worn: the items the character has on, by number
     IsEquippedItem = function(id) return W.worn ~= nil and W.worn[id] == true end,
+    IsEquippableItem = function(id) return W.wearable ~= nil and W.wearable[id] == true end,
     IsHarmfulItem = function(id) return W.harmful ~= nil and W.harmful[id] == true end,
     GetItemIconByID = function(id) return id end,
     GetItemNameByID = function(id) return "Item " .. id end,
@@ -1537,6 +1538,8 @@ C_Item = {
     -- A toy is not in the bags: the item calls take it for unusable.
     IsUsableItem = function(id)
         if W.toys and W.toys[id] then return false, false end
+        -- gear with no use of its own, as the client says of it (W.wearable: items that can be put on)
+        if W.wearable and W.wearable[id] then return false, false end
         if W.items and W.items[id] and W.items[id].unknown then return false, false end
         return true, false
     end,
@@ -2430,8 +2433,17 @@ local function click(frame, down, button)
     end
     -- what follows a click is told the name the click came by
     if frame.scripts.PostClick then frame.scripts.PostClick(frame, named, down) end
+    -- Gear is put on, and the game sends no cast for that (W.wearable: items that can be put on; W.stuck: gear that
+    -- does not go on).
+    local gear = cast and frame.attrs.type == "item" and type(frame.attrs.item) == "string"
+        and tonumber(frame.attrs.item:match("item:(%d+)"))
+    if gear and not C_Item.IsEquippableItem(gear) then gear = nil end
+    if gear and not (W.stuck and W.stuck[gear]) then
+        W.worn = W.worn or {}
+        W.worn[gear] = true
+    end
     -- the game's word that a cast was sent; none for a pet's summoning, which is no cast
-    if cast and not pet then fire("UNIT_SPELLCAST_SENT", "player", "", "", 1) end
+    if cast and not pet and not gear then fire("UNIT_SPELLCAST_SENT", "player", "", "", 1) end
 end
 -- One mouse press and release on a frame (none: the world), with listener frames modeled as the client
 -- (SecureHandlerMouseUpDownTemplate); W.heard, W.world, W.cut and W.kept count the outcomes.

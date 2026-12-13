@@ -2,7 +2,7 @@ local _, ns = ...
 -- luacheck: read globals UIParent CreateFrame GetTime InCombatLockdown C_Timer C_Spell C_Item GetMacroInfo
 -- luacheck: read globals SetOverrideBindingClick ClearOverrideBindings GameTooltip C_GamePad GetBindingText
 -- luacheck: read globals issecretvalue C_CVar C_Container GetMacroSpell GetMacroItem IsUsableItem geterrorhandler
--- luacheck: read globals C_SpellBook Enum hooksecurefunc IsEquippedAction IsEquippedItem
+-- luacheck: read globals C_SpellBook Enum hooksecurefunc IsEquippedAction IsEquippedItem IsEquippableItem
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
 -- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
@@ -1536,6 +1536,13 @@ function F.Worn(kind, id)
     return not Hidden(on) and on == true
 end
 function F.EntryWorn(entry) return entry ~= nil and F.Worn(Casts(entry)) end
+-- Whether an item can be equipped, so it draws in full color as on the game's bar.
+-- Item calls rate gear with no use effect unusable; the bar's IsUsableAction counts equipping.
+function F.Wearable(id)
+    local ask = C_Item.IsEquippableItem or IsEquippableItem
+    local can = ask and ask(id)
+    return not Hidden(can) and can == true
+end
 
 -- plain numbers to the sweep. A hidden one is never passed: the client
 -- refuses it from addon code, and the error would stop the flyout opening.
@@ -1622,6 +1629,8 @@ local function Dim(icon, kind, id)
         else
             local ask = C_Item.IsUsableItem or IsUsableItem
             if ask then usable, short = ask(id) end
+            -- gear: usable, as the game's bar draws it (F.Wearable)
+            if usable == false and not Hidden(usable) and F.Wearable(id) then usable, short = true, false end
         end
     elseif Bars.Kinds[kind] then
         usable = Bars.Kinds[kind].Usable(id)
@@ -2576,6 +2585,8 @@ local function Face(unit)
     F.LastLook(unit)
 end
 F.Face = Face
+-- (for the dev driver: whether an icon of a kind and id is drawn as usable, on a texture of its own)
+F.Dim = Dim
 
 -- The flyout's name on its bar button, placed and lettered as the game writes a macro's name.
 -- A name the game wrote there (the button's own macro) gives way while the flyout has one.
