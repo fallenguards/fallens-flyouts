@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.8.2] - 2026-12-12
+
+### Changed
+- "/ff status" opens the status report in a window of its own, ready to copy, and "/ff feedback" opens the Feedback page.
+
+### Fixed
+- Conjured Crystal Water is in the Drink flyout, not the Food one.
+- A bar button can no longer stop showing its cooldown after the flyout on it is removed.
+
 ## [1.8.1] - 2026-12-12
 
 ### Added

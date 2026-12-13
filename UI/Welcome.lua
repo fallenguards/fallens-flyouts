@@ -672,6 +672,16 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.8.2", date = "2026-12-12", parts = {
+        { name = "Changed", items = {
+            "\"/ff status\" opens the status report in a window of its own, ready to copy, and \"/ff feedback\" " ..
+                "opens the Feedback page.",
+        } },
+        { name = "Fixed", items = {
+            "Conjured Crystal Water is in the Drink flyout, not the Food one.",
+            "A bar button can no longer stop showing its cooldown after the flyout on it is removed.",
+        } },
+    } },
     { version = "1.8.1", date = "2026-12-12", parts = {
         { name = "Added", items = {
             "An open flyout's icons have the green border of equipped items, as the action bars do.",
