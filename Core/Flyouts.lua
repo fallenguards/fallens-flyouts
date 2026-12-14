@@ -5830,6 +5830,18 @@ F.Forget = Forget
 -- Let go elsewhere, with no button holding it, the flyout is removed; other ways off the bars keep it.
 local inHand = {}
 local LET_GO = 0.2
+-- Picked up in Edit Action Bar under the pad: handled as lifted by hand (F.Follow, F.Discard).
+-- The button it came off (`slot`) is left out of `apart`: put back there, it is on its button again.
+function F.Apart(flyout, slot)
+    if not (flyout and flyout.main) then return end
+    local apart = Bars.Holders(flyout.main, Bars.Known() or Bars.All(true))
+    for name in pairs(apart) do
+        local button = Bars.Named(name)
+        local picked = button and (Bars.Slot(button) == slot or (Bars.Pad(button) and button:GetID() == slot))
+        if name == flyout.host or picked then apart[name] = nil end
+    end
+    Run(flyout).apart = apart
+end
 -- with its ability on no button at all, in view or not, the flyout is removed; true when it was
 function F.Discard(flyout)
     if InCombatLockdown() or not (list and flyout and flyout.main) then return false end

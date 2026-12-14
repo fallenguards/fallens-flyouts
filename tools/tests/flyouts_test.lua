@@ -3985,6 +3985,32 @@ do
             and onSeven.dots.pieces[1].dot.shown and onSeven.dots.pieces[1].dot.point[2] == W.frames.GamepadActionBarEditFrameTestActionButton7,
             "in Edit Action Bar the dialog's copy of a button that has a flyout wears the flyout's dots, at its corner")
         check(onFive == nil, "a copy of a button with no flyout wears none")
+        -- A copy shows the picture its bar button shows.
+        do
+            local Fly = NS.Flyouts
+            local was = Fly.ShowLast()
+            target.last = { kind = "spell", id = 772 }
+            Fly.SetShowLast(true)
+            flushAll()
+            marks.scripts.OnUpdate(marks, 0.3)
+            local copy = W.frames.GamepadActionBarEditFrameTestActionButton7
+            local own, on = Fly.UnitOf(target), nil
+            for _, mark in ipairs(marks.pool) do
+                if mark.on == copy then on = mark end
+            end
+            check(own ~= nil and own.face:IsShown() and own.face.texture == 772 and on ~= nil and on.face ~= nil
+                and on.face:IsShown() and on.face.parent == copy and on.face.texture == 772,
+                "the bar button shows the flyout's last used, and so does its copy in the dialog, on the copy")
+            marks:Hide()
+            marks.scripts.OnHide(marks)
+            check(not on.face:IsShown(), "the marks put away, the picture on the copy goes with them")
+            marks:Show()
+            Fly.SetShowLast(was)
+            target.last = nil
+            flushAll()
+            marks.scripts.OnUpdate(marks, 0.3)
+            check(not on.face:IsShown(), "the bar button showing its own icon again, the copy shows its own too")
+        end
         pickUp(5)
         check(Pad.Picked() == nil and not up(), "a button with no flyout picked up: nothing is offered")
         dialog:TransitionToSelectActionToPickup()
@@ -4416,24 +4442,30 @@ do
         press("PADDLEFT", 6)
         dialog:ExitEditMode()
         for _ = 1, 3 do flushAll() end
-        check(#W.chat == lines and W.placed[6] == 771 and alive(), "the ability moved to an empty button: its flyout stays, and nothing is said")
-        W.placed[6] = false
-        W.placed[7] = 771
-        fire("ACTIONBAR_SLOT_CHANGED", 6)
-        fire("ACTIONBAR_SLOT_CHANGED", 7)
+        -- A flyout's button moved to another spot keeps its flyout, in Edit Action Bar as with the mouse.
+        check(#W.chat == lines and W.placed[6] == 771 and alive() and NS.Flyouts.At("ActionButton6") == target
+            and NS.Flyouts.At("ActionButton7") == nil,
+            "the ability moved to an empty button in Edit Action Bar: its flyout goes along, and nothing is said")
+        -- and back again the same way
+        dialog:EnterEditMode()
+        pickUp(6)
+        press("PADDDOWN", 7)
+        dialog:ExitEditMode()
         for _ = 1, 3 do flushAll() end
+        check(W.placed[7] == 771 and not W.placed[6] and NS.Flyouts.At("ActionButton7") == target and ids() == "771 772 773",
+            "moved back the same way, it is back on its own button, whole")
 
         -- a flyout that lies along its button as a strip has no editor of this kind: nothing is offered
         NS.Flyouts.SetAround(false)
         dialog:EnterEditMode()
         pickUp(7)
         check(Pad.Picked() == nil and not up(), "a flyout that does not stand around its button: Edit Flyout is not offered")
-        dialog:TransitionToSelectActionToPickup()
-        W.placed[7] = 771
-        fire("ACTIONBAR_SLOT_CHANGED", 7)
+        -- the dialog's own Cancel: put back
+        press("PAD2")
         dialog:ExitEditMode()
         NS.Flyouts.SetAround(true)
-        flushAll()
+        for _ = 1, 3 do flushAll() end
+        check(W.placed[7] == 771 and NS.Flyouts.At("ActionButton7") == target, "put back there, it is on its button still")
 
         -- the way meant: pick up, A, B
         dialog:EnterEditMode()
@@ -4586,6 +4618,62 @@ do
         for _ = 1, 4 do flushAll() end
         check(select(2, GetActionInfo(7)) == 771 and NS.Flyouts.At("ActionButton7") == nil and not alive(),
             "the same ability bound there again: a plain button, no flyout comes back with it")
+        -- Unbind and Remove Flyout with the ability on another layer's button too: the flyout goes.
+        local function kept(f)
+            for _, own in ipairs(NS.Flyouts.List()) do
+                if own == f then return true end
+            end
+            return false
+        end
+        stack("ActionButton7", 772)
+        stack("ActionButton7", 773)
+        local again = NS.Flyouts.At("ActionButton7")
+        W.placed[9] = 771
+        fire("ACTIONBAR_SLOT_CHANGED", 9)
+        flushAll()
+        check(again ~= nil and again ~= target and NS.Flyouts.At("ActionButton9") == nil,
+            "a flyout on that button again, and its ability on a second button as well")
+        dialog:EnterEditMode()
+        pickUp(7)
+        dialog:UndoEdit()
+        dialog:ExitEditMode()
+        for _ = 1, 3 do flushAll() end
+        check(W.placed[7] == 771 and NS.Flyouts.At("ActionButton7") == again and NS.Flyouts.At("ActionButton9") == nil,
+            "its button picked up and put back: on its own button still, and not on the other")
+        dialog:EnterEditMode()
+        pickUp(7)
+        dialog:TransitionToSelectActionToPickup()
+        dialog:ExitEditMode()
+        for _ = 1, 3 do flushAll() end
+        check(not kept(again) and NS.Flyouts.At("ActionButton7") == nil and NS.Flyouts.At("ActionButton9") == nil
+            and W.placed[9] == 771,
+            "the game's Unbind on it, with the same ability on another button: the flyout is removed, and the other "
+            .. "button keeps the ability, plain")
+        W.cursor = { "spell", 7, "spell", 771, 771 }
+        PlaceAction(7)
+        for _ = 1, 4 do flushAll() end
+        check(select(2, GetActionInfo(7)) == 771 and NS.Flyouts.At("ActionButton7") == nil and not kept(again),
+            "the ability bound there again: a plain button, the flyout does not come back")
+        W.placed[9] = nil
+        fire("ACTIONBAR_SLOT_CHANGED", 9)
+        flushAll()
+        -- Left while it still holds the flyout's ability (the game's ExitEditMode sets it down on no button, as its
+        -- Unbind does): the flyout goes with it, and so for a flyout that lies along its button as well, which has no
+        -- Edit Flyout.
+        stack("ActionButton7", 772)
+        local third = NS.Flyouts.At("ActionButton7")
+        NS.Flyouts.SetAround(false)
+        dialog:EnterEditMode()
+        pickUp(7)
+        dialog:ExitEditMode()
+        NS.Flyouts.SetAround(true)
+        for _ = 1, 3 do flushAll() end
+        check(third ~= nil and not kept(third) and NS.Flyouts.At("ActionButton7") == nil and not W.placed[7],
+            "the dialog left while it holds the ability of a flyout lying along its button: the flyout is removed")
+        W.cursor = { "spell", 7, "spell", 771, 771 }
+        PlaceAction(7)
+        for _ = 1, 4 do flushAll() end
+        check(NS.Flyouts.At("ActionButton7") == nil and not kept(third), "bound there again: plain")
         W.placed[7] = nil
         fire("ACTIONBAR_SLOT_CHANGED", 7)
         flushAll()

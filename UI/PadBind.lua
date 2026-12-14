@@ -85,6 +85,9 @@ local latest
 -- Edit Action Bar: a flyout's button was picked up (its ability is held by the dialog); and the flyout
 -- being edited, with the icon marked and the option the bottom button does
 local picked, armed
+-- Edit Action Bar picked up the button of a flyout made by hand, around its button or along it: with that ability
+-- then on no button, the flyout goes with it
+local lifted
 -- the flyout editor's state while it is up: inside the game's dialog (`inside`) or after it
 local editing
 -- learned in play: a frame of ours is given no pad press ahead of the game's dialog on this client
@@ -716,7 +719,7 @@ function G.Edit()
     -- every slot the dialog can set an ability down on, as it stands now
     local bars = {}
     for slot in pairs(Bars.Copies()) do bars[slot] = Bars.ActionAt(slot) or (HasAction(slot) and OTHER) or false end
-    picked, armed = nil, { flyout = p.flyout, slot = p.slot, bars = bars }
+    picked, armed, lifted = nil, { flyout = p.flyout, slot = p.slot, bars = bars }, nil
     F.Apply()
     if not watched then return true end
     -- The editor, here and now, the pad's presses kept from the dialog. Where that cannot be (learned
@@ -1281,6 +1284,8 @@ local function Placed(frame, slot, possess)
         tostring(slot), binding and "a bind" or "moving", armed and ", an edit asked for" or "",
         CallName(frame.pickupFunc), tostring(type(holds) == "table" and holds[1] or nil),
         type(info) == "table" and (info:IsShown() and "up" or "down") or "missing", frame:IsShown() and "up" or "down"))
+    -- set down or put back: a flyout's ability picked up is on a button again
+    lifted = nil
     if armed then return Heal(frame, slot, possess) end
     -- set down, the picked up ability is the game's to move: Edit Flyout is no longer offered for it
     picked = nil
@@ -1344,15 +1349,19 @@ local function Picked(frame, slot, possess)
         armed = nil
         Clear()
     end
+    lifted = nil
     if possess or InCombatLockdown() or type(slot) ~= "number" then return end
     local fn, params = frame.pickupFunc, frame.pickupParams
     local lead = Entry(fn, params)
     local flyout = lead and F.Of(lead)
     if not flyout or flyout.auto then return end
-    -- the editor moves icons around the button: only a flyout that stands around its button has one
-    if flyout.side or not F.Around() then return end
     local host = Bars.Named(flyout.host)
     if not host or not (Bars.Slot(host) == slot or (Bars.Pad(host) and host:GetID() == slot)) then return end
+    -- The flyout's own button picked up: other buttons holding the ability are passed over (F.Apart).
+    lifted = flyout
+    F.Apart(flyout, slot)
+    -- the editor moves icons around the button: only a flyout that stands around its button has one
+    if flyout.side or not F.Around() then return end
     Clear()
     picked = { slot = slot, flyout = flyout, lead = lead, fn = fn, params = { unpack(params) } }
     ns.Log(("pad bind: the button of a flyout was picked up (slot %d, %s): Edit Flyout is offered"):format(slot,
@@ -1362,6 +1371,47 @@ end
 
 -- The dialog's button copies lack the bar's marks: a copy whose ability leads a flyout wears its dots.
 local marks
+-- A copy of a button showing the flyout's own face (F.Face) shows the same picture.
+local function CopyFace(mark, copy, flyout)
+    local unit = F.UnitOf(flyout)
+    local face = unit and unit.face
+    local picture = face and face:IsShown() and face:GetTexture()
+    local tex = mark.face
+    if tex and mark.mask then
+        tex:RemoveMaskTexture(mark.mask)
+        mark.mask = nil
+    end
+    if not picture then
+        if tex then tex:Hide() end
+        return
+    end
+    if not tex then
+        tex = mark:CreateTexture(nil, "BACKGROUND")
+        mark.face = tex
+    end
+    local own = copy.icon or copy.Icon
+    if type(own) ~= "table" or type(own.GetDrawLayer) ~= "function" then own = nil end
+    local layer, level = "BACKGROUND", 0
+    if own then layer, level = own:GetDrawLayer() end
+    -- on the copy, over its icon and under its key and its rim, as on the bar button
+    tex:SetParent(copy)
+    tex:SetDrawLayer(layer, math.min(7, (level or 0) + 1))
+    tex:ClearAllPoints()
+    tex:SetAllPoints(own or copy)
+    tex:SetTexture(picture)
+    local mask = copy.IconMask
+    if type(mask) == "table" and type(mask.GetObjectType) == "function" then
+        tex:AddMaskTexture(mask)
+        mark.mask = mask
+    end
+    tex:Show()
+end
+-- a mark no longer laid: its picture, which stands on a copy, goes too
+local function Unlay(mark)
+    mark:Hide()
+    mark.on = nil
+    if mark.face then mark.face:Hide() end
+end
 local function LayMarks()
     local seen, n = Bars.Copies(true), 0
     for slot, copy in pairs(seen) do
@@ -1385,14 +1435,12 @@ local function LayMarks()
             mark:ClearAllPoints()
             mark:SetAllPoints(copy)
             Art.LayDots(mark.dots, copy, true)
+            CopyFace(mark, copy, flyout)
             mark.on = copy
             mark:Show()
         end
     end
-    for i = n + 1, #marks.pool do
-        marks.pool[i]:Hide()
-        marks.pool[i].on = nil
-    end
+    for i = n + 1, #marks.pool do Unlay(marks.pool[i]) end
     marks.count = n
 end
 function Marks(on)
@@ -1412,6 +1460,12 @@ function Marks(on)
             self.since = 0
             if not (watched and watched:IsShown()) then return self:Hide() end
             xpcall(LayMarks, geterrorhandler())
+        end)
+        -- the marks put away with the dialog: the pictures on its copies too, till they are laid again
+        marks:SetScript("OnHide", function(self)
+            for _, mark in ipairs(self.pool) do
+                if mark.face then mark.face:Hide() end
+            end
         end)
     end
     marks:Show()
@@ -1433,12 +1487,18 @@ function G.Install(frame)
     end
     hooksecurefunc(frame, "EnterBindingMode", Guard(function()
         Clear()
+        lifted = nil
         binding = true
         ns.Log("pad bind: the dialog began a bind")
     end))
     hooksecurefunc(frame, "PlaceOrClearHeldActionCapturedInputHandler", Guard(Placed))
     -- the dialog gone, the console bar is back: a flyout looks for its button again
     local function Gone()
+        -- Left while it still held a flyout's ability picked up: the game sets it down on no button (its
+        -- ExitEditMode), as its Unbind does, and the flyout goes with it.
+        local held = lifted
+        lifted = nil
+        if held and not armed then F.Discard(held) end
         -- an edit asked for in the dialog begins now that the dialog is gone
         if editing and editing.inside then E.Close() end
         local next = armed
@@ -1461,7 +1521,9 @@ function G.Install(frame)
     hooksecurefunc(frame, "TransitionToSelectActionToPickup", Guard(function(self)
         -- Picked up and neither set down nor put back: the game's Unbind. With its ability on no button
         -- the flyout is removed (set down elsewhere or put back, it is on one and stays).
-        if picked and not armed then F.Discard(picked.flyout) end
+        local gone = lifted
+        lifted = nil
+        if gone and not armed then F.Discard(gone) end
         -- Back at the dialog's first step with the editor still up in it: the dialog acted on a press
         -- that was the editor's (ended by its own button, the editor is closed before the dialog hears of
         -- it). A frame of ours cannot keep the pad from it here: the editor will open after the dialog.
