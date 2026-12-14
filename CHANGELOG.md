@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.1] - 2026-12-14
+
+### Changed
+- A flyout whose ability is taken off the bars waits on its button again, as it did before 1.9.0.
+
+### Fixed
+- Flyouts can no longer disappear after logging in.
+
 ## [1.9.0] - 2026-12-14
 
 ### Added

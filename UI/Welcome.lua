@@ -672,6 +672,14 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.9.1", date = "2026-12-14", parts = {
+        { name = "Changed", items = {
+            "A flyout whose ability is taken off the bars waits on its button again, as it did before 1.9.0.",
+        } },
+        { name = "Fixed", items = {
+            "Flyouts can no longer disappear after logging in.",
+        } },
+    } },
     { version = "1.9.0", date = "2026-12-14", parts = {
         { name = "Added", items = {
             "With a controller, a flyout's window now has the game's hint bar under it, the D-pad moves " ..
