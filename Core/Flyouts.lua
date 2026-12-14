@@ -4734,20 +4734,23 @@ function F.ButtonCross(button)
     return nil
 end
 
+-- Pick buttons for new flyouts: padCross "opposite", "dpad", "face" or "same"; the D-pad if unset.
+-- A saved padFace reads as "face"; `cross` without `dpadFirst` keeps its own. `flyout` nil: a new one.
 F.CROSSES = { opposite = true, dpad = true, face = true, same = true }
-function F.Cross()
+function F.Cross(flyout)
     local data = P.Data()
     local cross = data and data.padCross
     if cross and F.CROSSES[cross] then return cross end
     if data and data.padFace == true then return "face" end
-    return "opposite"
+    if flyout and not flyout.dpadFirst then return "opposite" end
+    return "dpad"
 end
 function F.SetCross(cross)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not (data and F.CROSSES[cross]) then return false end
-    -- the usual one is kept as nothing, unless an older choice would speak in its stead
-    data.padCross = (cross ~= "opposite" or data.padFace == true) and cross or nil
+    -- kept as chosen, the usual one too: once chosen it is every such flyout's, those made before it was the usual too
+    data.padCross = cross
     F.Apply()
     return true
 end
@@ -4759,7 +4762,7 @@ end
 function F.Faces(flyout)
     if flyout and flyout.face ~= nil then return flyout.face == true end
     if flyout and flyout.cross then
-        local rule = F.Cross()
+        local rule = F.Cross(flyout)
         if rule == "dpad" or rule == "face" then return rule == "face" end
         local on = F.ButtonCross(Bars.Named(flyout.host))
         if rule == "same" then return on == "face" end
@@ -5611,7 +5614,8 @@ function F.Stack(button, entry)
     else
         if Same(main, entry) then return nil, TEXT.twice end
         -- made now: it picks by New flyouts pick with (F.Faces)
-        flyout = { host = name, main = main, entries = { Copy(main) }, slot = F.SlotOn(button), cross = true }
+        flyout = { host = name, main = main, entries = { Copy(main) }, slot = F.SlotOn(button), cross = true,
+            dpadFirst = true }
         list[#list + 1] = flyout
     end
     Append(flyout, entry)
@@ -5639,7 +5643,8 @@ function F.StackLed(main, entry, button)
             Append(flyout, entry)
         end
     else
-        flyout = { host = name or "", main = Copy(main), entries = { Copy(main), Copy(entry) }, cross = true }
+        flyout = { host = name or "", main = Copy(main), entries = { Copy(main), Copy(entry) },
+            cross = true, dpadFirst = true }
         list[#list + 1] = flyout
     end
     if name then

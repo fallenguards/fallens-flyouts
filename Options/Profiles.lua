@@ -754,7 +754,7 @@ do
         Note(F.Keep(), "keep a flyout open after casting from it: on")
         Note(F.CloseAfter() ~= nil, "close a flyout left open: after " .. tostring(F.CloseAfter()) .. " sec")
         Note(not F.Around(), "open around the button in gamepad mode: off")
-        Note(F.Cross() ~= "opposite", "new flyouts pick with: " .. F.Cross())
+        Note(F.Cross() ~= "dpad", "new flyouts pick with: " .. F.Cross())
         Note(F.Faces(), "flyouts made before 1.1.7 pick with the face buttons")
         Note(not F.Plate(), "round background: off")
         Note(not F.Back(), "flyout background: off")

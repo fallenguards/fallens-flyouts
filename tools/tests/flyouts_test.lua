@@ -3031,8 +3031,7 @@ do
     W.base["SHIFT-PADDDOWN"] = "ACTIONBUTTON1"
     rebound()
     NS.Bars.KeyMap(true)
-    check(NS.Flyouts.Faces(padOne) == true, "made now and opened from the D-pad, a flyout picks with the face buttons")
-    NS.Flyouts.SetCross("dpad")
+    check(NS.Flyouts.Faces(padOne) == false, "made now and opened from the D-pad, a flyout picks with the D-pad")
     local first = "CLICK FallensFlyoutsEntry" .. unit.index .. "_1:Key"
     check(opener("SHIFT-PADDDOWN") == one, "a D-pad button under a held shoulder is the flyout's key")
     local castsBefore = #W.casts
@@ -3045,7 +3044,6 @@ do
     tap("SHIFT-PADDDOWN")
     tap("SHIFT-PADDUP")
     check(W.casts[#W.casts] == "spell:502" and not unit.menu:IsShown(), "the other D-pad buttons under the shoulder pick their spots as before")
-    NS.Flyouts.SetCross("opposite")
     W.base["SHIFT-PADDDOWN"] = nil
     rebound()
     check(opener("SHIFT-PADDDOWN") == nil and opener("1") == one, "the key taken away, all is as before")
@@ -3631,7 +3629,8 @@ do
     -- the game's hint bar maker: a bar of prompts, each a button's symbol and a text
     InputPromptLegends = { CreateInputLegend = function(parent, key)
         local bar = CreateFrame("Frame", nil, parent)
-        bar.made, bar.laid = {}, 0
+        -- as the game's, its prompts stand in the order they were made
+        bar.made, bar.laid, bar.order = {}, 0, {}
         function bar:GetOrCreatePromptFrameUsingTemplateAndInputs(template, keys)
             local id = template .. table.concat(keys)
             if not self.made[id] then
@@ -3640,10 +3639,30 @@ do
                 function prompt:SetPromptText(text) self.label = text end
                 function prompt:EnablePrompt() self.on = true end
                 self.made[id] = prompt
+                self.order[#self.order + 1] = prompt
             end
             return self.made[id]
         end
-        function bar:ApplyDefaultPromptPositioning() self.laid = self.laid + 1 end
+        -- Laid out, as the game's lays the shown prompts in a row by their words' room: each prompt's state then, to
+        -- tell a bar drawn with prompts shown, hidden or reworded since (they stand over one another in the game)
+        local function State(prompt) return prompt:IsShown() and (prompt.label or "") or false end
+        function bar:ApplyDefaultPromptPositioning()
+            self.laid, self.lay = self.laid + 1, {}
+            for id, prompt in pairs(self.made) do self.lay[id] = State(prompt) end
+        end
+        function bar:LastShown()
+            local last
+            for _, prompt in ipairs(self.order) do
+                if prompt:IsShown() then last = prompt end
+            end
+            return last
+        end
+        function bar:LaidAsShown()
+            for id, prompt in pairs(self.made) do
+                if not self.lay or self.lay[id] ~= State(prompt) then return false end
+            end
+            return true
+        end
         parent[key] = bar
         return bar
     end }
@@ -3762,9 +3781,10 @@ do
         dialog:EnterBindingMode()
         press("PAD4", slot)
     end
+    -- the bar up, and laid out as it shows
     local function up()
         local bar = Pad.Bar()
-        return bar ~= nil and bar:IsVisible()
+        return bar ~= nil and bar:IsVisible() and bar:LaidAsShown()
     end
     check(Pad.Install(dialog) == true, "the addon listens in on the game's dialog")
     bind(701, 5)
@@ -3774,9 +3794,9 @@ do
     check(W.placed[2] == 702, "bound onto a taken button, the new ability takes the old one's place, as ever")
     check(up() and Pad.Offer() ~= nil and bar.laid > 0, "and a hint bar of the game's own make comes up over the dialog's")
     check(prompts.add.key == "PAD1" and prompts.add.label == "Add to Flyout" and prompts.add.shown
-        and prompts.back.key == "PAD2" and prompts.back.label == "Swap Out" and prompts.back.shown
-        and prompts.edit.key == "PAD4" and prompts.edit.shown,
-        "in a bind it names both ways on: A adds to a flyout, B swaps the old one out; and the game's own Y")
+        and prompts.back.key == "PAD2" and prompts.back.label == "Back" and prompts.back.shown
+        and prompts.edit.key == "PAD4" and prompts.edit.shown and bar:LastShown() == prompts.back,
+        "in a bind: A adds to a flyout, and the game's own Y, and B, last, is the game's Back, which leaves the swap")
     -- The pad preview shows the flyout as it will be, live, with X for the round background.
     local view = Pad.View()
     check(view ~= nil and view:IsShown() and view.count == 2 and view.tokens[1]:IsShown() and view.tokens[2]:IsShown()
@@ -4121,9 +4141,9 @@ do
         check(prompts.add.label == "Select Next Icon" and prompts.left.label == "Take Icon Off" and prompts.edit.label == "Use Face Buttons"
             and prompts.back.label == "Done" and prompts.plate ~= nil and prompts.plate.label == "Hide Background"
             and prompts.plate.key == "PADLSHOULDER" and prompts.icon ~= nil and prompts.icon.label == "Icon and Name"
-            and prompts.icon.key == "PADRSHOULDER",
+            and prompts.icon.key == "PADRSHOULDER" and Pad.Bar():LastShown() == prompts.back,
             "the bar names every button: A selects, X takes off, Y swaps the pad's crosses, LB the background, RB the "
-                .. "icon and name, B is Done")
+                .. "icon and name, B is Done, last on the bar as the game's windows have it")
         -- an icon selected, then the D-pad for the side it should go to
         local function spots() return table.concat(NS.Flyouts.Spots(target.entries), " ") end
         local tokens = Pad.View().tokens
@@ -4327,48 +4347,63 @@ do
         local placed, asking = API.PadBind(5, book, 1)
         check(placed == false and asking == nil and W.placed[5] == nil and not up(),
             "handed a bind onto an empty button: nothing is placed or offered, the caller binds it as ever")
+        -- A box asks first, as the game's own: A swap, X make a flyout, B back on the right.
         placed, asking = API.PadBind(2, book, 1)
         local bar, prompts = Pad.Bar()
         check(placed == true and asking ~= nil and asking:IsShown() and W.placed[2] == 601 and W.cursor == nil,
             "onto a taken button: placed here as the game's utility places it, the cursor empty, a frame up while it asks")
         local box, hint = Pad.AskBox()
         local view = Pad.View()
-        check(box ~= nil and box:IsShown() and box.text.text:find("^Make a flyout with both, or swap out ") ~= nil
+        check(box ~= nil and box:IsShown() and box.text.text:find("^Swap out .+, or make a flyout with both%?$") ~= nil
             and box.oldIcon.texture == 702 and box.newIcon.texture == 601 and not (view and view:IsShown())
             and asking.dim.colorTexture[4] == 0.75,
             "first a box asks, the old ability's icon and the new one's in it, the screen dimmed and no flyout drawn yet")
-        check(up() and prompts.add.shown and prompts.add.label == "Make Flyout" and prompts.back.shown
-            and prompts.back.label == "Swap Out" and not prompts.left.shown and not prompts.edit.shown,
-            "its hint bar: A makes a flyout and B swaps the old one out, nothing else")
+        check(up() and prompts.add.shown and prompts.add.label == "Swap Out" and prompts.left.shown
+            and prompts.left.label == "Make Flyout" and not prompts.edit.shown and prompts.back.shown
+            and prompts.back.label == "Cancel" and bar:LastShown() == prompts.back,
+            "its hint bar: A swaps the old one out as the game does, X makes a flyout, and B, last, cancels")
         check(bound("PAD1") and bound("PAD2") and bound("PAD3") and bound("PAD4") and bound("ESCAPE")
             and bound("PADDUP") and bound("PADDLEFT"), "the pad's face buttons, its D-pad and Escape are its own")
-        tap("PAD3")
+        tap("PAD4")
         tap("PADDLEFT")
-        check(box:IsShown() and NS.Flyouts.Plate() == true and NS.Flyouts.At("ActionButton2") == nil,
-            "X and the D-pad do nothing while it asks")
-        tap("PAD1")
+        check(box:IsShown() and up() and NS.Flyouts.At("ActionButton2") == nil and W.placed[2] == 601,
+            "Y and the D-pad do nothing while it asks")
+        tap("PAD3")
         view = Pad.View()
         box, hint = Pad.AskBox()
         check(not box:IsShown() and view:IsShown() and view.around == W.frames.ActionButton2 and view.count == 2
-            and view.tokens[1].icon.texture == 702 and view.tokens[2].icon.texture == 601 and view.marked == 2,
-            "A: the box goes, and the flyout as it will be is drawn around the bar button, the new one marked")
-        check(prompts.add.label == "Use Face Buttons" and prompts.left.label == "Hide Background"
-            and prompts.edit.shown and prompts.edit.label == "Save" and prompts.back.label == "Cancel"
+            and view.tokens[1].icon.texture == 702 and view.tokens[2].icon.texture == 601 and view.marked == 2
+            and view.faces == false,
+            "X: the box goes, and the flyout as it will be is drawn around the bar button, the new one marked, the D-pad picking")
+        check(up() and prompts.add.label == "Save" and prompts.left.label == "Hide Background" and prompts.edit.shown
+            and prompts.edit.label == "Use Face Buttons" and prompts.back.label == "Back" and bar:LastShown() == prompts.back
             and hint:IsShown() and hint.text:find("^The D%-pad moves ") ~= nil,
-            "the bar: A the pad's other cross, X the background, Y Save and B Cancel, the D-pad's hint over it")
+            "the bar, laid afresh: A Save, X the background, Y the pad's other cross, B Back last, the D-pad's hint over it")
         check(NS.Flyouts.At("ActionButton2") == nil and W.placed[2] == 601, "nothing is made yet")
         tap("PAD3")
-        tap("PAD1")
+        tap("PAD4")
         tap("PADDLEFT")
-        check(prompts.left.label == "Show Background" and view.plate.radius == nil and prompts.add.label == "Use D-Pad"
-            and view.faces == true and view.tokens[2].spot == 4 and view.tokens[1].spot == 1,
-            "X, A and the D-pad's left: in the picture the background is off, the face buttons pick, the new one is left")
+        check(up() and prompts.left.label == "Show Background" and view.plate.radius == nil
+            and prompts.edit.label == "Use D-Pad" and view.faces == true and view.tokens[2].spot == 4
+            and view.tokens[1].spot == 1,
+            "X, Y and the D-pad's left: in the picture the background is off, the face buttons pick, the new one is left")
         check(NS.Flyouts.Plate() == true and NS.Flyouts.At("ActionButton2") == nil and W.placed[2] == 601,
             "and still nothing is changed")
+        -- B: back to the box, the shaping let go
+        tap("PAD2")
+        check(box:IsShown() and not view:IsShown() and up() and prompts.add.label == "Swap Out"
+            and NS.Flyouts.At("ActionButton2") == nil and W.placed[2] == 601,
+            "B: back to the box, nothing made")
+        tap("PAD3")
+        check(view:IsShown() and view.faces == false and view.tokens[2].spot == 2 and prompts.left.label == "Hide Background",
+            "X again: the flyout as it would be, as at first")
+        tap("PAD3")
         tap("PAD4")
+        tap("PADDLEFT")
+        tap("PAD1")
         local made = NS.Flyouts.At("ActionButton2")
         check(W.placed[2] == 702 and W.cursor == nil and made ~= nil and made.main.id == 702 and #made.entries == 2
-            and made.entries[2].id == 601, "Y: the old ability is back on its button, and the new one in a flyout made on it")
+            and made.entries[2].id == 601, "A: saved, the old ability is back on its button, and the new one in a flyout made on it")
         check(NS.Flyouts.Spots(made.entries)[2] == 4 and NS.Flyouts.Faces(made) == true and NS.Flyouts.Plate() == false,
             "saved as shaped: the new one on the left, picked with the face buttons, the background off")
         check(not asking:IsShown() and not up() and not hint:IsShown() and not bound("PAD1") and not bound("PAD4")
@@ -4376,24 +4411,27 @@ do
         NS.Flyouts.SetPlate(true)
         flushAll()
         check(NS.Flyouts.At("ActionButton2") == made and #made.entries == 2, "the flyout stays on its button")
-        -- swapped out: B leaves the new one where the old one was
+        -- A in the box: swapped out as the game does
         placed, asking = API.PadBind(2, book, 2)
-        check(placed == true and asking:IsShown() and box:IsShown() and box.text.text:find("^Make a flyout") ~= nil,
+        check(placed == true and asking:IsShown() and box:IsShown() and box.text.text:find("^Swap out") ~= nil,
             "another onto that button: the box asks")
-        tap("PAD2")
+        tap("PAD1")
         check(not asking:IsShown() and W.placed[2] == 602 and #made.entries == 2 and not bound("PAD1"),
-            "B: the swap stands, nothing is added, and the pad's buttons are the game's")
-        -- A, then B: Cancel leaves the swap too
+            "A: Swap Out, the swap stands, nothing is added, and the pad's buttons are the game's")
+        -- B in the box: the bind is called off, the button has the old one again
         W.placed[2] = 702
         fire("ACTIONBAR_SLOT_CHANGED", 2)
         flushAll()
         placed, asking = API.PadBind(2, book, 3)
-        tap("PAD1")
-        check(Pad.View():IsShown() and Pad.View().count == 3, "A on another: the flyout as it will be, with three")
-        tap("PADDUP")
+        check(W.placed[2] == 603 and asking:IsShown(), "another bind: placed, and the box asks")
         tap("PAD2")
-        check(not asking:IsShown() and W.placed[2] == 603 and #made.entries == 2 and NS.Flyouts.Spots(made.entries)[2] == 4
-            and not bound("PAD1"), "B there: Cancel, the swap stands and the flyout is as it was")
+        check(not asking:IsShown() and W.placed[2] == 702 and W.cursor == nil and #made.entries == 2
+            and NS.Flyouts.Spots(made.entries)[2] == 4 and not bound("PAD1"),
+            "B: Cancel, the button has the old ability again and the flyout is as it was")
+        -- Escape as B
+        placed, asking = API.PadBind(2, book, 3)
+        tap("ESCAPE")
+        check(not asking:IsShown() and W.placed[2] == 702, "Escape cancels as B does")
         W.placed[2] = 702
         fire("ACTIONBAR_SLOT_CHANGED", 2)
         flushAll()
@@ -7284,14 +7322,20 @@ do
         "it has no end to pull and no line to slide along: no grip, and no icon is lifted")
     unit.menu.over = nil
     -- the face buttons first, for a flyout made now, by New flyouts pick with
-    check(flyout.cross == true, "a flyout made now is one that picks by New flyouts pick with")
+    check(flyout.cross == true and flyout.dpadFirst == true,
+        "a flyout made now is one that picks by New flyouts pick with, the D-pad with none chosen")
+    -- none chosen again, as a profile begins
+    local function usual()
+        NS.Profiles.Data().padCross = nil
+        F2.Apply()
+    end
     check(F2.SetCross("face") == true and pads() == "PAD4 PAD2 PAD1 PAD3 PADDUP",
         "with the face buttons picked in the settings they come first, each on its side, and the D-pad takes the fifth: " .. pads())
     -- one flyout's own word, as the quick swap in the bind dialog gives it
     F2.SetFace(flyout, false)
     check(pads() == "PADDUP PADDRIGHT PADDDOWN PADDLEFT PAD4" and F2.Cross() == "face", "a flyout's own choice stands over the profile's")
     F2.SetFace(flyout, nil)
-    F2.SetCross("opposite")
+    usual()
     -- a strip again where the player wants one
     check(F2.SetAround(false) == true and unit.radial == false and unit.strip.first.shown ~= false
         and entry(unit.index, 2).point[1] ~= "CENTER",
@@ -7301,7 +7345,7 @@ do
     F2.SetCross("face")
     check(pads() == table.concat({ "PAD1", "PAD3", "PAD2", "PAD4", "PADDUP" }, " "),
         "a strip picked with the face buttons takes the one on the same side as each D-pad button was: " .. pads())
-    F2.SetCross("opposite")
+    usual()
     F2.SetAround(true)
     F2.SetShape(flyout, "RIGHT")
     _, unit = F2.At(NAME)
@@ -7314,7 +7358,7 @@ do
     NS.ControllerUI.Build()
     NS.Arrange.Refresh()
     local padArrange = NS.ControllerUI.panel.arrange
-    check(padArrange.around:GetChecked() == true and padArrange.faces.Text.text == "The other cross from its button",
+    check(padArrange.around:GetChecked() == true and padArrange.faces.Text.text == "The D-pad",
         "the Controller page shows both choices")
     -- New flyouts take the cross setting; existing ones keep theirs.
     do
@@ -7331,22 +7375,30 @@ do
             "a button of the other bars goes by the pad button bound to it, with a modifier or not; with none, neither")
         W.base.PAD1, W.base["CTRL-PADDUP"] = nil, nil
         NS.Bars.KeyMap(true)
-        local made = { cross = true, host = onD:GetName() }
-        local madeFace = { cross = true, host = onFace:GetName() }
+        local made = { cross = true, dpadFirst = true, host = onD:GetName() }
+        local madeFace = { cross = true, dpadFirst = true, host = onFace:GetName() }
+        -- made from 1.1.7 until the D-pad was the usual one, the other cross from its button the usual one then
+        local before = { cross = true, host = onD:GetName() }
+        local beforeFace = { cross = true, host = onFace:GetName() }
         local older = { host = onD:GetName() }
-        check(F2.Cross() == "opposite" and F2.Faces(made) == true and F2.Faces(madeFace) == false
-            and F2.Faces({ cross = true, host = "ActionButton4" }) == false,
-            "made now, a flyout on the D-pad picks with the face buttons, one on a face button with the D-pad, "
-            .. "one on any other button with the D-pad")
+        check(F2.Cross() == "dpad" and F2.Faces(made) == false and F2.Faces(madeFace) == false
+            and F2.Faces({ cross = true, dpadFirst = true, host = "ActionButton4" }) == false,
+            "made now with none chosen, a flyout picks with the D-pad, whatever its button")
+        check(F2.Faces(before) == true and F2.Faces(beforeFace) == false,
+            "one made while the other cross was the usual one keeps it: on the D-pad the face buttons, on a face button the D-pad")
         check(F2.Faces(older) == false, "one made before picks as it always has")
         F2.SetCross("same")
         check(F2.Faces(made) == false and F2.Faces(madeFace) == true, "the same cross as its button, when that is picked")
         F2.SetCross("dpad")
         check(F2.Faces(made) == false and F2.Faces(madeFace) == false, "the D-pad, always")
+        check(F2.Faces(before) == false and NS.Profiles.Data().padCross == "dpad",
+            "chosen, the D-pad is kept as chosen and is every such flyout's, one made while the other cross was usual too")
         F2.SetCross("face")
         check(F2.Faces(made) == true and F2.Faces(madeFace) == true and F2.Faces(older) == false,
             "the face buttons, always; and one made before still as it was")
         F2.SetCross("opposite")
+        check(F2.Faces(made) == true and F2.Faces(madeFace) == false, "the other cross from its button, when that is picked")
+        usual()
         -- one who had Pick with the face buttons on before keeps it
         local data = NS.Profiles.Data()
         data.padFace = true
@@ -7359,13 +7411,15 @@ do
         -- the drop down on the Controller page
         local drop = padArrange.faces
         drop:GenerateMenu()
-        check(#drop.rows == 4 and drop.rows[1].label == "The other cross from its button"
-            and drop.Text.text == "The other cross from its button" and drop.rows[4].label == "The same cross as its button",
-            "New flyouts pick with: a drop down of four, the other cross from its button picked to begin with")
-        drop.rows[3].pick()
+        check(#drop.rows == 4 and drop.rows[1].label == "The D-pad" and drop.Text.text == "The D-pad"
+            and drop.rows[3].label == "The other cross from its button" and drop.rows[4].label == "The same cross as its button",
+            "New flyouts pick with: a drop down of four, the D-pad first and picked to begin with")
+        drop.rows[2].pick()
         check(F2.Cross() == "face" and drop.Text.text == "The face buttons", "a choice picked is set, and shown")
         drop.rows[1].pick()
-        check(F2.Cross() == "opposite" and data.padCross == nil, "back to the usual one, nothing is kept")
+        check(F2.Cross() == "dpad" and data.padCross == "dpad" and drop.Text.text == "The D-pad",
+            "the D-pad picked again is kept as chosen")
+        data.padCross = nil
         check(pcall(drop.scripts.OnEnter, drop) and W.tipLines[1][1] == NS.Arrange.TEXT.facesTip,
             "its tooltip says what it does, and that flyouts made before keep how they pick")
         padBar.Left, padBar.Right = nil, nil

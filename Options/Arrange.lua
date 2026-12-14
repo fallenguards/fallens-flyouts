@@ -924,7 +924,7 @@ function A.Cross(cross)
 end
 function A.FillCross(_, root)
     local function IsOn(cross) return F.Cross() == cross end
-    for _, cross in ipairs({ "opposite", "dpad", "face", "same" }) do
+    for _, cross in ipairs({ "dpad", "face", "opposite", "same" }) do
         root:CreateRadio(TEXT.cross[cross], IsOn, A.Cross, cross)
     end
 end

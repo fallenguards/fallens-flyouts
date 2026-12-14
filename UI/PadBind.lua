@@ -5,7 +5,7 @@ local _, ns = ...
 -- luacheck: read globals GAMEPAD_PROMPT_DIVIDER_SLASH FRAME_ACTION_EDIT_ACTION_BAR FRAME_ACTION_CANCEL
 -- luacheck: read globals GAMEPAD_FACE_BOTTOM GetTime C_Timer FRAME_ACTION_UNBIND
 -- luacheck: read globals SetOverrideBindingClick ClearOverrideBindings HasAction PickupAction
--- luacheck: read globals GamepadActionBarBindingUtil GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_TITLE
+-- luacheck: read globals GamepadActionBarBindingUtil GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_TITLE FRAME_ACTION_BACK
 
 -- The game's gamepad mode, binding an ability or moving one about (Edit
 -- Action Bar). Put onto a button that holds an ability, the new one takes its
@@ -60,9 +60,12 @@ local TEXT = {
     -- a bind handed over by another addon, onto a taken button: first the question, in a box as the game's Bind to
     -- Action Bar box, then the flyout shaped around its button before it is saved
     askTitle = GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_TITLE or "Bind to Action Bar",
-    ask = "Make a flyout with both, or swap out %s?",
+    ask = "Swap out %s, or make a flyout with both?",
     make = "Make Flyout",
     save = "Save",
+    back = "Back",
+    -- a bar button that would not take back what it held
+    refused = "That button could not be changed back.",
     askMove = "The D-pad moves %s to that side of the button.",
 }
 G.TEXT, G.KEY = TEXT, KEY_ADD
@@ -198,12 +201,18 @@ local function Legend()
         frame:EnablePrompt()
         return frame
     end
-    -- in the order the game lists its buttons: bottom, left, top, right
+    -- In the order the game lists its buttons (PromptedBindingFooter.lua): bottom, left, top, the shoulders, and the
+    -- right one last, its Back or Cancel at the bar's right end. The bar lays them in the order they were made, so the
+    -- shoulders' (Edit Flyout's) are made here too, ahead of it, and stay hidden till they are wanted.
     local built = pcall(function()
         prompts.add = Prompt(KEY_ADD, TEXT.add)
         prompts.left = Prompt(KEY_LEFT, TEXT.swap)
         prompts.edit = Prompt(KEY_EDIT, FRAME_ACTION_EDIT_ACTION_BAR or TEXT.edit)
-        prompts.back = Prompt(KEY_BACK, TEXT.swap)
+        prompts.plate = Prompt(KEY_PLATE, TEXT.plateOff)
+        prompts.icon = Prompt(KEY_ICON, TEXT.icon)
+        prompts.plate:Hide()
+        prompts.icon:Hide()
+        prompts.back = Prompt(KEY_BACK, FRAME_ACTION_BACK or TEXT.back)
     end)
     if not built then return nil end
     legend = made
@@ -271,7 +280,7 @@ local function Picture(where, flyout, lead, entries, marked, button, look)
     if look and look.faces ~= nil then
         faces = look.faces
     else
-        faces = F.Faces(flyout or { cross = true, host = button and button:GetName() or "" })
+        faces = F.Faces(flyout or { cross = true, dpadFirst = true, host = button and button:GetName() or "" })
     end
     local pads = F.RingPads(entries, faces)
     local hub = v.tokens[0]
@@ -385,10 +394,11 @@ local function Show(frame, moving, done)
     if prompts.plate then prompts.plate:Hide() end
     if prompts.icon then prompts.icon:Hide() end
     prompts.back:SetShown(not (moving and done))
+    -- B is the game's own here, named as the game names it: it backs out, leaving the game's swap.
     if moving then
         prompts.back:SetPromptText(FRAME_ACTION_CANCEL or TEXT.cancel)
     else
-        prompts.back:SetPromptText(done and TEXT.close or TEXT.swap)
+        prompts.back:SetPromptText(done and TEXT.close or (FRAME_ACTION_BACK or TEXT.back))
     end
     Up(frame, bar)
 end
@@ -416,8 +426,10 @@ local function AskBox()
     local title = Part(askBox, "GamepadActionBarEditFrameInfoFrameTitleBoxTemplate")
     if title and title.TitleText then
         title:SetPoint("CENTER", askBox, "TOP", 0, -7)
-        title.Title = TEXT.askTitle
-        if title.OnLoad then title:OnLoad() else title.TitleText:SetText(TEXT.askTitle) end
+        -- its words, and its size around them, as its own OnLoad sets them (ActionBarEditFrame.lua); that handler
+        -- is the game's and is not called from here
+        title.TitleText:SetText(TEXT.askTitle)
+        title:SetSize(title.TitleText:GetWidth() + 60, title.TitleText:GetHeight() + 34)
         askBox.title = title.TitleText
     else
         askBox.title = askBox:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge2")
@@ -439,10 +451,8 @@ local function AskBox()
     return askBox
 end
 
--- The offer made outside the game's dialog, in two steps. First a box as the game's own asks whether to make a flyout
--- of the two or leave the swap as the game made it (A or B), the screen dimmed behind it. Then the flyout as it will
--- be, around the bar button itself as the flyout editor draws it, with the new one marked: the D-pad moves it, A
--- swaps the pad's crosses, X shows or hides the round background, Y saves it all, and B leaves the swap after all.
+-- The offer, in two steps over a dimmed screen: a box (A swap, X make a flyout, B cancel the bind),
+-- then the flyout preview: D-pad moves, A saves, X background, Y swaps crosses, B back to the box.
 local function AskDraw()
     local o, bar = offer, Legend()
     local button = o and Live(o.slot)
@@ -451,7 +461,6 @@ local function AskDraw()
     if prompts.plate then prompts.plate:Hide() end
     if prompts.icon then prompts.icon:Hide() end
     Veil(nil)
-    bar:ApplyDefaultPromptPositioning()
     bar:ClearAllPoints()
     if o.step == "ask" then
         NoPicture()
@@ -463,11 +472,12 @@ local function AskDraw()
         box.newName:SetText(F.Name(o.new) or "")
         box:Show()
         prompts.add:Show()
-        prompts.add:SetPromptText(TEXT.make)
-        prompts.left:Hide()
+        prompts.add:SetPromptText(TEXT.swap)
+        prompts.left:Show()
+        prompts.left:SetPromptText(TEXT.make)
         prompts.edit:Hide()
         prompts.back:Show()
-        prompts.back:SetPromptText(TEXT.swap)
+        prompts.back:SetPromptText(FRAME_ACTION_CANCEL or TEXT.cancel)
         -- under the box, where the game's own box has its hint bar
         bar:SetPoint("TOPLEFT", box, "BOTTOMLEFT")
     else
@@ -476,13 +486,13 @@ local function AskDraw()
         end
         box:Hide()
         prompts.add:Show()
-        prompts.add:SetPromptText(o.look.faces and TEXT.dpad or TEXT.faces)
+        prompts.add:SetPromptText(TEXT.save)
         prompts.left:Show()
         prompts.left:SetPromptText(o.look.plate and TEXT.plateOff or TEXT.plateOn)
         prompts.edit:Show()
-        prompts.edit:SetPromptText(TEXT.save)
+        prompts.edit:SetPromptText(o.look.faces and TEXT.dpad or TEXT.faces)
         prompts.back:Show()
-        prompts.back:SetPromptText(FRAME_ACTION_CANCEL or TEXT.cancel)
+        prompts.back:SetPromptText(FRAME_ACTION_BACK or TEXT.back)
         bar:SetPoint("BOTTOM", view, "TOP", 0, EDIT_GAP)
         if not askHint then askHint = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge") end
         askHint:ClearAllPoints()
@@ -490,6 +500,8 @@ local function AskDraw()
         askHint:SetText(TEXT.askMove:format(F.Name(o.new) or "") .. "\n" .. TEXT.editRing)
         askHint:Show()
     end
+    -- Laid out after every prompt is shown or hidden with its text, so prompts never overlap.
+    bar:ApplyDefaultPromptPositioning()
     bar:Show()
     holder:Show()
     return true
@@ -1005,13 +1017,43 @@ local function Skip(why)
     return Clear()
 end
 
--- The pad's buttons while an offer stands outside the game's dialog: the face buttons as its hint bar names them,
--- the D-pad to move the new icon about, and Escape to leave it as B does.
-local ASK_KEYS = { { key = KEY_ADD, act = "add" }, { key = KEY_LEFT, act = "plate" }, { key = KEY_EDIT, act = "save" },
-    { key = KEY_BACK, act = "cancel" }, { key = "ESCAPE", act = "cancel" },
+-- The pad's buttons while an offer stands outside the game's dialog: the face buttons, each doing what its hint bar
+-- names in the step that is up (AskDraw), the D-pad to move the new icon about, and Escape as B.
+local ASK_KEYS = { { key = KEY_ADD, act = "a" }, { key = KEY_LEFT, act = "x" }, { key = KEY_EDIT, act = "y" },
+    { key = KEY_BACK, act = "b" }, { key = "ESCAPE", act = "b" },
     { key = "PADDUP", act = "side", side = 1 }, { key = "PADDRIGHT", act = "side", side = 2 },
     { key = "PADDDOWN", act = "side", side = 3 }, { key = "PADDLEFT", act = "side", side = 4 } }
 local ASK_NAME = "FallensFlyoutsPadAsk"
+
+-- The flyout as it would be, for its picture: its icons copied, so that moving one there moves nothing yet, the new one
+-- marked; the plate and the cross as they stand now, and no spot chosen. Afresh each time the box asks.
+local function Fresh(o)
+    local flyout, entries = WouldBe(o)
+    o.entries, o.spot = {}, nil
+    for i, entry in ipairs(entries) do
+        local copy = {}
+        for k, v in pairs(entry) do copy[k] = v end
+        o.entries[i] = copy
+        if Same(entry, o.new) then o.mark = i end
+    end
+    local host = o.button and o.button:GetName() or ""
+    o.look = { plate = F.Plate(), faces = F.Faces(flyout or { cross = true, dpadFirst = true, host = host }) }
+end
+
+-- B in the box: the bind is called off, and the button has the old ability again (the new one is let go).
+local function Undo()
+    local o = offer
+    ClearCursor()
+    F.Pickup(o.old)
+    if GetCursorInfo() then PlaceAction(o.slot) end
+    ClearCursor()
+    local back = Same(Bars.ActionAt(o.slot), o.old)
+    ns.Log(("pad bind: the bind on slot %d is called off: %s"):format(o.slot,
+        back and "the old ability is back on it" or "THE OLD ABILITY IS NOT BACK ON IT"))
+    if not back then ns.Warn(TEXT.refused) end
+    Clear()
+    return back
+end
 
 -- The new icon to that side of the button, in the picture only: as the flyout editor's D-pad moves an icon (an icon
 -- standing there takes its place; its own side again is a ring further out). Saved, the flyout gets the same.
@@ -1029,8 +1071,8 @@ local function Move(o, side)
     o.entries[o.mark].spot, o.spot = to, to
 end
 
--- Y: the old ability back on its button and the new one in its flyout, where it was put, with the cross and the
--- background chosen. Nothing changed until now, so B before this leaves the swap as the game made it.
+-- A once the flyout is shaped: the old ability back on its button and the new one in its flyout, where it was put,
+-- with the cross and the background chosen. Nothing is changed before this.
 local function Save()
     local o = offer
     if not o then return Clear() end
@@ -1053,28 +1095,38 @@ local function Save()
     return true
 end
 
--- one press while that offer stands
+-- one press while that offer stands: `act` the button ("a", "x", "y", "b", or "side" with its side)
 function G.Answer(act, side)
     if not (asking and asking:IsShown()) or InCombatLockdown() then return false end
     local o = offer
     ns.Log(("pad bind: %s at the button while %s"):format(act == "side" and "side " .. tostring(side) or act,
-        not o and "nothing is offered" or o.step == "ask" and "it asks" or "the flyout is shaped"))
-    if not o or act == "cancel" then
+        not o and "nothing is offered" or o.step == "ask" and "the box asks" or "the flyout is shaped"))
+    if not o then
         Clear()
         return true
     end
     if o.step == "ask" then
-        if act ~= "add" then return false end
+        -- A: Swap Out, the game's swap stands; B: Cancel; X: Make Flyout
+        if act == "a" then
+            Clear()
+            return true
+        end
+        if act == "b" then return Undo() end
+        if act ~= "x" then return false end
         o.step = "shape"
         -- a flyout that will not stand around its button has nothing to shape here: made as it is
         if AskDraw() then return true end
         return Save()
     end
-    if act == "save" then return Save() end
-    if act == "add" then
-        o.look.faces = not o.look.faces
-    elseif act == "plate" then
+    -- A: Save; B: Back to the box, the shaping let go; X: the background; Y: the cross; the D-pad: the new icon's side
+    if act == "a" then return Save() end
+    if act == "b" then
+        Fresh(o)
+        o.step = "ask"
+    elseif act == "x" then
         o.look.plate = not o.look.plate
+    elseif act == "y" then
+        o.look.faces = not o.look.faces
     elseif act == "side" then
         Move(o, side)
     end
@@ -1160,18 +1212,7 @@ function G.Handed(slot, pickup, ...)
     if not Fits(button, old, new) then return true, Skip("the flyout is full") end
     Clear()
     offer = { slot = slot, button = button, old = old, new = new, step = "ask" }
-    -- the flyout as it would be, its icons copied so that moving one in the picture moves nothing yet, the new one
-    -- marked; and the plate and the cross as they stand
-    local flyout, entries = WouldBe(offer)
-    offer.entries = {}
-    for i, entry in ipairs(entries) do
-        local copy = {}
-        for k, v in pairs(entry) do copy[k] = v end
-        offer.entries[i] = copy
-        if Same(entry, new) then offer.mark = i end
-    end
-    local host = button and button:GetName() or ""
-    offer.look = { plate = F.Plate(), faces = F.Faces(flyout or { cross = true, host = host }) }
+    Fresh(offer)
     local shown = Ask()
     ns.Log(("pad bind: offer at the button on slot %d (%s): keep %s:%s, add %s:%s; %s"):format(slot,
         button and button:GetName() or "no button of it up", old.kind, tostring(old.id), new.kind, tostring(new.id),

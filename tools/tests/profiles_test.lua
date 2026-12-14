@@ -371,6 +371,8 @@ do
     full.entries[3] = { kind = "item", id = 5512 }
     full.name, full.icon, full.scope, full.tip, full.tipMode = "Mixed", 136197, "general", "Words of mine", "text"
     full.face, full.side, full.run, full.mid, full.cross = true, "UP", "LEFT", true, true
+    -- made since the D-pad was the usual cross to pick with
+    full.dpadFirst = true
     full.sets = { size = 1.3, back = 0.5, keys = false, close = 3, hover = true }
     full.first = { kind = "spell", id = 688 }
     full.host, full.slot, full.at, full.last = "ActionButton4", 4, 4, { kind = "item", id = 5512 }
@@ -398,8 +400,8 @@ do
         return true
     end
     local whole = back ~= nil
-    for _, key in ipairs({ "name", "icon", "scope", "tip", "tipMode", "face", "side", "run", "mid", "cross", "class",
-        "owner", "uid" }) do
+    for _, key in ipairs({ "name", "icon", "scope", "tip", "tipMode", "face", "side", "run", "mid", "cross", "dpadFirst",
+        "class", "owner", "uid" }) do
         whole = whole and back[key] == full[key]
     end
     whole = whole and Same(back.entries, full.entries) and Same(back.sets, full.sets) and Same(back.first, full.first)
