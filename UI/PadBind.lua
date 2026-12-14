@@ -6,6 +6,8 @@ local _, ns = ...
 -- luacheck: read globals GAMEPAD_FACE_BOTTOM GetTime C_Timer FRAME_ACTION_UNBIND
 -- luacheck: read globals SetOverrideBindingClick ClearOverrideBindings HasAction PickupAction
 -- luacheck: read globals GamepadActionBarBindingUtil GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_TITLE FRAME_ACTION_BACK
+-- luacheck: read globals ACTION_LABEL_SELECT FRAME_ACTION_CONFIRM FRAME_ACTION_EXIT InputUtil ScrollBoxConstants
+-- luacheck: read globals GAMEPAD_SMARTNAV_CURSOR_COLOR C_Texture MenuInputContext
 
 -- The game's gamepad mode, binding an ability or moving one about (Edit
 -- Action Bar). Put onto a button that holds an ability, the new one takes its
@@ -15,8 +17,9 @@ local _, ns = ...
 -- The game's dialog is only watched. None of its fields is written and none
 -- of its calls is made: its code never runs under ours. It takes every pad
 -- button itself while it is up, so the press is read off its own handler.
-local G, E = {}, {}
-ns.PadBind, ns.PadEdit = G, E
+local G, E, IP = {}, {}, {}
+-- (IP: the icon and name window under the pad, made further down)
+ns.PadBind, ns.PadEdit, ns.IconPad = G, E, IP
 local F, Bars, Art = ns.Flyouts, ns.Bars, ns.Art
 
 -- The face buttons, as the game names them. The bottom one is ours: the
@@ -43,7 +46,13 @@ local TEXT = {
     toolOff = "Take Icon Off",
     unbind = "Unbind",
     icon = "Icon and Name",
-    iconNote = "The icon and name window opens then.",
+    -- the icon and name window under the pad: the game's own words on its own hint bar for this window
+    -- (SharedUIPanelTemplates.lua, IconSelectorPopupFrameTemplateMixin:SetupGamepad)
+    iconSelect = ACTION_LABEL_SELECT or "Select",
+    iconConfirm = FRAME_ACTION_CONFIRM or "Confirm",
+    iconExit = FRAME_ACTION_EXIT or "Exit",
+    -- (B while a box of the window is typed in: out of the box)
+    iconBack = FRAME_ACTION_BACK or "Back",
     -- Edit Flyout: asked for in the game's dialog, done in an editor of ours once the dialog is left
     editTitle = "Edit Flyout",
     openEditor = "Open Flyout Editor",
@@ -182,6 +191,15 @@ local function Fits(button, old, new)
     return #F.Full(flyout) < F.MAX
 end
 
+-- one prompt of a hint bar of the game's make: its one pad button, and its words
+local function PromptOn(made, key, text)
+    local divider = GAMEPAD_PROMPT_DIVIDER_SLASH
+    local frame = made:GetOrCreatePromptFrameUsingTemplateAndInputs("StandardOneIcon", { key }, divider)
+    frame:SetPromptText(text)
+    frame:EnablePrompt()
+    return frame
+end
+
 -- The game's own hint bar, from its own maker and its own prompt template,
 -- so ours is drawn as the one it stands on. Its keys are the game's to take.
 local function Legend()
@@ -194,13 +212,7 @@ local function Legend()
     holder:SetFrameStrata("DIALOG")
     local ok, made = pcall(maker, holder, "legend")
     if not ok or type(made) ~= "table" then return nil end
-    local function Prompt(key, text)
-        local divider = GAMEPAD_PROMPT_DIVIDER_SLASH
-        local frame = made:GetOrCreatePromptFrameUsingTemplateAndInputs("StandardOneIcon", { key }, divider)
-        frame:SetPromptText(text)
-        frame:EnablePrompt()
-        return frame
-    end
+    local function Prompt(key, text) return PromptOn(made, key, text) end
     -- In the order the game lists its buttons (PromptedBindingFooter.lua): bottom, left, top, the shoulders, and the
     -- right one last, its Back or Cancel at the bar's right end. The bar lays them in the order they were made, so the
     -- shoulders' (Edit Flyout's) are made here too, ahead of it, and stay hidden till they are wanted.
@@ -235,11 +247,16 @@ local function View()
         local token = Art.Token(view)
         token.key = token:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmallGray")
         token.key:SetPoint("TOPRIGHT", Art.KEY_X, Art.KEY_Y)
+        -- Selection mark: the game's lit bar button edge, laid twice over the light under it.
         token.ring = token:CreateTexture(nil, "OVERLAY", nil, 1)
-        token.ring:SetAtlas(Art.NAMES.frameOver)
-        token.ring:SetSize(Art.OVER_W, Art.OVER_H)
-        token.ring:SetPoint("TOPLEFT")
-        token.ring:Hide()
+        token.ring.more = token:CreateTexture(nil, "OVERLAY", nil, 2)
+        for _, ring in ipairs({ token.ring, token.ring.more }) do
+            ring:SetAtlas(Art.NAMES.frameOver)
+            ring:SetSize(Art.OVER_W, Art.OVER_H)
+            ring:SetPoint("TOPLEFT", token, "TOPLEFT")
+            ring:SetBlendMode("ADD")
+            ring:Hide()
+        end
         view.tokens[i] = token
     end
     return view
@@ -302,6 +319,7 @@ local function Picture(where, flyout, lead, entries, marked, button, look)
             token.key:SetText(pads[i] and F.PadText(pads[i]) or "")
             token.pad = pads[i]
             token.ring:SetShown(marked == i)
+            token.ring.more:SetShown(marked == i)
         end
     end
     v.count, v.faces, v.marked = #entries, faces, marked
@@ -594,8 +612,7 @@ local function ShowPicked(frame)
     prompts.left:SetShown(armed == nil)
     prompts.left:SetPromptText(TEXT.unbindFlyout)
     prompts.back:Show()
-    prompts.back:SetPromptText(armed and (armed.icon and TEXT.icon or TEXT.openEditor)
-        or (FRAME_ACTION_CANCEL or TEXT.cancel))
+    prompts.back:SetPromptText(armed and TEXT.openEditor or (FRAME_ACTION_CANCEL or TEXT.cancel))
     if prompts.plate then prompts.plate:Hide() end
     if prompts.icon then prompts.icon:Hide() end
     -- Waiting to be left, the dialog is either still holding (its box of the held ability is up, and the
@@ -605,9 +622,7 @@ local function ShowPicked(frame)
     local holding = armed ~= nil and type(box) == "table" and box:IsShown()
     Up(frame, bar, armed ~= nil and not holding)
     Cover(frame, holding)
-    if holding and armed.icon then
-        Notice(frame, { TEXT.note1:format(F.PadText(KEY_BACK, NOTE_GLYPH)), TEXT.iconNote })
-    elseif holding then
+    if holding then
         Notice(frame, { TEXT.note1:format(F.PadText(KEY_BACK, NOTE_GLYPH)), TEXT.note2, TEXT.note3 })
     end
 end
@@ -743,7 +758,11 @@ for _, bind in ipairs(EDIT_KEYS) do BY_KEY[bind.key] = bind end
 local function Caught(self, button)
     local e = editing
     local pass = not (e and e.inside)
-    if not pass then
+    if not pass and e.window then
+        -- the icon and name window over the dialog has every press, B too (its Exit, back to the editor)
+        caughtAt = GetTime()
+        xpcall(IP.Press, geterrorhandler(), button, true)
+    elseif not pass then
         caughtAt = GetTime()
         local bind = BY_KEY[button]
         -- the press that opened the editor is not one in it
@@ -769,6 +788,10 @@ local function Catch(on)
         catcher:SetAllPoints(UIParent)
         if catcher.EnableGamePadButton then catcher:EnableGamePadButton(true) end
         catcher:SetScript("OnGamePadButtonDown", Caught)
+        -- a D-pad side let go, for the icon and name window over the dialog: holding it goes on moving
+        catcher:SetScript("OnGamePadButtonUp", function(_, button)
+            if editing and editing.inside and editing.window then xpcall(IP.Press, geterrorhandler(), button, false) end
+        end)
         -- never up without the editor under it: a frame that keeps the pad must not outlive its use
         catcher:SetScript("OnUpdate", function(self)
             if not (editing and editing.inside and watched and watched:IsShown()) then self:Hide() end
@@ -789,6 +812,10 @@ function E.Close(waiting)
     Catch(false)
     if not editing then return true end
     ns.Log("pad edit: closed")
+    -- the icon and name window it had over the game's dialog goes with it, as Exit (nothing changed)
+    local window = editing.window
+    editing.window = nil
+    if window and ns.Icon and ns.Icon.Target() then ns.Icon.popup:CancelButton_OnClick() end
     local inside = editing.inside
     editing = nil
     if editor then
@@ -823,6 +850,8 @@ end
 -- button does now
 function E.Draw()
     local e = editing
+    -- the icon and name window up over it: the editor is drawn again once that goes
+    if e and e.window then return true end
     local bar = e and Legend()
     local unit = e and F.UnitOf(e.flyout)
     if not (bar and unit) then return E.Close() end
@@ -869,23 +898,32 @@ function E.Draw()
     return true
 end
 
--- RB in the editor: the icon and name window for the flyout being edited, as a right-click on its bar
--- button opens it. The editor closes, so that the window has the pad. Inside the game's dialog, which keeps
--- the pad while it is up, the window opens once the dialog is left.
+-- RB in the editor opens the icon and name window at once, over what is up; it returns to the editor.
+-- Inside the dialog the editor's frame passes the pad's presses on to the window (Caught).
 function E.Icon()
     local e = editing
     if not (e and ns.Icon) then return false end
-    local flyout = e.flyout
+    local flyout, mark = e.flyout, e.mark
+    ns.Log(("pad edit: the icon and name window for the flyout on %s"):format(tostring(flyout.host)))
     if e.inside then
-        if armed then armed.icon = true end
-        E.Close(true)
-        ShowPicked(watched)
-        ns.Log("pad edit: the icon and name window opens once the dialog is left")
+        local token = {}
+        e.window = token
+        if holder then holder:Hide() end
+        if panel then panel:Hide() end
+        ns.Icon.Open(flyout, { over = true, closed = function()
+            local now = editing
+            if not (now and now.window == token) or IP.Leaving() then return end
+            now.window = nil
+            if watched and watched:IsShown() then return E.Draw() end
+            E.Close()
+        end })
         return true
     end
     E.Close()
-    ns.Icon.Open(flyout)
-    ns.Log(("pad edit: the icon and name window for the flyout on %s"):format(tostring(flyout.host)))
+    ns.Icon.Open(flyout, { closed = function()
+        if IP.Leaving() or InCombatLockdown() or (watched and watched:IsShown()) then return end
+        E.Open(flyout, nil, mark)
+    end })
     return true
 end
 
@@ -928,8 +966,9 @@ function E.Do(bind)
     return E.Draw()
 end
 
--- `dialog`: the game's dialog, to edit inside it; none, to edit after it with the pad's buttons bound
-function E.Open(flyout, dialog)
+-- `dialog`: the game's dialog, to edit inside it; none, to edit after it with the pad's buttons bound. `selected`: the
+-- icon to have selected (back from the icon and name window), where the flyout still has it.
+function E.Open(flyout, dialog, selected)
     if InCombatLockdown() or not flyout or flyout.auto or not Legend() then return false end
     if not F.UnitOf(flyout) then return false end
     F.Shut()
@@ -938,6 +977,7 @@ function E.Open(flyout, dialog)
     for i, spot in ipairs(F.Spots(flyout.entries)) do
         if not low or spot < low then mark, low = i, spot end
     end
+    if selected and flyout.entries[selected] then mark = selected end
     if dialog then
         editing = { flyout = flyout, mark = mark, inside = dialog, openedAt = GetTime() }
         Catch(true)
@@ -1409,11 +1449,7 @@ function G.Install(frame)
         F.Moved()
         C_Timer.After(FIND_AFTER, function()
             F.Follow()
-            if next and next.icon and ns.Icon then
-                ns.Icon.Open(next.flyout)
-            elseif next then
-                E.Open(next.flyout)
-            end
+            if next then E.Open(next.flyout) end
         end)
     end
     hooksecurefunc(frame, "ExitBindingMode", Guard(function()
@@ -1465,12 +1501,566 @@ ns.OnStart(function() G.Install(GamepadActionBarEditFrame) end)
 -- the game's dialog is up
 F.StillWhile(function() return handing or (asking ~= nil and asking:IsShown()) end)
 
+-- Icon window under the pad (ns.IconPad): A Select, Y Confirm, B Exit, X reset icon, D-pad moves.
+-- The game's navigator taints if an addon drives it; ours moves to the nearest part within 45 degrees.
+do
+    local NAME = "FallensFlyoutsIconPad"
+    local KEYS = { "PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT", KEY_ADD, KEY_LEFT, KEY_EDIT, KEY_BACK }
+    -- a D-pad side: its step in the game's list (by its icons' numbers); on the screen it is the same, upside down
+    local MOVES = { PADDUP = { 0, -1 }, PADDDOWN = { 0, 1 }, PADDLEFT = { -1, 0 }, PADDRIGHT = { 1, 0 } }
+    -- a D-pad side held: how long before it goes on by itself, and how often then
+    local HOLD, AGAIN = 0.4, 0.08
+    -- the game's pointer: its art, its scale, and how far over the button's left edge its point stands
+    local POINTER, POINTER_SCALE, POINTER_X = "gamepad-largecursor-white", 0.8, 10
+    local LIST_STRIDE = 10
+    -- how far round from the side pressed the next part may stand: the game's 45 degrees (as far across as along);
+    -- with none there, three times as far across as along
+    local ROUND, FURTHER = 1, 3
+    -- the room kept over and under a part of the Settings side scrolled into its view
+    local ROOM = 8
+
+    local function Win() return ns.Icon and ns.Icon.popup end
+    local function PadUI()
+        return InputUtil ~= nil and InputUtil.IsGamepadUIEnabled ~= nil and InputUtil.IsGamepadUIEnabled() == true
+    end
+    local function Shown(frame)
+        return type(frame) == "table" and frame.IsVisible ~= nil and frame:IsVisible() == true
+    end
+    -- the row's choices as they stand, the last one used first
+    local function Row()
+        local own, out = ns.Icon.own, {}
+        if not (own and own:IsVisible()) then return out end
+        if own.last:IsShown() then out[1] = own.last end
+        for _, button in ipairs(own.buttons) do
+            if button:IsShown() then out[#out + 1] = button end
+        end
+        return out
+    end
+    local function List() return Win().IconSelector end
+    local function Count()
+        local list = List()
+        if not (list and list:IsVisible() and list.GetNumSelections) then return 0 end
+        return list:GetNumSelections() or 0
+    end
+    local function Stride()
+        local list = List()
+        return list.GetStride and list:GetStride() or LIST_STRIDE
+    end
+    -- the list's button for an icon, the list scrolled to it first where it is out of view
+    local function InList(i)
+        local list = List()
+        if list.ScrollToElementDataIndex then
+            list:ScrollToElementDataIndex(i, ScrollBoxConstants and ScrollBoxConstants.AlignNearest or nil)
+        end
+        if not list.EnumerateButtons then return nil end
+        for button in list:EnumerateButtons() do
+            if button.GetSelectionIndex and button:GetSelectionIndex() == i then return button end
+        end
+    end
+    -- the Settings side up (the window's second tab), and the icon picked at the window's top
+    local function Settings() return Shown(ns.Icon.advanced) end
+    local function IconUp()
+        local area = Win().BorderBox.SelectedIconArea
+        return area and area.SelectedIconButton
+    end
+    -- the window's typing boxes (its name, the search, the tooltip's words of one's own), and the one typed in
+    local function Boxes() return { Win().BorderBox.IconSelectorEditBox, ns.Icon.search, ns.Icon.tipBox } end
+    local function Typing()
+        for _, box in ipairs(Boxes()) do
+            if type(box) == "table" and box.HasFocus and box:HasFocus() then return box end
+        end
+    end
+    local function IsBox(frame) return frame.IsObjectType ~= nil and frame:IsObjectType("EditBox") end
+    local function IsDrop(frame)
+        return frame.GetMenuDescription ~= nil and frame.Pick ~= nil and frame:GetMenuDescription() ~= nil
+    end
+
+    -- A part of the Settings side stands as wide as its row: a drop down with its words before it, a box to tick with
+    -- its words after it. The pointer goes up and down the column row by row, as down the game's Settings window,
+    -- whose rows are its parts; by the drop downs alone it would go past every box to tick.
+    local rows = setmetatable({}, { __mode = "k" })
+    -- the Settings side's column as it stands, top to bottom, and the icons' keys in a row at its foot
+    local function Column()
+        local I, column, keys = ns.Icon, {}, {}
+        for _, item in ipairs(I.advanced.stack or {}) do
+            local part, words
+            if item.kind == "box" then
+                part = I.tipBox
+            elseif item.drop then
+                part, words = item.drop, item.frame
+            elseif item.kind == "check" then
+                part, words = item.frame, item.frame.Text or item.frame.text or item.frame.label
+            elseif item.kind ~= "head" then
+                part = item.frame
+            end
+            if Shown(part) then
+                column[#column + 1] = part
+                if words then rows[part] = { part, words } end
+            end
+        end
+        for _, key in ipairs(I.advanced.keys or {}) do
+            if Shown(key) then keys[#keys + 1] = key end
+        end
+        return column, keys
+    end
+    -- Every part of the window the pointer can stand on but the icons of the game's list, on the side that is up: the
+    -- name box and the icon picked; on the icons' side the search box, the kinds of icons, the row of the flyout's own
+    -- and the reset button; on the Settings side each of its parts, its icons' keys too; and the two tabs.
+    local function Parts()
+        local I, out = ns.Icon, {}
+        local function Add(frame) if Shown(frame) then out[#out + 1] = frame end end
+        local border = Win().BorderBox
+        Add(border.IconSelectorEditBox)
+        Add(IconUp())
+        if Settings() then
+            local column, keys = Column()
+            for _, part in ipairs(column) do Add(part) end
+            for _, key in ipairs(keys) do Add(key) end
+        else
+            Add(I.search)
+            Add(border.IconTypeDropdown)
+            for _, button in ipairs(Row()) do Add(button) end
+            Add(I.reset)
+        end
+        for _, tab in ipairs(I.tabs or {}) do Add(tab) end
+        return out
+    end
+    IP.Parts = Parts
+
+    -- a part's rectangle on the screen, its row's where it stands for one: left, right, bottom, top (the row's words
+    -- are in the part's own frame of reference, the column)
+    local function Rect(frame)
+        if not (type(frame) == "table" and frame.GetLeft) then return nil end
+        local left, right, bottom, top
+        for _, one in ipairs(rows[frame] or { frame }) do
+            local l, r, t, b
+            if one.GetLeft then l, r, t, b = one:GetLeft(), one:GetRight(), one:GetTop(), one:GetBottom() end
+            if l and r and t and b then
+                left, right = math.min(left or l, l), math.max(right or r, r)
+                bottom, top = math.min(bottom or b, b), math.max(top or t, t)
+            end
+        end
+        if not left then return nil end
+        local scale = frame.GetEffectiveScale and frame:GetEffectiveScale() or 1
+        return { left * scale, right * scale, bottom * scale, top * scale }
+    end
+    -- The part the pointer goes to from the rectangle `from` on the D-pad's side `key`: the nearest whose nearest point
+    -- stands on that side within the game's 45 degrees of it; with none, the nearest a little further round.
+    local function Toward(from, key, frames, skip)
+        local wayX, wayY = MOVES[key][1], -MOVES[key][2]
+        local x, y = (from[1] + from[2]) / 2, (from[3] + from[4]) / 2
+        local best, bestFar, near, nearFar
+        for _, frame in ipairs(frames) do
+            local rect = frame ~= skip and Rect(frame)
+            if rect then
+                local dx = math.max(rect[1], math.min(rect[2], x)) - x
+                local dy = math.max(rect[3], math.min(rect[4], y)) - y
+                local along, across = dx * wayX + dy * wayY, math.abs(dx * wayY - dy * wayX)
+                local far = dx * dx + dy * dy
+                if along > 0 and across <= along * ROUND then
+                    if not best or far < bestFar then best, bestFar = frame, far end
+                elseif along > 0 and across <= along * FURTHER then
+                    if not near or far < nearFar then near, nearFar = frame, far end
+                end
+            end
+        end
+        return best or near
+    end
+    -- the game's list's icons in its view, as the game's navigator takes a scroll frame's buttons (IsButtonValid)
+    local function Listed()
+        local out, list = {}, List()
+        if Count() == 0 or not list.EnumerateButtons then return out end
+        local room = Rect(list)
+        for button in list:EnumerateButtons() do
+            local rect = Rect(button)
+            local x, y = rect and (rect[1] + rect[2]) / 2, rect and (rect[3] + rect[4]) / 2
+            if rect and (not room or (x > room[1] and x < room[2] and y > room[3] and y < room[4])) then
+                out[#out + 1] = button
+            end
+        end
+        return out
+    end
+    local function Button(at)
+        if not at then return nil end
+        if at.kind == "list" then
+            local n = Count()
+            return n > 0 and InList(math.min(at.i, n)) or nil
+        end
+        return Shown(at.frame) and at.frame or nil
+    end
+
+    -- A part of the Settings side gone to is scrolled into its view, as the game's navigator scrolls a frame to the
+    -- button it goes to (HandleScroll).
+    local function IntoView(frame)
+        local advanced = ns.Icon.advanced
+        local content = advanced and advanced.content
+        local scroll = advanced and advanced.view and advanced.view.scroll
+        if not (content and scroll and scroll.SetVerticalScroll and Settings()) then return end
+        local up = frame
+        while up and up ~= content do up = up.GetParent and up:GetParent() or nil end
+        if not up then return end
+        local top, from, to = content:GetTop(), frame:GetTop(), frame:GetBottom()
+        if not (top and from and to) then return end
+        local was, tall = scroll:GetVerticalScroll() or 0, scroll:GetHeight() or 0
+        local at = was
+        if top - from - ROOM < at then
+            at = top - from - ROOM
+        elseif top - to + ROOM > at + tall then
+            at = top - to + ROOM - tall
+        end
+        at = math.max(0, math.min(scroll:GetVerticalScrollRange() or 0, at))
+        if at ~= was then scroll:SetVerticalScroll(at) end
+    end
+
+    -- The button pointed at, as the game's navigator points at one: its highlight held, what it does on the mouse's
+    -- coming done (its tooltip), and the pointer at its left.
+    local function Leave()
+        local was = IP.lit
+        IP.lit = nil
+        if not was then return end
+        if was.UnlockHighlight then was:UnlockHighlight() end
+        local leave = was:GetScript("OnLeave")
+        if leave then xpcall(leave, geterrorhandler(), was) end
+    end
+    local function Point()
+        Leave()
+        local button = IP.on and Button(IP.at) or nil
+        local pointer = IP.pointer
+        if not button then
+            if pointer then pointer:Hide() end
+            return
+        end
+        IntoView(button)
+        IP.lit = button
+        if button.LockHighlight then button:LockHighlight() end
+        local enter = button:GetScript("OnEnter")
+        if enter then xpcall(enter, geterrorhandler(), button) end
+        if pointer then
+            pointer:ClearAllPoints()
+            pointer:SetPoint("RIGHT", button, "LEFT", POINTER_X / POINTER_SCALE, 0)
+            pointer:Show()
+        end
+    end
+    function IP.At() return IP.on and IP.at or nil, IP.lit end
+
+    -- Where the pointer starts: on what the bar button shows, a picture of the game's list (the list has it chosen) or
+    -- the one of the row marked, else the list's first icon. On the Settings side, its tab.
+    local function Start()
+        if Settings() then
+            local tab = ns.Icon.tabs and ns.Icon.tabs[2]
+            return { kind = "frame", frame = Shown(tab) and tab or Parts()[1] }
+        end
+        local row, n, flyout, list = Row(), Count(), ns.Icon.Target(), List()
+        local chosen = list.GetSelectedIndex and list:GetSelectedIndex()
+        local listed = type(chosen) == "number" and chosen >= 1 and chosen <= n
+        if listed and flyout and flyout.icon then return { kind = "list", i = chosen } end
+        for _, button in ipairs(row) do
+            local marked = button.SelectedTexture and button.SelectedTexture:IsShown()
+            if marked then return { kind = "frame", frame = button } end
+        end
+        if listed then return { kind = "list", i = chosen } end
+        if n > 0 then return { kind = "list", i = 1 } end
+        return { kind = "frame", frame = row[1] or Parts()[1] }
+    end
+
+    -- Up or down the Settings side's column: the next part of it that way, in its order, as up and down the game's
+    -- Settings window (from its last part down, the icons' keys; from them up, its last part). Laid out, a box to tick
+    -- stands at the left with its words, a drop down at the right past its row's words, and the delete button alone at
+    -- the left: the nearest that way would go past those. Nil where the column has none that way (its top: the parts
+    -- over it are the nearest's).
+    local function Down(frame, step)
+        local column, keys = Column()
+        for i, part in ipairs(column) do
+            if part == frame then return column[i + step] or (step > 0 and keys[1]) or (step > 0 and part) or nil end
+        end
+        for _, part in ipairs(keys) do
+            if part == frame then return step < 0 and column[#column] or part end
+        end
+    end
+
+    -- One step of the pointer: about the game's list by its rows of icons, the list as it stands now (a search changes
+    -- it); up and down the Settings side's column; off their edges, or from any other part, to the nearest part that
+    -- way, the list's icons in view among them.
+    local function Step(key)
+        local box = Typing()
+        if box then box:ClearFocus() end
+        local at, n, stride = IP.at, Count(), Stride()
+        local down = at.kind == "frame" and MOVES[key][1] == 0 and Settings() and Down(at.frame, MOVES[key][2])
+        if down then
+            IP.at = { kind = "frame", frame = down }
+            return Point()
+        end
+        if at.kind == "list" and n > 0 then
+            local dx, dy = MOVES[key][1], MOVES[key][2]
+            local i = math.min(at.i, n)
+            local column, to = (i - 1) % stride, nil
+            if dx < 0 and column > 0 then
+                to = i - 1
+            elseif dx > 0 and column < stride - 1 and i < n then
+                to = i + 1
+            elseif dy < 0 and i > stride then
+                to = i - stride
+            elseif dy > 0 and i + stride <= n then
+                to = i + stride
+            elseif dy > 0 and math.ceil(i / stride) < math.ceil(n / stride) then
+                to = n
+            end
+            if to then
+                IP.at = { kind = "list", i = to }
+                return Point()
+            end
+            -- off the list's edge: the nearest part that way, and under its last row the reset button
+            local from = Rect(InList(i))
+            local frame = from and Toward(from, key, Parts())
+            if not frame and dy > 0 and Shown(ns.Icon.reset) then frame = ns.Icon.reset end
+            if frame then IP.at = { kind = "frame", frame = frame } end
+            return Point()
+        end
+        local frames, listed = Parts(), {}
+        local from = at.kind == "frame" and Shown(at.frame) and Rect(at.frame)
+        if not from then
+            IP.at = Start()
+            return Point()
+        end
+        for _, button in ipairs(Listed()) do
+            frames[#frames + 1] = button
+            listed[button] = true
+        end
+        local frame = Toward(from, key, frames, at.frame)
+        if frame and listed[frame] then
+            IP.at = { kind = "list", i = frame:GetSelectionIndex() }
+        elseif frame then
+            IP.at = { kind = "frame", frame = frame }
+        end
+        Point()
+    end
+
+    -- A drop down's next choice, past its last back to its first: as a turn of the mouse wheel over it changes it (the
+    -- game's own Pick of the drop down), its list never opened. A menu of the game's opened by an addon's code under
+    -- the pad is given the game's controller focus (FrameControlsManager.lua, at MenuProxy.OnShow) by code that refuses
+    -- an addon's call (SmartNavigation's EnsureIsSecure): the game's own dialog under the window could be left
+    -- without it.
+    -- A drop down whose choices are menus of their own (a click with a key held) has no one next choice.
+    local function Turn(drop)
+        if not drop:IsEnabled() then return end
+        if drop.GenerateMenu then drop:GenerateMenu() end
+        local menu = drop:GetMenuDescription()
+        if not (menu and menu.EnumerateElementDescriptions) then return end
+        local radios, at = {}, nil
+        for _, choice in menu:EnumerateElementDescriptions() do
+            if choice.IsRadio and choice:IsRadio() and choice:CanSelect() then
+                radios[#radios + 1] = choice
+                if not at and choice:IsSelected() then at = #radios end
+            end
+        end
+        if #radios == 0 then return end
+        drop:Pick(radios[(at or 0) % #radios + 1], MenuInputContext and MenuInputContext.MouseWheel or nil)
+    end
+
+    -- a D-pad side held goes on stepping
+    local function Held(_, elapsed)
+        local held = IP.held
+        if not held then return end
+        held.wait = held.wait - elapsed
+        if held.wait > 0 then return end
+        held.wait = AGAIN
+        if IP.on then Step(held.key) end
+    end
+    local function Owner()
+        if IP.owner then return IP.owner end
+        local owner = CreateFrame("Frame", NAME, UIParent)
+        owner:Hide()
+        owner:SetScript("OnUpdate", Held)
+        for _, key in ipairs(KEYS) do
+            local button = CreateFrame("Button", NAME .. key, owner)
+            -- the press and the letting go: a D-pad side held goes on
+            button:RegisterForClicks("AnyDown", "AnyUp")
+            button:SetScript("OnClick", function(_, _, down)
+                xpcall(IP.Press, geterrorhandler(), key, down ~= false)
+            end)
+        end
+        IP.owner = owner
+        return owner
+    end
+    local function Pointer(win)
+        if IP.pointer then return IP.pointer end
+        local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(POINTER)
+        if not info then return nil end
+        local pointer = CreateFrame("Frame", nil, win)
+        pointer:SetSize(info.width or 1, info.height or 1)
+        pointer:SetScale(POINTER_SCALE)
+        pointer:SetFrameLevel(win:GetFrameLevel() + PANEL_LEVEL)
+        local art = pointer:CreateTexture(nil, "OVERLAY")
+        art:SetAtlas(POINTER)
+        art:SetAllPoints(pointer)
+        local color = GAMEPAD_SMARTNAV_CURSOR_COLOR
+        if type(color) == "table" and color.GetRGBA then art:SetVertexColor(color:GetRGBA()) end
+        pointer:Hide()
+        IP.pointer = pointer
+        return pointer
+    end
+    -- the hint bar under the window, of the game's make, in the game's order (bottom, left, top), the right button last
+    local function Bar(win)
+        if IP.bar ~= nil then return IP.bar or nil end
+        IP.bar = false
+        local maker = InputPromptLegends and InputPromptLegends.CreateInputLegend
+        if not maker then return nil end
+        local ok, made = pcall(maker, win, "iconPad")
+        if not ok or type(made) ~= "table" then return nil end
+        local built = pcall(function()
+            IP.prompts = { select = PromptOn(made, KEY_ADD, TEXT.iconSelect),
+                reset = PromptOn(made, KEY_LEFT, ns.Icon.TEXT.reset),
+                confirm = PromptOn(made, KEY_EDIT, TEXT.iconConfirm), exit = PromptOn(made, KEY_BACK, TEXT.iconExit) }
+        end)
+        if not built then return nil end
+        IP.bar = made
+        return made
+    end
+    function IP.Bar() return IP.bar or nil, IP.prompts end
+    -- the hint bar as the window stands: X while its reset button is there, B Back while a box is typed in
+    local function Relabel()
+        local bar, said = IP.bar, IP.prompts
+        if not (bar and said) then return end
+        said.reset:SetShown(Shown(ns.Icon.reset))
+        said.exit:SetPromptText(Typing() and TEXT.iconBack or TEXT.iconExit)
+        bar:ApplyDefaultPromptPositioning()
+    end
+    -- A typing box: the hint bar follows its being typed in, however that came, and a pad button it is given while it
+    -- has the keyboard is the window's here too (a press heard both ways is done once).
+    local function Hook(box)
+        IP.hooked = IP.hooked or {}
+        if type(box) ~= "table" or not box.HookScript or IP.hooked[box] then return end
+        IP.hooked[box] = true
+        local function Typed() if IP.on then Relabel() end end
+        box:HookScript("OnEditFocusGained", Typed)
+        box:HookScript("OnEditFocusLost", Typed)
+        local function Pad(down)
+            return function(_, key)
+                if IP.on and type(key) == "string" and key:find("^PAD") then
+                    xpcall(IP.Press, geterrorhandler(), key, down, box)
+                end
+            end
+        end
+        box:HookScript("OnKeyDown", Pad(true))
+        box:HookScript("OnKeyUp", Pad(false))
+    end
+
+    -- The window came up: in the game's gamepad mode, out of a fight, the pad is its own until it goes.
+    function IP.Shown()
+        local win = Win()
+        if not (win and win:IsShown()) or InCombatLockdown() or not PadUI() then return end
+        IP.on, IP.held = true, nil
+        local owner = Owner()
+        owner:Show()
+        -- over the game's dialog the editor's frame hands the presses on; bound keys are never the dialog's
+        local over = editing ~= nil and editing.inside ~= nil and editing.window ~= nil
+        if not over then
+            for _, key in ipairs(KEYS) do SetOverrideBindingClick(owner, true, key, NAME .. key) end
+        end
+        for _, box in ipairs(Boxes()) do Hook(box) end
+        -- The window puts the cursor in its name box as it opens (the game's own does so for a macro's name): under the
+        -- pad it starts on the pointer, the box typed in only once A is pressed on it. In it from the start, the
+        -- first B only left the box: B is Exit at one press.
+        local typing = Typing()
+        if typing then typing:ClearFocus() end
+        Pointer(win)
+        local bar = Bar(win)
+        if bar then
+            bar:ClearAllPoints()
+            bar:SetPoint("TOPLEFT", win, "BOTTOMLEFT")
+            bar:Show()
+            Relabel()
+        end
+        IP.at = Start()
+        Point()
+        -- (the game's list lays out its buttons as it is shown: pointed at again once it has)
+        C_Timer.After(0, function() if IP.on then Point() end end)
+        ns.Log(("pad: the icon and name window has the pad%s"):format(over and ", over Edit Action Bar" or ""))
+    end
+    -- the window gone: the pad's buttons are the game's again
+    function IP.Hidden()
+        if not IP.on then return end
+        IP.on, IP.held, IP.at = false, nil, nil
+        Leave()
+        if IP.pointer then IP.pointer:Hide() end
+        local owner = IP.owner
+        if owner then
+            if not InCombatLockdown() then ClearOverrideBindings(owner) end
+            owner:Hide()
+        end
+        ns.Log("pad: the icon and name window gave the pad back")
+    end
+    -- A fight: the pad is the game's at once, and the window it had goes, as Exit (with no pad of its own left there
+    -- would be no way out of it). Nothing waits on its going.
+    function IP.Off()
+        if not IP.on then return end
+        IP.leaving = true
+        local win = Win()
+        if win and win:IsShown() then win:CancelButton_OnClick() end
+        IP.Hidden()
+        IP.leaving = false
+    end
+    function IP.Leaving() return IP.leaving == true end
+
+    -- What A does on the part pointed at: types in a box, takes a drop down's next choice, shows the icon picked in the
+    -- list (the pointer goes to it there), else clicks it as the mouse does.
+    local function Choose(frame)
+        if IsBox(frame) then return frame:SetFocus() end
+        if IsDrop(frame) then return Turn(frame) end
+        if not frame:IsEnabled() then return end
+        -- (a click as the mouse's: let go of the left button, which every one of them listens for)
+        frame:Click("LeftButton", false)
+        if frame ~= IconUp() then return end
+        local i = List().GetSelectedIndex and List():GetSelectedIndex()
+        if type(i) == "number" and i >= 1 and i <= Count() then IP.at = { kind = "list", i = i } end
+    end
+
+    -- One pad button pressed (`down`) or let go, while the window has the pad; `via`, a typing box that was given it.
+    function IP.Press(key, down, via)
+        if not IP.on then return false end
+        local now = GetTime()
+        if via ~= IP.via and key == IP.key and down == IP.down and now == IP.when then return true end
+        IP.via, IP.key, IP.down, IP.when = via, key, down, now
+        if not down then
+            if IP.held and IP.held.key == key then IP.held = nil end
+            return true
+        end
+        -- an icon's key waited for on the Settings side: this press is it (inside the game's dialog the editor's frame
+        -- over it has every press first)
+        local K = ns.Keys
+        if K and K.Waiting() and K.Heard then
+            K.Heard(key, true)
+            return true
+        end
+        local win, box = Win(), Typing()
+        if MOVES[key] then
+            IP.held = { key = key, wait = HOLD }
+            Step(key)
+        elseif key == KEY_ADD then
+            local frame = Button(IP.at)
+            if box then box:ClearFocus() end
+            if frame and frame ~= box then Choose(frame) end
+            Point()
+        elseif key == KEY_LEFT then
+            local reset = ns.Icon.reset
+            if Shown(reset) and reset:IsEnabled() then reset:Click("LeftButton", false) end
+        elseif key == KEY_EDIT then
+            win:OkayButton_OnClick()
+        elseif key == KEY_BACK then
+            if box then box:ClearFocus() else win:CancelButton_OnClick() end
+        end
+        if IP.on then Relabel() end
+        return true
+    end
+end
+
 -- nothing on the bars changes in a fight
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_REGEN_DISABLED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:SetScript("OnEvent", function(_, event)
     -- first of all the pad's buttons go back to the game: in a fight they could not
+    if event == "PLAYER_REGEN_DISABLED" then IP.Off() end
     E.Close()
     if event == "PLAYER_REGEN_ENABLED" then
         -- an offer put away in the fight gives the pad's buttons back now

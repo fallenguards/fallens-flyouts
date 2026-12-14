@@ -83,11 +83,12 @@ function Frame:SetButtonState(state) self.state = state end
 function Frame:GetButtonState() return self.state or "NORMAL" end
 local function region() return setmetatable({ scripts = {}, attrs = {}, shown = true }, Frame) end
 -- a button listens for presses, releases or both: a plain button's click runs on the press only when it
--- listens for presses
+-- listens for presses, and on the release too when it listens for both
 function Frame:RegisterForClicks(...)
-    self.clicksOnPress = false
+    self.clicksOnPress, self.clicksOnRelease = false, false
     for _, what in ipairs({ ... }) do
         if type(what) == "string" and what:find("Down", 1, true) then self.clicksOnPress = true end
+        if type(what) == "string" and what:find("Up", 1, true) then self.clicksOnRelease = true end
     end
 end
 function Frame:RegisterEvent(event)
@@ -295,7 +296,8 @@ function Frame:GenerateMenu()
     local boxes, nested, ticked = false, false, {}
     drop.fill(drop, { CreateRadio = function(_, label, isOn, pick, data)
         -- a row can be put out of use (the client's SetEnabled on a row of a menu): `off` then
-        local row = { label = label, pick = function() pick(data) end, data = data }
+        local row = { label = label, pick = function() pick(data) end, data = data, radio = true,
+            on = function() return isOn(data) == true end }
         function row:SetEnabled(on) self.off = not on end
         drop.rows[#drop.rows + 1] = row
         if isOn(data) then drop.Text:SetText(label) end
@@ -311,7 +313,7 @@ function Frame:GenerateMenu()
     CreateButton = function(_, label, run)
         local row = { label = label, button = true, pick = function() return run and run() end, rows = {} }
         function row:CreateRadio(text, isOn, pick, data)
-            local under = { label = text, pick = function() pick(data) end, data = data,
+            local under = { label = text, pick = function() pick(data) end, data = data, radio = true,
                 on = function() return isOn(data) == true end }
             function under:SetEnabled(on) self.off = not on end
             self.rows[#self.rows + 1] = under
@@ -368,6 +370,37 @@ function showTemplate(made)
     return frame
 end
 MenuResponse = { CloseAll = 1, Close = 2, Open = 3, Refresh = 4 }
+MenuInputContext = { None = 1, MouseButton = 2, MouseWheel = 3 }
+-- The menu's own description, as the client's DropdownButtonMixin:GetMenuDescription gives it once the menu is made
+-- (none before): each of its rows a description of the client's kind, with the rows of a menu under it.
+function Frame:GetMenuDescription()
+    if not self.fill then return nil end
+    local function Describe(rows)
+        local out = {}
+        for i, row in ipairs(rows or {}) do
+            out[i] = {
+                row = row,
+                IsRadio = function() return row.radio == true end,
+                IsSelected = function() return row.on ~= nil and row.on() == true end,
+                CanSelect = function() return not row.off end,
+                EnumerateElementDescriptions = function() return ipairs(Describe(row.rows)) end,
+            }
+        end
+        return out
+    end
+    local rows = Describe(self.rows)
+    return { EnumerateElementDescriptions = function() return ipairs(rows) end }
+end
+-- A row picked by code, as a turn of the mouse wheel over the drop down picks one (DropdownButtonMixin:Pick: the
+-- client asserts an input context); the drop down then reads the new pick. W.pickedBy: the last context given.
+function Frame:Pick(description, context)
+    assert(context ~= nil, "MenuElementDescriptionProxyMixin:Pick() called without an input context.")
+    if not (description and description.row and not description.row.off) then return false end
+    W.pickedBy = context
+    description.row.pick()
+    self:GenerateMenu()
+    return true
+end
 function SearchBoxTemplate_OnTextChanged() end
 -- a drop down's menu opened and shut from code, as the client's DropdownButtonMixin does: opened, it is made anew
 function Frame:OpenMenu()
@@ -628,24 +661,39 @@ IconSelectorPopupFrameTemplateMixin = {
     SetSelectedIconText = function() end,
     ReevaluateSelectedIcon = function() end,
 }
+-- where the game's list stands on the screen in a test: its first icon's left and top, the room from one icon to the
+-- next, and an icon's size
+LIST_AT = { left = 100, top = 555, step = 62, size = 50 }
 local function iconWindow(f)
     for k, v in pairs(IconSelectorPopupFrameTemplateMixin) do f[k] = v end
     -- its black behind everything, at the template's 80% (SharedUIPanelTemplates.xml, BG)
     f.BG = f:CreateTexture()
     f.BG.colorTexture = { 0, 0, 0, 0.8 }
     -- as the client: a texture set by path reads back as its number
-    local chosen = {
-        SetIconTexture = function(self, v) self.v = v == QUESTION_PATH and 134400 or v end,
-        GetIconTexture = function(self) return self.v end,
-        SetIconSelector = function(self, owner) self.selector = owner end,
-    }
     -- as the game's template: the words and the box for a name, the words over the list, the list of kinds
     -- (a frame of the window's own, as in the game: what is made on it is in view while the window is)
     f.BorderBox = region()
     f.BorderBox.parent = f
+    -- The icon picked, a button whose click shows it in the list (SelectedIconButtonMixin:OnClick); the name box, a
+    -- typing box; the kinds of icons, a drop down of the three (UpdateDropdown), as the game's.
+    local chosen = CreateFrame("Button", nil, f.BorderBox)
+    chosen.SetIconTexture = function(self, v) self.v = v == QUESTION_PATH and 134400 or v end
+    chosen.GetIconTexture = function(self) return self.v end
+    chosen.SetIconSelector = function(self, owner) self.selector = owner end
+    chosen:SetScript("OnClick", function(self)
+        if self.selector and self.selector.IconSelector.index then self.selector.IconSelector:ScrollToSelectedIndex() end
+    end)
+    local kinds = CreateFrame("DropdownButton", nil, f.BorderBox)
+    f.iconFilter = IconSelectorPopupFrameIconFilterTypes.All
+    kinds:SetupMenu(function(_, root)
+        for _, kind in ipairs({ "All", "Spell", "Item" }) do
+            local value = IconSelectorPopupFrameIconFilterTypes[kind]
+            root:CreateRadio(kind, function() return f.iconFilter == value end, function() f.iconFilter = value end)
+        end
+    end)
     for k, v in pairs({ EditBoxHeaderText = region(), OkayButton = region(), CancelButton = region(),
-        IconSelectorEditBox = region(), SelectedIconArea = { SelectedIconButton = chosen },
-        IconSelectionText = region(), IconTypeDropdown = region(), IconDragArea = region() }) do
+        IconSelectorEditBox = CreateFrame("EditBox", nil, f.BorderBox), SelectedIconArea = { SelectedIconButton = chosen },
+        IconSelectionText = region(), IconTypeDropdown = kinds, IconDragArea = region() }) do
         f.BorderBox[k] = v
     end
     f.IconSelector = {
@@ -653,7 +701,13 @@ local function iconWindow(f)
         SetSelectedIndex = function(self, i) self.index = i end,
         GetSelectedIndex = function(self) return self.index end,
         SetSelectionsDataProvider = function(self, get, num) self.get, self.num = get, num end,
-        ScrollToSelectedIndex = noop,
+        ScrollToSelectedIndex = function(self) if self.index then self:ScrollToElementDataIndex(self.index) end end,
+        -- its room on the screen (left, right, top, bottom: ten icons across, eight rows in view, LIST_AT)
+        GetLeft = function() return LIST_AT.left - 5 end,
+        GetRight = function() return LIST_AT.left + 10 * LIST_AT.step end,
+        GetTop = function() return LIST_AT.top + 5 end,
+        GetBottom = function() return LIST_AT.top - 8 * LIST_AT.step end,
+        GetEffectiveScale = function() return 1 end,
         UpdateSelections = function(self) self.updates = (self.updates or 0) + 1 end,
         -- the list can be moved and sized, as any frame
         ClearAllPoints = function(self) self.point = nil end,
@@ -666,8 +720,54 @@ local function iconWindow(f)
         GetFrameLevel = function() return 2 end,
         SetShown = function(self, on) self.hidden = not on end,
         IsShown = function(self) return not self.hidden end,
+        IsVisible = function(self) return not self.hidden and f:IsVisible() end,
+        GetNumSelections = function(self) return self.num and self.num() or 0 end,
+        -- as the game's list (ScrollBoxSelectorMixin): ten icons to a row, eight rows in view, scrolled the least way
+        -- that shows an icon asked for (ScrollBoxConstants.AlignNearest), and a button for each icon in view, which a
+        -- click selects (SelectorButtonMixin.OnClick: the list's index and its callback, with the icon)
+        GetStride = function() return 10 end,
+        first = 1,
+        ScrollToElementDataIndex = function(self, i, align)
+            local start = i - (i - 1) % 10
+            if start < self.first then
+                self.first = start
+            elseif start >= self.first + 80 then
+                self.first = start - 70
+            end
+            self.scrolledTo, self.align = i, align
+        end,
+        EnumerateButtons = function(self)
+            self.pool = self.pool or {}
+            local out = {}
+            for i = self.first, math.min(self:GetNumSelections(), self.first + 79) do
+                local button = self.pool[#out + 1]
+                if not button then
+                    button = CreateFrame("Button", nil, f)
+                    button:SetScript("OnClick", function(b)
+                        self:SetSelectedIndex(b.index)
+                        if self.picked then self.picked(b.index, self.get and self.get(b.index)) end
+                    end)
+                    function button:GetSelectionIndex() return self.index end
+                    self.pool[#out + 1] = button
+                end
+                button.index = i
+                -- where it stands: its column by its number, its row by the rows scrolled past
+                local column, line = (i - 1) % 10, math.floor((i - self.first) / 10)
+                local left, top = LIST_AT.left + column * LIST_AT.step, LIST_AT.top - line * LIST_AT.step
+                button.rect = { left, left + LIST_AT.size, top, top - LIST_AT.size }
+                out[#out + 1] = button
+            end
+            local k = 0
+            return function()
+                k = k + 1
+                return out[k]
+            end
+        end,
     }
 end
+-- the game's gamepad mode (Forever's interface style for a controller), on while W.padUI is
+InputUtil = { IsGamepadUIEnabled = function() return W.padUI == true end }
+ScrollBoxConstants = { AlignCenter = 0.5, AlignNearest = -1 }
 
 -- The game's slider with a stepper at each end (MinimalSliderWithSteppersTemplate, MinimalSlider.lua): Init
 -- sets its ends and step and its value, then listens; each value it is moved to is written in its labels
@@ -786,6 +886,8 @@ function CreateFrame(otype, name, parent, template)
     if template == "MinimalSliderWithSteppersTemplate" then minimalSlider(f) end
     -- the game's search box: a prompt of its own inside it
     if template == "SearchBoxTemplate" then f.Instructions = region() end
+    -- the game's box to tick: its words beside it
+    if template == "UICheckButtonTemplate" then f.Text = f:CreateFontString() end
     -- the game's flat panel: its title is a text of its own in the bar at its top
     if template == "DefaultPanelFlatTemplate" then f.TitleContainer = { TitleText = region() } end
     -- the game's popup: its background art, and it takes the keyboard for its own keys (enableKeyboard="true")
@@ -2353,7 +2455,12 @@ local function click(frame, down, button)
     if not frame.wrap and (frame.action or not frame.attrs.type) then
         -- a plain button of an addon's runs its own click: on the press when it listens for presses
         if frame.scripts.OnClick and not frame.attrs.type then
-            if down == (frame.clicksOnPress == true) then frame.scripts.OnClick(frame, button, down) end
+            local both = frame.clicksOnPress == true and frame.clicksOnRelease == true
+            if down == (frame.clicksOnPress == true) or (both and down == false) then
+                -- (a box to tick turns over as it is clicked, before its click runs, as the client's does)
+                if frame.otype == "CheckButton" then frame.checked = not frame.checked end
+                frame.scripts.OnClick(frame, button, down)
+            end
             return
         end
         if frame.action then return bar() end

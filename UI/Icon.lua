@@ -1,7 +1,7 @@
 local _, ns = ...
 -- luacheck: read globals UIParent CreateFrame InCombatLockdown issecretvalue Enum
 -- luacheck: read globals IconSelectorPopupFrameTemplateMixin IconSelectorPopupFrameIconFilterTypes
--- luacheck: read globals InputUtil SmartNavigation ValidIconSelectorCursorTypes C_XMLUtil
+-- luacheck: read globals ValidIconSelectorCursorTypes C_XMLUtil
 -- luacheck: read globals IconDataProviderMixin IconDataProviderExtraType CreateAndInitFromMixin GenerateClosure
 -- luacheck: read globals C_SpellBook C_Spell C_Item C_Container GetNumMacros GetMacroInfo NUM_BAG_SLOTS GameTooltip
 -- luacheck: read globals hooksecurefunc geterrorhandler GetCursorInfo C_Timer StaticPopup_Show CANCEL
@@ -70,6 +70,14 @@ local TEXT = {
     -- Ctrl, Alt and Shift clicks (F.HELD) in one row: its drop down lists the keys, each with its own menu.
     held = "Modifier-click actions:",
     heldName = "Modifier-click actions",
+    -- The flyout window gives each key its own row: a controller can't step inside one nested menu.
+    -- The settings page keeps one row for the three.
+    clickCtrl = "Ctrl-click action:",
+    clickAlt = "Alt-click action:",
+    clickShift = "Shift-click action:",
+    clickCtrlName = "Ctrl-click action",
+    clickAltName = "Alt-click action",
+    clickShiftName = "Shift-click action",
     heldKeys = { clickCtrl = "Ctrl + click", clickAlt = "Alt + click", clickShift = "Shift + click" },
     heldShort = { clickCtrl = "Ctrl", clickAlt = "Alt", clickShift = "Shift" },
     doesSame = "Same as the click alone",
@@ -81,7 +89,7 @@ local TEXT = {
         clickAlt = "Alt-clicking a flyout's bar button", clickShift = "Shift-clicking a flyout's bar button" },
     doesTip = { open = "%s opens the flyout.", cast = "%s casts the ability it shows, without opening the flyout.",
         win = "%s opens the flyout's window, where its icon, name, and own settings are set.",
-        none = "%s does nothing." },
+        none = "%s does nothing.", same = "%s does the same as the click alone." },
     keyOpenTip = "Pressing a flyout's keybind opens the flyout.",
     keyCastTip = "Pressing a flyout's keybind casts the ability its bar button shows, without opening the flyout.",
     heldNoneTip = "Clicking a flyout's bar button with Ctrl, Alt, or Shift held does the same as the click alone.",
@@ -231,6 +239,9 @@ local FACES = { "rule", "dpad", "face" }
 local QUESTION = 134400
 
 local popup, target
+-- How this opening of the window was asked for (I.Open): `over`, raised over the game's gamepad Edit Action Bar, which
+-- is still up under it; `closed`, run once the window goes.
+local how
 -- the row, the reset button, the search box, and the icon of the flyout picked in the row
 local own, reset, search, pending
 -- What the bar button is to show, as picked in the window: "last" (the last one used), "own" (the one of the
@@ -707,8 +718,10 @@ function I.ActionTip(key, flyout)
     if key == "wheel" then return { F.Wheel(flyout) and TEXT.wheelOnTip or TEXT.wheelOffTip } end
     if key == "held" then
         local out = {}
+        -- (a key whose click does as the click alone is left out: the three rows of a flyout's window say that each)
         for _, one in ipairs(F.HELD) do
-            local line = TEXT.doesTip[F.Click(flyout, one)]
+            local does = F.Click(flyout, one)
+            local line = does ~= "same" and TEXT.doesTip[does]
             if line then out[#out + 1] = line:format(TEXT.clickBy[one]) end
         end
         if #out == 0 then return { TEXT.heldNoneTip } end
@@ -719,8 +732,8 @@ function I.ActionTip(key, flyout)
     if line and by then return { line:format(by) } end
     return {}
 end
-local function ClickSpec(key, row)
-    return { key = key, part = 4, row = row, words = TEXT[key], choices = ClickChoices(),
+local function ClickSpec(key, row, choices)
+    return { key = key, part = 4, row = row, words = TEXT[key], choices = choices or ClickChoices(),
         name = TEXT[key .. "Name"], action = true, at = TEXT.clicksAt,
         every = function() return F.Click(nil, key) end }
 end
@@ -757,7 +770,10 @@ local SET_SPECS = {
     ClickSpec("clickLeft", 2),
     ClickSpec("clickRight", 3),
     ClickSpec("clickMiddle", 4),
-    { key = "wheel", part = 4, row = 5, words = TEXT.wheel, choices = Choices(TEXT.wheelOn, TEXT.wheelOff),
+    ClickSpec("clickCtrl", 5, HeldChoices()),
+    ClickSpec("clickAlt", 6, HeldChoices()),
+    ClickSpec("clickShift", 7, HeldChoices()),
+    { key = "wheel", part = 4, row = 8, words = TEXT.wheel, choices = Choices(TEXT.wheelOn, TEXT.wheelOff),
         name = TEXT.wheelName, action = true, page = "wheel", every = function() return F.Wheel() end },
 }
 local SPEC = {}
@@ -886,48 +902,6 @@ local function SetTip(self, spec)
     GameTooltip:Show()
 end
 
--- A CLICK WITH A KEY HELD, FOR THIS FLYOUT: its row's drop down lists the three keys, each with a menu of its own:
--- "Default" first, naming what the setting for every flyout gives, then this flyout's own choices, the one Default
--- gives left out (as FillSet). A pick is the flyout's at once.
-local function HeldPicked(data)
-    if target then Warned(F.SetSets(target, { [data.key] = data.value })) end
-    if advanced and advanced.held then advanced.held:GenerateMenu() end
-end
-local function FillHeld(_, root)
-    for _, key in ipairs(F.HELD) do
-        local every = F.Click(nil, key)
-        local function IsOn(data)
-            local its = target and F.Own(target, key)
-            if data.value == F.DEFAULT then return its == nil or its == every end
-            return its == data.value
-        end
-        local keyed = root:CreateButton(TEXT.heldKeys[key])
-        keyed:CreateRadio(TEXT.default:format(DoesName(every)), IsOn, HeldPicked, { key = key, value = F.DEFAULT })
-        for _, choice in ipairs(HeldChoices()) do
-            if choice[1] ~= every then
-                keyed:CreateRadio(choice[2], IsOn, HeldPicked, { key = key, value = choice[1] })
-            end
-        end
-    end
-end
--- what the row's drop down reads: "Default" and what the setting for every flyout comes to, until this flyout has a
--- word of its own on one of the three
-local function HeldReads()
-    local any = false
-    for _, key in ipairs(F.HELD) do
-        local its = target and F.Own(target, key)
-        if its ~= nil and its ~= F.Click(nil, key) then any = true end
-    end
-    if any then return HeldText(target) end
-    return TEXT.default:format(HeldText(nil))
-end
-local function HeldTip(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(TEXT.heldName)
-    for _, line in ipairs(I.ActionTip("held", target)) do GameTooltip:AddLine(line, 1, 1, 1, true) end
-    GameTooltip:AddLine(TEXT.defaultAt:format(TEXT.clicksAt), AT_GRAY, AT_GRAY, AT_GRAY, true)
-    GameTooltip:Show()
-end
 
 -- ITS ICONS' KEYS. Each icon with its key written on it as on a bar button; a click and then a key, as on the
 -- settings page (UI/Keys.lua, K.Listen), and the right button gives the icon its spot's key back. A key counts
@@ -1025,7 +999,6 @@ local function Parts()
     advanced.opens:GenerateMenu()
     advanced.pad:GenerateMenu()
     for _, drop in pairs(advanced.sets) do drop:GenerateMenu() end
-    advanced.held:GenerateMenu()
     advanced.scope:GenerateMenu()
     advanced.opens:SetEnabled(target ~= nil and not target.kindId and F.UnitOf(target) ~= nil)
     -- its key pressed again is nothing to a flyout whose key casts its icons in turn
@@ -1131,17 +1104,12 @@ local function TemplateShow(self)
     self.BorderBox.IconSelectorEditBox:SetIconSelector(self)
     self:UpdateStateFromCursorType()
 end
+-- The template's OnHide also takes the game's navigator out of the window, in the game's gamepad mode: this window is
+-- never given to the game's navigator (driven from addon code it taints the game's bindings), so there is nothing of
+-- the game's to undo here. The pad has this window through Fallen's Flyouts' own (ns.IconPad, UI/PadBind.lua).
 local function TemplateHide(self)
     self:UnregisterEvent("CURSOR_CHANGED")
     self:UnregisterEvent("GLOBAL_MOUSE_UP")
-    if InputUtil and InputUtil.IsGamepadUIEnabled and InputUtil.IsGamepadUIEnabled() then
-        if self.iconSelectorFooter then self.iconSelectorFooter:HideAndDeactivateBindings() end
-        SmartNavigation:LeaveFocusGroup()
-        if self.oldButton then
-            SmartNavigation:SelectButton(self.oldButton)
-            self.oldButton = nil
-        end
-    end
 end
 
 local function OnShow(self)
@@ -1185,9 +1153,12 @@ local function OnShow(self)
     TipMode(F.TipMode(target))
     Parts()
     Side(1)
+    -- the pad's own buttons for the window, in the game's gamepad mode
+    if ns.IconPad then ns.IconPad.Shown() end
 end
 
 local function OnHide(self)
+    if ns.IconPad then ns.IconPad.Hidden() end
     TemplateHide(self)
     if self.iconDataProvider then
         self.iconDataProvider:Release()
@@ -1201,6 +1172,17 @@ local function OnHide(self)
     if waiting and waiting.flyout == target then K.Stop() end
     Dropped(target)
     target, pending, chose = nil, nil, nil
+    -- back where it was, and whatever opened it is told the window is gone (after Okay, once what was picked is set)
+    local was = how
+    how = nil
+    self:SetFrameStrata("HIGH")
+    if was and was.closed then
+        if was.confirming then
+            was.waited = true
+        else
+            xpcall(was.closed, geterrorhandler())
+        end
+    end
 end
 
 -- Okay with nothing picked or typed changes nothing. The name in the box is the flyout's from then on.
@@ -1246,10 +1228,27 @@ local function Okay(self)
         F.SetIcon(flyout, icon)
     end
 end
+-- Work that shuts the window and then sets on the flyout what was picked, whatever opened the window told it is gone
+-- only once the work is done: told at the shutting, the flyout editor came back drawn with the icon the flyout had
+-- before. Okay is such (the window shuts first, the game's Okay), and Reset to default icon.
+local function Settling(work)
+    return function(...)
+        local asked = how
+        if asked then asked.confirming = true end
+        xpcall(work, geterrorhandler(), ...)
+        if not asked then return end
+        asked.confirming = nil
+        if asked.waited and asked.closed then
+            asked.waited = nil
+            xpcall(asked.closed, geterrorhandler())
+        end
+    end
+end
+local Confirm = Settling(Okay)
 
 -- Back to the default: the button's own ability and icon, and no word of this flyout's own on the last one used,
 -- so it goes by the default for all flyouts again.
-local function Reset()
+local Reset = Settling(function()
     local flyout = target
     popup:CancelButton_OnClick()
     if not flyout then return end
@@ -1262,7 +1261,7 @@ local function Reset()
         ok, why = F.Reset(flyout)
     end
     if not ok and why then ns.Warn(why) end
-end
+end)
 
 local function RowTip(self)
     if not self.entry then return end
@@ -1594,17 +1593,16 @@ local function BuildParts(content)
     end
 
     -- Its bar button, a row for each thing done to it and what that does: its keybind (F.KeyShown), a click of the
-    -- left, the right and the middle mouse button (F.Click), a click with Ctrl, Alt or Shift held (one row for the
-    -- three, its drop down a menu for each), and the mouse wheel (F.Wheel).
+    -- left, the right and the middle mouse button (F.Click), a click with Ctrl, Alt or Shift held (a row for each
+    -- key), and the mouse wheel (F.Wheel).
     advanced.clicksHead = Head(TEXT.clicksHead)
     Set("keyShown")
     Set("clickLeft")
     Set("clickRight")
     Set("clickMiddle")
-    advanced.heldLabel, advanced.held = Row(TEXT.held, FillHeld, HeldTip)
-    -- (what it reads is the whole of the three: the game would join each menu's own pick)
-    if advanced.held.SetSelectionText then advanced.held:SetSelectionText(function() return HeldReads() end) end
-    advanced.held:GenerateMenu()
+    Set("clickCtrl")
+    Set("clickAlt")
+    Set("clickShift")
     Set("wheel")
 
     -- closing: a click elsewhere, another ability's key, left open
@@ -1688,7 +1686,7 @@ local function Build()
     popup:RegisterForDrag("LeftButton")
     popup:SetScript("OnDragStart", popup.StartMoving)
     popup:SetScript("OnDragStop", popup.StopMovingOrSizing)
-    popup.Update, popup.OkayButton_OnClick = Update, Okay
+    popup.Update, popup.OkayButton_OnClick = Update, Confirm
     -- at a change of the cursor the side that is up is laid again, not the game's icon parts over it
     popup.UpdateStateFromCursorType = function() Side(side or 1) end
     -- (a client of the classic kind shows the game's parts at a cursor change in the window's OnEvent itself: that
@@ -1800,11 +1798,14 @@ end
 -- In a fight too: the window is no frame the game guards, and what it sets is drawn (the picture, the name) or
 -- kept (the tooltip, the last one used). One of the flyout's own icons chosen for the button shows at once and is
 -- put on the button itself when the fight is over (F.Lead).
-function I.Open(flyout)
+-- `asked`: { over = true } for the window over the game's gamepad Edit Action Bar, whose dim stays behind it (the
+-- game's dialog stands at HIGH); `closed`, a call made once the window goes (the flyout editor comes back with it).
+function I.Open(flyout, asked)
     if not flyout then return end
     Build()
     popup:Hide()
-    target = flyout
+    target, how = flyout, asked
+    popup:SetFrameStrata(asked and asked.over and "FULLSCREEN_DIALOG" or "HIGH")
     popup:Show()
 end
 

@@ -163,6 +163,9 @@ local function Take(key, pad)
     if not ok and why then ns.Warn(why) end
     K.Stop()
 end
+-- a key or pad button for the wait, heard by a frame of the addon's that has the pad's presses ahead of the box (the
+-- icon window's pad over the game's gamepad dialog: ns.IconPad)
+function K.Heard(key, pad) Take(key, pad) end
 
 local function Catcher(owner)
     -- It is a part of whatever asked for the wait: the settings page, or the icon window (its Advanced side). A

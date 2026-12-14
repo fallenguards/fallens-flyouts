@@ -3307,7 +3307,7 @@ do
     -- one column: every heading and every row's words at the left edge, every drop down at one place past the
     -- longest words, one part under another
     local column, widest = true, 0
-    local rows = { { adv.opensLabel, opens }, { adv.heldLabel, adv.held } }
+    local rows = { { adv.opensLabel, opens } }
     for key, drop in pairs(adv.sets) do rows[#rows + 1] = { adv.labels[key], drop } end
     for _, row in ipairs(rows) do widest = math.max(widest, row[1]:GetStringWidth()) end
     for _, row in ipairs(rows) do
@@ -3621,6 +3621,57 @@ do
     flyout, unit = F.At("ActionButton1")
     check(unit.side == "UP" and unit.way == "UP" and order() == "101 501 502" and flyout.entries[1].key == nil
         and flyout.entries[2].key == nil and flyout.entries[3].key == nil, "the bars and the flyout are as before")
+end
+
+-- The icon window's parts where the game lays them, on a screen whose y grows upward (left, right, top, bottom), the
+-- game's list where the harness lays it (LIST_AT): the name box and the icon picked at the top, the search box and the
+-- kinds of icons under them, the row of the flyout's own, the list, the reset button under it, and the two tabs down
+-- the window's right side. The pad's pointer goes by where they stand.
+function layIconWindow(popup)
+    local Icon, border = NS.Icon, popup.BorderBox
+    border.IconSelectorEditBox.rect = { 95, 355, 712, 688 }
+    border.SelectedIconArea.SelectedIconButton.rect = { 700, 750, 740, 690 }
+    Icon.search.rect = { 220, 495, 660, 635 }
+    border.IconTypeDropdown.rect = { 515, 710, 662, 638 }
+    Icon.own.last.rect = { 105, 155, 625, 575 }
+    for i, button in ipairs(Icon.own.buttons) do
+        local left = 195 + (i - 1) * 65
+        button.rect = { left, left + 50, 625, 575 }
+    end
+    Icon.reset.rect = { 85, 280, 50, 25 }
+    Icon.tabs[1].rect = { 780, 810, 705, 660 }
+    Icon.tabs[2].rect = { 780, 810, 650, 605 }
+end
+-- The Settings side's parts laid down its column as its Lay stacks them, from the column's top (640) at the left
+-- (100): a row's words and its drop down past them, a box to tick and its words, the box for the tooltip's words, the
+-- delete button, the icons' keys in a row under their heading; and the column's view of 580 under its top, the parts
+-- low in it out of view until it is scrolled.
+function laySettings()
+    local advanced = NS.Icon.advanced
+    local y = 640
+    for _, item in ipairs(advanced.stack) do
+        if item.shown == nil or item.shown() then
+            if item.drop then
+                item.frame.rect = { 100, 290, y, y - 22 }
+                item.drop.rect = { 300, 450, y, y - 22 }
+            elseif item.kind == "check" then
+                item.frame.rect = { 100, 126, y, y - 26 }
+                item.frame.Text.rect = { 128, 300, y, y - 26 }
+            elseif item.kind == "box" then
+                NS.Icon.tipBox.rect = { 100, 440, y, y - item.h + 16 }
+            elseif item.kind ~= "head" then
+                item.frame.rect = { 100, 190, y, y - 22 }
+            end
+            if item == advanced.keysPart then
+                for i, key in ipairs(advanced.keys) do
+                    key.rect = { 100 + (i - 1) * 40, 136 + (i - 1) * 40, y - 30, y - 66 }
+                end
+            end
+            y = y - item.h
+        end
+    end
+    advanced.content.rect = { 100, 460, 640, y }
+    advanced.view.scroll.h = 580
 end
 
 print("gamepad mode, binding or moving onto a taken button: swap the old one out, or add to its flyout")
@@ -4000,20 +4051,279 @@ do
         dialog:ExitEditMode()
         flushAll()
         check(Edit.Editing() == nil and not bound("PADDUP"), "the dialog left after that: nothing else opens")
-        -- RB in the dialog: the icon and name window, once the dialog is left (it keeps the pad while it is up)
+        -- RB in the dialog: the icon and name window at once, over the dialog's dim, the pad its own.
+        W.padUI = true
         dialog:EnterEditMode()
         pickUp(7)
         press("PAD1")
         check(Edit.Editing() ~= nil and Edit.Editing().inside == dialog, "the editor up in the dialog again")
+        press("PAD1")
+        local markWas = Edit.Editing().mark
+        check(markWas ~= 1, "the next icon selected, to be found selected again after the window")
+        local iconWas, nameWas = target.icon, target.name
         press("PADRSHOULDER", 7)
-        check(Edit.Editing() == nil and Pad.Armed() ~= nil and Pad.Armed().icon == true and NS.Icon.Target() == nil
-            and prompts.back.label == "Icon and Name",
-            "RB in the dialog: the editor closes, and the icon and name window waits for the dialog to be left")
+        local popup = W.frames.FallensFlyoutsIconPopup
+        check(NS.Icon.Target() == target and popup:IsShown() and popup:GetFrameStrata() == "FULLSCREEN_DIALOG"
+            and dialog:IsShown() and Edit.Editing() ~= nil and Edit.Editing().window ~= nil and catcher:IsVisible(),
+            "RB in the dialog: the icon and name window is up at once, over the dialog, which stays up and dimmed under it")
+        check(not Pad.View():IsVisible() and not up() and not says:IsVisible() and Pad.Armed() ~= nil
+            and Pad.Armed().done == nil and slots() == held,
+            "the editor's picture, hint bar and words make room for it; nothing is set down on the bars")
+        local iconBar, iconPrompts = NS.IconPad.Bar()
+        check(iconBar ~= nil and iconBar:IsVisible() and iconBar.point[2] == popup and iconBar.point[3] == "BOTTOMLEFT"
+            and iconPrompts.select.label == "Select" and iconPrompts.select.key == "PAD1"
+            and iconPrompts.reset.label == "Reset to default icon" and iconPrompts.reset.key == "PAD3" and iconPrompts.reset:IsShown()
+            and iconPrompts.confirm.label == "Confirm" and iconPrompts.confirm.key == "PAD4"
+            and iconPrompts.exit.label == "Exit" and iconPrompts.exit.key == "PAD2" and iconBar:LastShown() == iconPrompts.exit
+            and iconBar.order[2] == iconPrompts.reset and iconBar:LaidAsShown(),
+            "a hint bar of the game's make under the window: A Select, X Reset to default icon, Y Confirm, B Exit, B last")
+        check(not popup.BorderBox.IconSelectorEditBox:HasFocus(),
+            "the name box is not typed in as the window opens under the pad (the mouse's window puts the cursor there)")
+        layIconWindow(popup)
+        local own = NS.Icon.own
+        local at, lit = NS.IconPad.At()
+        local pointer = NS.IconPad.pointer
+        local marked
+        for _, button in ipairs({ own.last, own.buttons[1], own.buttons[2], own.buttons[3] }) do
+            if button.SelectedTexture:IsShown() then marked = button end
+        end
+        check(marked ~= nil and at ~= nil and at.kind == "frame" and at.frame == marked and lit == marked and lit.lit == true
+            and pointer:IsVisible()
+            and pointer.point[2] == lit and pointer.point[1] == "RIGHT" and pointer.point[3] == "LEFT",
+            "the game's pointer starts on what the bar button shows (marked in the row), lit, the pointer at its left")
+        press("PADDDOWN")
+        at, lit = NS.IconPad.At()
+        local list = popup.IconSelector
+        check(at.kind == "list" and lit ~= nil and lit:GetSelectionIndex() == at.i and lit.lit and not marked.lit
+            and pointer.point[2] == lit, "D-pad down: into the game's list, under it")
+        -- (to the row's first icon, for the steps that follow)
+        for _ = 1, 10 do press("PADDLEFT") end
+        at = NS.IconPad.At()
+        check(at.i % 10 == 1, "D-pad left: along the row to its first icon, and no further")
+        local first = at.i
+        press("PADDRIGHT")
+        at, lit = NS.IconPad.At()
+        check(at.kind == "list" and at.i == first + 1 and lit:GetSelectionIndex() == first + 1, "D-pad right: the next icon")
+        press("PAD1")
+        local picked = list.get(first + 1)
+        check(list:GetSelectedIndex() == first + 1 and popup.BorderBox.SelectedIconArea.SelectedIconButton:GetIconTexture() == picked
+            and popup:IsShown() and slots() == held, "A: that icon is selected in the window, as a click selects it")
+        press("PAD2")
+        check(not popup:IsShown() and target.icon == iconWas and target.name == nameWas and Edit.Editing() ~= nil
+            and Edit.Editing().window == nil and Edit.Editing().mark == markWas and catcher:IsVisible() and dialog:IsShown(),
+            "B: Exit, nothing changed, and back in the editor, inside the dialog, the same icon selected")
+        check(up() and Pad.View():IsVisible() and says:IsShown() and prompts.back.label == "Done" and slots() == held
+            and not NS.IconPad.At(), "the editor's picture, hint bar and words are back; the window's pad is given up")
+        -- again, and Y keeps what was picked
+        press("PADRSHOULDER", 7)
+        press("PADDDOWN")
+        press("PADDRIGHT")
+        at = NS.IconPad.At()
+        local chosen = list.get(at.i)
+        press("PAD1")
+        press("PAD4")
+        check(not popup:IsShown() and target.icon == chosen and Edit.Editing() ~= nil and Edit.Editing().mark == markWas
+            and up() and slots() == held and Pad.View().tokens[0].icon.texture == chosen,
+            "Y: Confirm, the icon picked is on the flyout's button, and back in the editor, which draws it there")
+        -- a D-pad side held goes on stepping, and stops when let go; over a list as long as the game's
+        press("PADRSHOULDER", 7)
+        local num, get = list.num, list.get
+        list.num, list.get = function() return 250 end, function(i) return 700000 + i end
+        at = NS.IconPad.At()
+        check(at ~= nil and at.kind == "list" and at.i == list:GetSelectedIndex(),
+            "opened again: the pointer starts on the icon picked for the button, in the list")
+        for _ = 1, 10 do press("PADDLEFT") end
+        at = NS.IconPad.At()
+        first = at.i
+        local owner = W.frames.FallensFlyoutsIconPad
+        press("PADDRIGHT")
+        owner.scripts.OnUpdate(owner, 0.3)
+        check(NS.IconPad.At().i == first + 1, "held, not yet long enough: one step")
+        owner.scripts.OnUpdate(owner, 0.2)
+        owner.scripts.OnUpdate(owner, 0.1)
+        check(NS.IconPad.At().i == first + 3, "held on: it goes on by itself: " .. tostring(NS.IconPad.At().i))
+        catcher.scripts.OnGamePadButtonUp(catcher, "PADDRIGHT")
+        owner.scripts.OnUpdate(owner, 1)
+        check(NS.IconPad.At().i == first + 3, "let go: it stops")
+        -- down the list as far as it goes: the window's list scrolls with the pointer, and under its last row the reset
+        -- button
+        local n = list:GetNumSelections()
+        for _ = 1, math.ceil(n / 10) + 1 do press("PADDDOWN") end
+        at, lit = NS.IconPad.At()
+        check(n == 250 and at.kind == "frame" and at.frame == NS.Icon.reset and lit == NS.Icon.reset and list.first == 171
+            and list.align == -1,
+            "past the list's last row: the reset button under it, the list scrolled down with the pointer the least way")
+        press("PADDUP")
+        at, lit = NS.IconPad.At()
+        check(at.kind == "list" and at.i == 242 and lit ~= nil and lit:GetSelectionIndex() == 242,
+            "up from it: the icon of the list's last row straight over it")
+        for _ = 1, 30 do press("PADDUP") end
+        at, lit = NS.IconPad.At()
+        check(at.kind == "frame" and at.frame == popup.BorderBox.IconSelectorEditBox and list.first == 1 and lit == at.frame,
+            "up the list as far as it goes, the list back at its top: the row over it, the search box, and the name box")
+        list.num, list.get = num, get
+        press("PADLTRIGGER")
+        check(popup:IsShown() and slots() == held, "a button the window does not use does nothing, and is kept from the dialog too")
+        press("PAD2")
+        check(not popup:IsShown() and target.icon == chosen and Edit.Editing() ~= nil, "B: Exit again")
+        -- Every part of the window is reachable under the pad.
+        ;(function()
+            local Icon, IP = NS.Icon, NS.IconPad
+            local border = popup.BorderBox
+            local name, picked, kinds = border.IconSelectorEditBox, border.SelectedIconArea.SelectedIconButton,
+                border.IconTypeDropdown
+            local function on()
+                local where = IP.At()
+                return where and (where.kind == "list" and "list" or where.frame)
+            end
+            local function go(...)
+                for _, key in ipairs({ ... }) do press(key) end
+                return on()
+            end
+            local function top() return go("PADDUP", "PADDUP", "PADDUP", "PADDUP", "PADDUP", "PADDUP") end
+            -- every part of the window the mouse can use, on the side that is up, is one the pointer can go to
+            local function reachable()
+                local parts, missed = {}, {}
+                for _, part in ipairs(IP.Parts()) do parts[part] = true end
+                local function under(frame)
+                    local up = frame.parent
+                    while up do
+                        if up == popup then return true end
+                        up = up.parent
+                    end
+                end
+                for _, frame in ipairs(W.all) do
+                    local kind = frame.otype
+                    if (kind == "Button" or kind == "CheckButton" or kind == "EditBox" or kind == "DropdownButton")
+                        and frame:IsVisible() and under(frame) and not frame.GetSelectionIndex and not parts[frame] then
+                        missed[#missed + 1] = kind .. ":" .. tostring(frame.text or frame.tooltip)
+                    end
+                end
+                return #missed == 0, table.concat(missed, ", ")
+            end
+            press("PADRSHOULDER", 7)
+            local bar, said = IP.Bar()
+            local all, missed = reachable()
+            check(popup:IsShown() and all, "every part of the window the mouse can use is one the pointer can go to: " .. missed)
+            check(top() == name, "D-pad up from where it starts, as far as it goes: the row, the search box, the name box")
+            check(go("PADDDOWN") == Icon.search, "down from the name box: the search box")
+            check(go("PADDRIGHT") == kinds, "right from the search box: the kinds of icons")
+            check(go("PADDUP") == picked, "up from the kinds: the icon picked, at the window's top right")
+            check(go("PADDRIGHT") == Icon.tabs[1], "right from it: the window's first tab")
+            check(go("PADDDOWN") == Icon.tabs[2], "down: the Settings tab")
+            check(go("PADDLEFT") == kinds, "left from the tabs: the kinds of icons again")
+            check(go("PADDLEFT") == Icon.search, "left: the search box")
+            -- a typing box: A types in it, B or the D-pad leave it
+            press("PAD1")
+            check(Icon.search:HasFocus() and popup:IsShown() and said.exit.label == "Back" and bar:LaidAsShown(),
+                "A on the search box: it is typed in, as a click puts the cursor there; B reads Back on the hint bar")
+            press("PAD2")
+            check(not Icon.search:HasFocus() and popup:IsShown() and said.exit.label == "Exit" and on() == Icon.search,
+                "B: out of the box, the window still up, B Exit again")
+            press("PAD1")
+            local below = go("PADDDOWN")
+            check(not Icon.search:HasFocus() and below ~= Icon.search and below ~= nil and said.exit.label == "Exit",
+                "typed in, D-pad down leaves the box for the part under it")
+            -- the name, typed and confirmed
+            check(top() == name, "up to the name box")
+            press("PAD1")
+            check(name:HasFocus(), "A on the name box: it is typed in")
+            name:SetText("Zap")
+            press("PAD4")
+            check(not popup:IsShown() and target.name == "Zap" and Edit.Editing() ~= nil and Edit.Editing().window == nil,
+                "Y: Confirm, the name typed is the flyout's, and back in the editor")
+            NS.Flyouts.SetName(target, nameWas)
+            -- the kinds of icons: A takes its next choice, its list never opened
+            press("PADRSHOULDER", 7)
+            top()
+            check(go("PADDDOWN", "PADDRIGHT") == kinds, "over to the kinds of icons")
+            press("PAD1")
+            check(popup.iconFilter == IconSelectorPopupFrameIconFilterTypes.Spell and W.pickedBy == MenuInputContext.MouseWheel
+                and kinds.Text:GetText() == "Spell" and not kinds.menuOpen,
+                "A on the kinds: its next choice, as the mouse wheel turns it, its list never opened")
+            press("PAD1")
+            press("PAD1")
+            check(popup.iconFilter == IconSelectorPopupFrameIconFilterTypes.All, "A past its last choice: back to its first")
+            -- the icon picked: A shows it in the list, the pointer with it
+            check(go("PADDUP") == picked, "up to the icon picked")
+            press("PAD1")
+            local where = IP.At()
+            check(where.kind == "list" and where.i == list:GetSelectedIndex(),
+                "A on the icon picked: the pointer goes to it in the list, as a click shows it there")
+            -- X: Reset to default icon, from anywhere in the window
+            press("PAD3")
+            check(not popup:IsShown() and target.icon == nil and Edit.Editing() ~= nil and Edit.Editing().window == nil
+                and Pad.View().tokens[0].icon.texture ~= chosen and Pad.View().tokens[0].icon.texture ~= nil,
+                "X: Reset to default icon at one press: the window shuts, the flyout is on its own icon again, and the "
+                    .. "editor comes back drawing that")
+            -- the Settings side: its tab, and every part of it
+            press("PADRSHOULDER", 7)
+            top()
+            check(go("PADDDOWN", "PADDRIGHT", "PADDRIGHT", "PADDRIGHT", "PADDDOWN") == Icon.tabs[2],
+                "over to the Settings tab: the kinds, the icon picked, the first tab, and down")
+            press("PAD1")
+            laySettings()
+            check(Icon.advanced:IsVisible() and on() == Icon.tabs[2] and not said.reset:IsShown()
+                and bar:LastShown() == said.exit and bar:LaidAsShown(),
+                "A on it: the Settings side, the pointer still on its tab; X is off the hint bar, nothing being there to reset")
+            all, missed = reachable()
+            check(all, "every part of the Settings side is one the pointer can go to: " .. missed)
+            local first = go("PADDLEFT")
+            check(first ~= nil and first ~= Icon.tabs[2] and first ~= name and first ~= picked,
+                "left from the tab: into the side's column")
+            local scroll, seen = Icon.advanced.view.scroll, {}
+            seen[first] = true
+            for _ = 1, 80 do seen[go("PADDDOWN")] = true end
+            local skipped = {}
+            for _, part in ipairs(IP.Parts()) do
+                local top = part == name or part == picked or part == Icon.tabs[1] or part == Icon.tabs[2]
+                if not (top or part.i or seen[part]) then skipped[#skipped + 1] = tostring(part.otype) end
+            end
+            check(#skipped == 0 and on() == Icon.advanced.keys[1] and scroll:GetVerticalScroll() > 0,
+                "D-pad down the column: every part in turn, row by row, the column scrolling with the pointer, to the "
+                    .. "icons' keys at its foot: " .. table.concat(skipped, ", "))
+            -- an icon's key, picked with the pad
+            local slot = on()
+            press("PAD1")
+            check(NS.Keys.Waiting() ~= nil and NS.Keys.Waiting().i == slot.i, "A on an icon's key: it waits for the key")
+            press("PAD1")
+            check(NS.Keys.Waiting() == nil and target.entries[slot.i].pad == "PAD1" and popup:IsShown(),
+                "the next pad button pressed is that icon's own")
+            NS.Flyouts.SetKey(target, slot.i, nil, true)
+            -- a box to tick, and a drop down
+            for _ = 1, 80 do
+                if on() == Icon.advanced.order then break end
+                press("PADDUP")
+            end
+            local inOrder = NS.Flyouts.InOrder(target)
+            press("PAD1")
+            check(on() == Icon.advanced.order and NS.Flyouts.InOrder(target) ~= inOrder, "A on a box to tick: it is ticked")
+            press("PAD1")
+            check(NS.Flyouts.InOrder(target) == inOrder, "A again: as it was")
+            for _ = 1, 80 do
+                if on() == Icon.advanced.sets.hover then break end
+                press("PADDUP")
+            end
+            local hover = NS.Flyouts.Own(target, "hover")
+            press("PAD1")
+            check(on() == Icon.advanced.sets.hover and NS.Flyouts.Own(target, "hover") ~= hover,
+                "A on a drop down of the side: its next choice is this flyout's")
+            NS.Flyouts.SetSets(target, { hover = hover == nil and NS.Flyouts.DEFAULT or hover })
+            press("PAD2")
+            check(not popup:IsShown() and Edit.Editing() ~= nil, "B: Exit, back in the editor")
+            NS.Flyouts.SetIcon(target, chosen)
+        end)()
+        -- a fight: the pad is the game's at once, the window and the editor go
+        press("PADRSHOULDER", 7)
+        fire("PLAYER_REGEN_DISABLED")
+        check(not popup:IsShown() and Edit.Editing() == nil and not catcher:IsVisible() and not NS.IconPad.At()
+            and target.icon == chosen and slots() == held, "a fight: the window goes, and the editor with it")
+        fire("PLAYER_REGEN_ENABLED")
+        press("PAD2")
         dialog:ExitEditMode()
         flushAll()
-        check(NS.Icon.Target() == target and Edit.Editing() == nil,
-            "the dialog left, the icon and name window opens for that flyout, and not the editor")
-        W.frames.FallensFlyoutsIconPopup:Hide()
+        NS.Flyouts.SetIcon(target, iconWas)
+        W.padUI = nil
         -- as it was, for what follows
         for _, e in ipairs(target.entries) do e.spot = nil end
         NS.Flyouts.Apply()
@@ -4151,7 +4461,8 @@ do
         check(Edit.Editing().mark == 2 and Pad.View().marked == 2, "A: the next icon round the dial is selected (the one to the right)")
         tap("PADDUP")
         check(spots() == "2 1 3" and ids() == "771 772 773" and Edit.Editing().mark == 2 and tokens[2].spot == 1 and tokens[2].pad == "PADDUP"
-            and tokens[1].pad == "PADDRIGHT" and tokens[2].ring.shown and W.placed[4] == nil and select(2, GetActionInfo(7)) == 771,
+            and tokens[1].pad == "PADDRIGHT" and tokens[2].ring.shown and tokens[2].ring.more.shown and tokens[2].ring.blend == "ADD"
+            and tokens[2].ring.more.blend == "ADD" and not tokens[1].ring.shown and not tokens[1].ring.more.shown and W.placed[4] == nil and select(2, GetActionInfo(7)) == 771,
             "D-pad up: the selected icon stands up now, and the one that was up took its side; nothing on the bars is touched: " .. spots())
         -- An icon moves anywhere on the dial, not only by swapping.
         tap("PADDLEFT")
@@ -4193,13 +4504,49 @@ do
         tap("PAD2")
         check(Edit.Editing() == nil and not bound("PADDUP") and not bound("PAD2") and not up() and NS.Flyouts.At("ActionButton7") == target,
             "B: done. The pad's buttons are the game's again and the flyout stays as edited")
-        -- RB: the icon and name window for the flyout being edited, as a right-click on its bar button opens it
+        -- RB: the icon and name window for the flyout being edited, as a right-click on its bar button opens it, the pad
+        -- its own; B (Exit) or Y (Confirm) back to the editor, on the icon that was selected
+        W.padUI = true
         Edit.Open(target)
-        check(Edit.Editing() ~= nil, "the editor up again")
+        tap("PAD1")
+        markWas = Edit.Editing() and Edit.Editing().mark
+        check(markWas == 2, "the editor up again, the second icon selected")
+        local function iconBound(key) return GetBindingAction(key, true) == "CLICK FallensFlyoutsIconPad" .. key .. ":LeftButton" end
         tap("PADRSHOULDER")
-        check(Edit.Editing() == nil and not bound("PADDUP") and NS.Icon.Target() == target,
-            "RB: the editor closes, its buttons the game's again, and the icon and name window is open for that flyout")
-        W.frames.FallensFlyoutsIconPopup:Hide()
+        popup = W.frames.FallensFlyoutsIconPopup
+        check(Edit.Editing() == nil and NS.Icon.Target() == target and popup:GetFrameStrata() == "HIGH" and not bound("PADDUP")
+            and iconBound("PADDUP") and iconBound("PADDDOWN") and iconBound("PADDLEFT") and iconBound("PADDRIGHT")
+            and iconBound("PAD1") and iconBound("PAD3") and iconBound("PAD4") and iconBound("PAD2") and not iconBound("PADLTRIGGER"),
+            "RB: the window is open for that flyout, and the pad's D-pad, A, X, Y and B are the window's; the rest stay the game's")
+        local padBar, padPrompts = NS.IconPad.Bar()
+        check(padBar:IsVisible() and padBar.point[2] == popup and padBar:LastShown() == padPrompts.exit, "its hint bar under it")
+        tap("PADDDOWN")
+        local padAt = NS.IconPad.At()
+        check(padAt ~= nil and padAt.kind == "list", "D-pad down: into the list")
+        tap("PADDRIGHT")
+        check(NS.IconPad.held == nil, "the press let go: nothing goes on by itself")
+        tap("PAD2")
+        check(not popup:IsShown() and not iconBound("PADDUP") and Edit.Editing() ~= nil and Edit.Editing().mark == markWas
+            and bound("PADDUP") and bound("PAD2") and up(),
+            "B: Exit, the window's buttons given up, and the editor back with its own, the same icon selected")
+        tap("PADRSHOULDER")
+        tap("PADDDOWN")
+        padAt = NS.IconPad.At()
+        local padChosen = popup.IconSelector.get(padAt.i)
+        tap("PAD1")
+        tap("PAD4")
+        check(not popup:IsShown() and target.icon == padChosen and Edit.Editing() ~= nil and Edit.Editing().mark == markWas
+            and bound("PADDUP") and Pad.View().tokens[0].icon.texture == padChosen,
+            "Y: Confirm, the icon picked is on the flyout, and back in the editor, which draws it there")
+        NS.Flyouts.SetIcon(target, nil)
+        -- with the game's gamepad mode off the window is the mouse's, Okay and Cancel and all: the pad is not taken
+        W.padUI = nil
+        tap("PADRSHOULDER")
+        check(popup:IsShown() and NS.Icon.Target() == target and not iconBound("PADDUP") and not NS.IconPad.At(),
+            "with the game's gamepad mode off the window takes none of the pad's buttons")
+        popup:Hide()
+        check(Edit.Editing() ~= nil, "shut, the editor is back")
+        Edit.Close()
         -- its button out of view for a while (the pad put down, another page of the bar): it ends by itself
         Edit.Open(target)
         local editor = W.frames.FallensFlyoutsPadEditor
@@ -5369,26 +5716,24 @@ do
             ("the settings page: \"Modifier-click actions:\" lists Ctrl, Alt and Shift, each with a menu of its own; a "
             .. "pick is every flyout's at once, and the drop down reads what is set: %s | %s | %s"):format(
             tostring(readsNone), tostring(readsOne), tostring(readsTwo)))
-        -- in a flyout's window: each key's menu from Default, naming the setting for every flyout; a pick the
-        -- flyout's at once, and Cancel puts it back
+        -- In a flyout's window, a row per key from Default; picks apply at once, and Cancel restores.
         NS.Icon.Open(F.At("ActionButton1"))
-        local held, ownMenu = NS.Icon.advanced.held, nil
-        for _, one in ipairs(held.rows) do
-            if one.label == "Shift + click" then ownMenu = one end
-        end
-        local firstUnder, count = ownMenu and ownMenu.rows[1] and ownMenu.rows[1].label, ownMenu and #ownMenu.rows
-        local readsDefault = held.Text.text
-        row(ownMenu, "Same as the click alone").pick()
+        local adv = NS.Icon.advanced
+        local shift, ctrl, alt = adv.sets.clickShift, adv.sets.clickCtrl, adv.sets.clickAlt
+        local firstUnder, count = shift.rows[1] and shift.rows[1].label, #shift.rows
+        local readsDefault = shift.Text.text
+        row(shift, "Same as the click alone").pick()
         local ownShift = F.Own(F.At("ActionButton1"), "clickShift")
-        local readsOwn = NS.Icon.advanced.held.Text.text
+        local readsOwn = shift.Text.text
         W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
-        check(firstUnder == "Default (Opens its window)" and count == 5 and readsDefault == "Default (Ctrl, Shift)"
-            and ownShift == "same" and readsOwn == "Ctrl: Opens the flyout"
-            and F.Own(F.At("ActionButton1"), "clickShift") == nil
-            and NS.Icon.advanced.heldLabel.text == "Modifier-click actions:",
-            ("its window: each key's menu from %s; a pick the flyout's at once, the drop down reading what the three "
-            .. "come to for it (%s, then %s); Cancel puts it back"):format(tostring(firstUnder),
-            tostring(readsDefault), tostring(readsOwn)))
+        check(firstUnder == "Default (Opens its window)" and count == 5 and readsDefault == "Default (Opens its window)"
+            and ctrl.Text.text == "Default (Opens the flyout)" and alt.Text.text == "Default (Same as the click alone)"
+            and ownShift == "same" and readsOwn == "Same as the click alone"
+            and F.Own(F.At("ActionButton1"), "clickShift") == nil and adv.labels.clickCtrl.text == "Ctrl-click action:"
+            and adv.labels.clickAlt.text == "Alt-click action:" and adv.labels.clickShift.text == "Shift-click action:",
+            ("its window: a row for each key, its menu from %s; a pick the flyout's at once, the drop down reading it "
+            .. "(%s, then %s); Cancel puts it back"):format(tostring(firstUnder), tostring(readsDefault),
+            tostring(readsOwn)))
         F.SetClick("clickShift", "same")
         F.SetClick("clickCtrl", "same")
         NS.Arrange.Refresh()
@@ -13459,14 +13804,15 @@ do
     local at, kinds = {}, {}
     for i, item in ipairs(adv.stack) do
         if item.frame == adv.clicksHead then at.head = i end
-        for _, key in ipairs({ "keyShown", "clickLeft", "clickRight", "clickMiddle", "wheel" }) do
+        for _, key in ipairs({ "keyShown", "clickLeft", "clickRight", "clickMiddle", "clickCtrl", "clickAlt", "clickShift",
+            "wheel" }) do
             if item.frame == adv.labels[key] then at[key], kinds[#kinds + 1] = i, item.kind end
         end
-        if item.frame == adv.heldLabel then at.held, kinds[#kinds + 1] = i, item.kind end
     end
     local stood = at.head ~= nil and at.keyShown == at.head + 1 and at.clickLeft == at.keyShown + 1
-        and at.clickRight == at.clickLeft + 1 and at.clickMiddle == at.clickRight + 1 and at.held == at.clickMiddle + 1
-        and at.wheel == at.held + 1 and table.concat(kinds, " ") == "drop drop drop drop drop drop"
+        and at.clickRight == at.clickLeft + 1 and at.clickMiddle == at.clickRight + 1 and at.clickCtrl == at.clickMiddle + 1
+        and at.clickAlt == at.clickCtrl + 1 and at.clickShift == at.clickAlt + 1 and at.wheel == at.clickShift + 1
+        and table.concat(kinds, " ") == "drop drop drop drop drop drop drop drop"
     local twiceOut = not adv.sets.twice:IsEnabled() and says(adv.sets.twice, NS.Icon.TEXT.twiceNot)
     local whereSet = says(row, '"Default" follows "Keybind and clicks on a flyout\'s button" on the General page (/ff).')
     row.rows[2].pick()
@@ -13794,7 +14140,8 @@ do
     check(table.concat(labels, " | ") == "On mouseover: | Its key again: | Click elsewhere: | Another ability's key: | "
         .. "Left open: | Casting from it: | Size: | Background: | Automatic keybinds: | Keys on icons: | "
         .. "Items I have none of: | Spell ranks: | "
-        .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | Mouse wheel action:",
+        .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | Ctrl-click action: | "
+        .. "Alt-click action: | Shift-click action: | Mouse wheel action:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
     local atOnce = F.Own(F.At("ActionButton9"), "away") == false
@@ -14360,14 +14707,14 @@ do
     local wheelOn = tipOf(rows.wheel)
     F.SetSets(flyout, { wheel = F.DEFAULT })
     F.SetShowsLast(flyout, nil)
-    local held = tipOf(I.advanced.held)
+    local held = tipOf(rows.clickShift)
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
     check(defaulted:find("Right-click action | " .. win, 1, true) == 1 and own:find("Right-clicking a flyout's bar "
         .. "button does nothing.", 1, true) ~= nil
         and wheelOn:find("Mouse wheel action | Scrolling on a flyout's bar button changes the ability it shows", 1, true) == 1
         and wheelOff:find("Mouse wheel action | Only for a flyout whose button shows the last used ability.", 1, true) == 1
-        and held:find("Modifier-click actions | Clicking a flyout's bar button with Ctrl, Alt, or Shift held does the "
-            .. "same as the click alone.", 1, true) == 1
+        and held:find("Shift-click action | Shift-clicking a flyout's bar button does the same as the click alone.", 1,
+            true) == 1
         and not (defaulted .. own .. held):find("opens its window (where", 1, true),
         ("a flyout's window: as Default gives it (%s); its own (%s); the wheel on (%s), and out of use (%s); "
         .. "modifier clicks (%s)"):format(defaulted, own, wheelOn, wheelOff, held))
