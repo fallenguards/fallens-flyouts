@@ -672,6 +672,27 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.9.0", date = "2026-12-14", parts = {
+        { name = "Added", items = {
+            "With a controller, a flyout's window now has the game's hint bar under it, the D-pad moves " ..
+                "around it, and A, X, Y, and B do what the hint bar says.",
+            "With a controller, RB in \"Edit Flyout\" opens a flyout's window right away, over Edit Action Bar.",
+            "A flyout's \"Settings (this flyout)\" tab has a row each for \"Ctrl-click action\", \"Alt-click " ..
+                "action\", and \"Shift-click action\".",
+        } },
+        { name = "Changed", items = {
+            "With a controller, new flyouts pick with the D-pad wherever their button is, unless \"New flyouts " ..
+                "pick with\" says otherwise. Flyouts you have keep how they pick.",
+            "The selected icon in \"Edit Flyout\" is easier to see.",
+            "Edit Action Bar shows a flyout's button with the same icon as the action bar.",
+            "A flyout whose ability is taken off the bars is now removed, instead of waiting on its button " ..
+                "for the ability to come back.",
+        } },
+        { name = "Fixed", items = {
+            "A flyout unbound in Edit Action Bar can no longer come back when its ability is bound to the " ..
+                "same button again.",
+        } },
+    } },
     { version = "1.8.3", date = "2026-12-13", parts = {
         { name = "Fixed", items = {
             "A flyout with \"Its key casts its icons in turn\" can no longer raise an error when its target's " ..

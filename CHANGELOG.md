@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.9.0] - 2026-12-14
+
+### Added
+- With a controller, a flyout's window now has the game's hint bar under it, the D-pad moves around it, and A, X, Y, and B do what the hint bar says.
+- With a controller, RB in "Edit Flyout" opens a flyout's window right away, over Edit Action Bar.
+- A flyout's "Settings (this flyout)" tab has a row each for "Ctrl-click action", "Alt-click action", and "Shift-click action".
+
+### Changed
+- With a controller, new flyouts pick with the D-pad wherever their button is, unless "New flyouts pick with" says otherwise. Flyouts you have keep how they pick.
+- The selected icon in "Edit Flyout" is easier to see.
+- Edit Action Bar shows a flyout's button with the same icon as the action bar.
+- A flyout whose ability is taken off the bars is now removed, instead of waiting on its button for the ability to come back.
+
+### Fixed
+- A flyout unbound in Edit Action Bar can no longer come back when its ability is bound to the same button again.
+
 ## [1.8.3] - 2026-12-13
 
 ### Fixed
