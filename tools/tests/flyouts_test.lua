@@ -8340,52 +8340,28 @@ do
     flyout = F3.At("ActionButton10")
     check(alive() and flyout ~= nil, "a flyout made on the other button")
 
+    -- an ability that leaves the bars with no hand in it (a talent change, a bar the game refills): kept
     W.placed[10] = false
     fire("ACTIONBAR_SLOT_CHANGED", 10)
     settle()
-    check(not alive() and F3.At("ActionButton10") == nil, "an ability that leaves the bars by no hand takes its flyout with it")
+    check(alive() and F3.At("ActionButton10") == nil and F3.Lost(flyout), "an ability that leaves the bars by no hand keeps its flyout waiting")
     W.placed[10] = 901
     fire("ACTIONBAR_SLOT_CHANGED", 10)
     settle()
-    check(F3.At("ActionButton10") == nil and not alive(), "and put back on that button, it is a plain one")
-    stack("ActionButton10", 902)
-    flyout = F3.At("ActionButton10")
-    W.placed[10] = 904
+    check(F3.At("ActionButton10") == flyout, "and has it again when it is back")
+    -- a waiting flyout's ability taken from the spellbook and let go of again: it was lifted off no button
+    W.placed[10] = false
     fire("ACTIONBAR_SLOT_CHANGED", 10)
     settle()
-    check(flyout ~= nil and not alive() and F3.At("ActionButton10") == nil,
-        "another ability put in its place by no hand: the flyout is gone")
-    -- Not gone: its button showing another slot while its own still holds its ability (a page of the bar out of view,
-    -- as the gamepad bar's pages); another rank of the same spell put in its place; the same macro with its words
-    -- changed.
+    W.cursor = { "spell", 7, "spell", 901, 901 }
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    settle()
+    ClearCursor()
+    settle()
+    check(alive() and F3.Lost(flyout), "a waiting flyout's ability taken from the spellbook and let go of again: the flyout still waits")
     W.placed[10] = 901
     fire("ACTIONBAR_SLOT_CHANGED", 10)
     settle()
-    stack("ActionButton10", 902)
-    flyout = F3.At("ActionButton10")
-    local button = W.frames.ActionButton10
-    W.placed[12] = 905
-    button.action, button.attrs.action = 12, 12
-    F3.Moved()
-    F3.Follow()
-    settle()
-    check(flyout ~= nil and alive() and F3.Lost(flyout), "its button showing another slot, its own still holding it: it waits")
-    button.action, button.attrs.action = 10, 10
-    F3.Moved()
-    F3.Follow()
-    settle()
-    check(F3.At("ActionButton10") == flyout and not F3.Lost(flyout), "its own slot shown again: there again")
-    W.ranks = { [901] = { "Strike", 1 }, [911] = { "Strike", 2 } }
-    W.placed[10] = 911
-    fire("ACTIONBAR_SLOT_CHANGED", 10)
-    settle()
-    check(alive(), "another rank of the same spell put in its place: the flyout is not gone")
-    W.ranks = nil
-    W.placed[10] = 901
-    W.placed[12] = nil
-    fire("ACTIONBAR_SLOT_CHANGED", 10)
-    settle()
-    check(F3.At("ActionButton10") == flyout, "its own rank back: on its button")
 
     -- let go of as a fight begins: settled when the fight is over
     PickupAction(10)
@@ -12252,14 +12228,13 @@ do
         if prev == nil then walks = walks + 1 end
         return enumerate(prev)
     end
-    local button = W.frames.ActionButton9
-    W.placed[12] = 9850
-    button.action, button.attrs.action = 12, 12
-    fire("ACTIONBAR_SLOT_CHANGED", 12)
+    -- Its ability off its button: the flyout waits there; no other button takes it, nothing is walked.
+    W.placed[9] = 9850
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
     for _ = 1, 4 do flushAll() end
     local gone, first = F.At("ActionButton9") == nil and #F.List() == 1 and F.Lost(flyout), walks
     check(flyout ~= nil and gone and first == 0,
-        ("a flyout whose button shows another slot waits for its own there, no frame walked: %d walk(s)"):format(first))
+        ("a flyout whose ability leaves its button waits for it there, no frame walked: %d walk(s)"):format(first))
     -- another bar slot changes, again and again, as one does whose macro goes by the unit under the mouse
     walks = 0
     for _ = 1, 10 do
@@ -12287,14 +12262,14 @@ do
     check(F.At("ActionButton11") == nil and flyout.host == "ActionButton9" and F.Lost(flyout) and walks <= 1,
         ("its ability set on another button, that button is a plain one and the flyout waits on its own: host %s, "
         .. "%d walk"):format(tostring(flyout.host), walks))
-    -- and its own slot shown again: there again
-    button.action, button.attrs.action = 9, 9
+    -- and its ability back on its own button: there again
+    W.placed[9] = 9801
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     for _ = 1, 4 do flushAll() end
-    check(F.At("ActionButton9") == flyout and not F.Lost(flyout), "its own slot shown on its button again, it is there again")
+    check(F.At("ActionButton9") == flyout and not F.Lost(flyout), "its ability back on its own button, it is there again")
     EnumerateFrames = enumerate
     for i = #all, 1, -1 do table.remove(all, i) end
-    W.placed[9], W.placed[10], W.placed[11], W.placed[12] = false, false, false, nil
+    W.placed[9], W.placed[10], W.placed[11] = false, false, false
     for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
     F.Apply()
     for _ = 1, 4 do flushAll() end
@@ -15320,6 +15295,70 @@ do
         .. "%s %s %s)"):format(tostring(hidden), tostring(first), tostring(second), tostring(third),
         tostring(own("ActionButton5")), tostring(own("ActionButton6")), tostring(own("ActionButton7"))))
 end
+end
+
+print("a session whose bars read otherwise all through it keeps every flyout")
+do
+    -- A session whose slots read otherwise (spec bars, late-filled bars) takes no flyout away.
+    -- Each is kept, saved at logout, and back on its button once its ability returns.
+    login("Player-1-0000000C")
+    local FC = NS.Flyouts
+    W.placed = W.placed or {}
+    W.placed[9], W.placed[10] = 901, 931
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    flushAll()
+    stack("ActionButton9", 902)
+    stack("ActionButton10", 932)
+    local function mains()
+        local one, two = FC.At("ActionButton9"), FC.At("ActionButton10")
+        return one and one.main.id, two and two.main.id
+    end
+    local function kept()
+        local n = 0
+        for _, flyout in ipairs(NS.Profiles.Library()) do
+            if flyout.main and (flyout.main.id == 901 or flyout.main.id == 931) then n = n + 1 end
+        end
+        return n
+    end
+    local a, b = mains()
+    check(a == 901 and b == 931, "two flyouts on the bars, on ActionButton9 and ActionButton10")
+    -- the next session: from the login on, one slot holds another spell and the other nothing
+    boot()
+    FC = NS.Flyouts
+    W.placed = W.placed or {}
+    W.placed[9], W.placed[10] = 904, false
+    for _ = 1, 4 do flushAll() end
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    for _ = 1, 4 do flushAll() end
+    local waiting = 0
+    for _, flyout in ipairs(FC.List()) do
+        if FC.Lost(flyout) then waiting = waiting + 1 end
+    end
+    check(#FC.List() == 2 and waiting == 2 and kept() == 2,
+        ("past the login's first seconds, both slots reading otherwise: both flyouts kept, waiting (%d on the bars, %d "
+            .. "waiting, %d in Your Flyouts)"):format(#FC.List(), waiting, kept()))
+    -- logged out so, and in again with the bars as they were
+    boot()
+    FC = NS.Flyouts
+    W.placed = W.placed or {}
+    W.placed[9], W.placed[10] = 901, 931
+    for _ = 1, 4 do flushAll() end
+    a, b = mains()
+    check(a == 901 and b == 931, ("saved at that logout, both are on their buttons at the next login (%s, %s)")
+        :format(tostring(a), tostring(b)))
+    -- within one session too: both slots changed, then back
+    W.placed[9], W.placed[10] = 904, false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    for _ = 1, 4 do flushAll() end
+    W.placed[9], W.placed[10] = 901, 931
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    for _ = 1, 4 do flushAll() end
+    a, b = mains()
+    check(a == 901 and b == 931 and kept() == 2, "both slots changed by no hand and back: both flyouts on their buttons")
 end
 
 for _, file in ipairs(tocFiles()) do
