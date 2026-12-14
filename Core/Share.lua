@@ -359,6 +359,8 @@ function S.Take(payload)
         local here = db.chars[id]
         if type(here) == "table" then
             here.placed = type(here.placed) == "table" and here.placed or {}
+            -- A button holding this character's flyout keeps it; two from the code on one button both go there:
+            -- one on it, the other waiting there for its ability.
             local taken = {}
             for _, spot in pairs(here.placed) do
                 if type(spot) == "table" and spot.host then taken[spot.host] = true end
@@ -366,7 +368,6 @@ function S.Take(payload)
             for uid, spot in pairs(record.placed) do
                 if byUid[uid] and not here.placed[uid] and not taken[spot.host] then
                     here.placed[uid] = spot
-                    taken[spot.host] = true
                     placed = placed + 1
                 end
             end

@@ -428,6 +428,28 @@ do
         "a character the code does not hold is not touched")
 end
 
+print("two flyouts on one button come back on it")
+-- A flyout made where an older one waits for its ability: both keep that button on import.
+do
+    saved = {}
+    local P, ns = login("W1", "Fallen Arrows", "Hunter", "HUNTER")
+    local waiting = made(P, "spell", 14282)
+    local now = made(P, "spell", 14318)
+    waiting.host, now.host = "ActionButton3", "ActionButton3"
+    P.Sync()
+    local Sh = share(P, ns)
+    local code = Sh.Export({ general = true, ["class:HUNTER"] = true, ["char:W1"] = true })
+    saved = { chars = { W1 = { name = "Fallen Arrows", class = "Hunter", classToken = "HUNTER" } } }
+    local L, lns = login("W1", "Fallen Arrows", "Hunter", "HUNTER")
+    local _, _, placedN = share(L, lns).Take(Sh.Read(code))
+    local on = 0
+    for _, flyout in ipairs(L.Data().flyouts) do
+        if flyout.host == "ActionButton3" then on = on + 1 end
+    end
+    check(code ~= nil and placedN == 2 and on == 2,
+        "taken into an empty set, both are on that button again, as where the code was made: " .. tostring(placedN))
+end
+
 print("a code past what one may hold is not read")
 do
     local ns = { Profiles = {} }
