@@ -4304,6 +4304,134 @@ do
     flushAll()
     check(order() == "101 501 502" and NS.Flyouts.Of({ kind = "spell", id = 801 }) == nil and opener("1") == one,
         "the bars are as before once more")
+
+    -- A spellbook that binds through GamepadActionBarBindingUtil hands the bind to FallensFlyoutsAPI.PadBind.
+    -- The offer then stands at the button.
+    do
+        -- the game's placement utility, as its code runs: picked up, placed, the cursor let go
+        GamepadActionBarBindingUtil = { AssignActionToGamepadStandardSlot = function(slot, pickup, ...)
+            ClearCursor()
+            pickup(...)
+            local before = { GetCursorInfo() }
+            if #before == 0 then return false end
+            PlaceAction(slot)
+            local after = { GetCursorInfo() }
+            ClearCursor()
+            return before[1] ~= after[1] or before[2] ~= after[2] or before[4] ~= after[4]
+        end }
+        local API, book = FallensFlyoutsAPI, C_SpellBook.PickupSpellBookItem
+        local function bound(key) return GetBindingAction(key, true) == "CLICK FallensFlyoutsPadAsk" .. key .. ":LeftButton" end
+        W.placed = { [2] = 702 }
+        fire("ACTIONBAR_SLOT_CHANGED", 2)
+        flushAll()
+        local placed, asking = API.PadBind(5, book, 1)
+        check(placed == false and asking == nil and W.placed[5] == nil and not up(),
+            "handed a bind onto an empty button: nothing is placed or offered, the caller binds it as ever")
+        placed, asking = API.PadBind(2, book, 1)
+        local bar, prompts = Pad.Bar()
+        check(placed == true and asking ~= nil and asking:IsShown() and W.placed[2] == 601 and W.cursor == nil,
+            "onto a taken button: placed here as the game's utility places it, the cursor empty, a frame up while it asks")
+        local box, hint = Pad.AskBox()
+        local view = Pad.View()
+        check(box ~= nil and box:IsShown() and box.text.text:find("^Make a flyout with both, or swap out ") ~= nil
+            and box.oldIcon.texture == 702 and box.newIcon.texture == 601 and not (view and view:IsShown())
+            and asking.dim.colorTexture[4] == 0.75,
+            "first a box asks, the old ability's icon and the new one's in it, the screen dimmed and no flyout drawn yet")
+        check(up() and prompts.add.shown and prompts.add.label == "Make Flyout" and prompts.back.shown
+            and prompts.back.label == "Swap Out" and not prompts.left.shown and not prompts.edit.shown,
+            "its hint bar: A makes a flyout and B swaps the old one out, nothing else")
+        check(bound("PAD1") and bound("PAD2") and bound("PAD3") and bound("PAD4") and bound("ESCAPE")
+            and bound("PADDUP") and bound("PADDLEFT"), "the pad's face buttons, its D-pad and Escape are its own")
+        tap("PAD3")
+        tap("PADDLEFT")
+        check(box:IsShown() and NS.Flyouts.Plate() == true and NS.Flyouts.At("ActionButton2") == nil,
+            "X and the D-pad do nothing while it asks")
+        tap("PAD1")
+        view = Pad.View()
+        box, hint = Pad.AskBox()
+        check(not box:IsShown() and view:IsShown() and view.around == W.frames.ActionButton2 and view.count == 2
+            and view.tokens[1].icon.texture == 702 and view.tokens[2].icon.texture == 601 and view.marked == 2,
+            "A: the box goes, and the flyout as it will be is drawn around the bar button, the new one marked")
+        check(prompts.add.label == "Use Face Buttons" and prompts.left.label == "Hide Background"
+            and prompts.edit.shown and prompts.edit.label == "Save" and prompts.back.label == "Cancel"
+            and hint:IsShown() and hint.text:find("^The D%-pad moves ") ~= nil,
+            "the bar: A the pad's other cross, X the background, Y Save and B Cancel, the D-pad's hint over it")
+        check(NS.Flyouts.At("ActionButton2") == nil and W.placed[2] == 601, "nothing is made yet")
+        tap("PAD3")
+        tap("PAD1")
+        tap("PADDLEFT")
+        check(prompts.left.label == "Show Background" and view.plate.radius == nil and prompts.add.label == "Use D-Pad"
+            and view.faces == true and view.tokens[2].spot == 4 and view.tokens[1].spot == 1,
+            "X, A and the D-pad's left: in the picture the background is off, the face buttons pick, the new one is left")
+        check(NS.Flyouts.Plate() == true and NS.Flyouts.At("ActionButton2") == nil and W.placed[2] == 601,
+            "and still nothing is changed")
+        tap("PAD4")
+        local made = NS.Flyouts.At("ActionButton2")
+        check(W.placed[2] == 702 and W.cursor == nil and made ~= nil and made.main.id == 702 and #made.entries == 2
+            and made.entries[2].id == 601, "Y: the old ability is back on its button, and the new one in a flyout made on it")
+        check(NS.Flyouts.Spots(made.entries)[2] == 4 and NS.Flyouts.Faces(made) == true and NS.Flyouts.Plate() == false,
+            "saved as shaped: the new one on the left, picked with the face buttons, the background off")
+        check(not asking:IsShown() and not up() and not hint:IsShown() and not bound("PAD1") and not bound("PAD4")
+            and not bound("PADDLEFT"), "the box and the bar are gone and the pad's buttons are the game's again")
+        NS.Flyouts.SetPlate(true)
+        flushAll()
+        check(NS.Flyouts.At("ActionButton2") == made and #made.entries == 2, "the flyout stays on its button")
+        -- swapped out: B leaves the new one where the old one was
+        placed, asking = API.PadBind(2, book, 2)
+        check(placed == true and asking:IsShown() and box:IsShown() and box.text.text:find("^Make a flyout") ~= nil,
+            "another onto that button: the box asks")
+        tap("PAD2")
+        check(not asking:IsShown() and W.placed[2] == 602 and #made.entries == 2 and not bound("PAD1"),
+            "B: the swap stands, nothing is added, and the pad's buttons are the game's")
+        -- A, then B: Cancel leaves the swap too
+        W.placed[2] = 702
+        fire("ACTIONBAR_SLOT_CHANGED", 2)
+        flushAll()
+        placed, asking = API.PadBind(2, book, 3)
+        tap("PAD1")
+        check(Pad.View():IsShown() and Pad.View().count == 3, "A on another: the flyout as it will be, with three")
+        tap("PADDUP")
+        tap("PAD2")
+        check(not asking:IsShown() and W.placed[2] == 603 and #made.entries == 2 and NS.Flyouts.Spots(made.entries)[2] == 4
+            and not bound("PAD1"), "B there: Cancel, the swap stands and the flyout is as it was")
+        W.placed[2] = 702
+        fire("ACTIONBAR_SLOT_CHANGED", 2)
+        flushAll()
+        -- the same ability again: placed, nothing to ask
+        placed, asking = API.PadBind(2, function() W.cursor = { "spell", 7, "spell", 702, 702 } end)
+        check(placed == true and asking == nil and W.placed[2] == 702 and not up(), "the ability the button holds already: nothing is asked")
+        -- its button out of view for a while: the offer goes by itself
+        placed, asking = API.PadBind(2, book, 3)
+        W.frames.ActionButton2:Hide()
+        for _ = 1, 6 do asking.scripts.OnUpdate(asking, 0.3) end
+        check(not asking:IsShown() and not bound("PAD1") and not up(), "its button out of view for over a second: the offer goes")
+        W.frames.ActionButton2:Show()
+        W.placed[2] = 702
+        fire("ACTIONBAR_SLOT_CHANGED", 2)
+        flushAll()
+        -- a fight beginning puts it away and gives the buttons back; in a fight nothing is handed over
+        placed, asking = API.PadBind(2, book, 3)
+        check(asking:IsShown() and bound("PAD1"), "offered again")
+        fire("PLAYER_REGEN_DISABLED")
+        check(not asking:IsShown() and not bound("PAD1") and not up(), "a fight beginning puts the offer away and the buttons back")
+        W.combat = true
+        placed, asking = API.PadBind(2, book, 1)
+        check(placed == false and asking == nil, "in a fight nothing is handed over: the caller does as ever")
+        W.combat = false
+        fire("PLAYER_REGEN_ENABLED")
+        -- as before
+        local left = NS.Flyouts.Of({ kind = "spell", id = 702 })
+        while left and #left.entries > 1 do
+            NS.Flyouts.Remove(left, 2)
+            left = NS.Flyouts.Of({ kind = "spell", id = 702 })
+        end
+        W.placed = nil
+        GamepadActionBarBindingUtil = nil
+        fire("ACTIONBAR_SLOT_CHANGED", 2)
+        flushAll()
+        check(order() == "101 501 502" and NS.Flyouts.Of({ kind = "spell", id = 702 }) == nil and opener("1") == one,
+            "the bars are as before after the handed binds")
+    end
 end
 
 print("the button gets another key")

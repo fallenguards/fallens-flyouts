@@ -5,6 +5,7 @@ local _, ns = ...
 -- luacheck: read globals GAMEPAD_PROMPT_DIVIDER_SLASH FRAME_ACTION_EDIT_ACTION_BAR FRAME_ACTION_CANCEL
 -- luacheck: read globals GAMEPAD_FACE_BOTTOM GetTime C_Timer FRAME_ACTION_UNBIND
 -- luacheck: read globals SetOverrideBindingClick ClearOverrideBindings HasAction PickupAction
+-- luacheck: read globals GamepadActionBarBindingUtil GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_TITLE
 
 -- The game's gamepad mode, binding an ability or moving one about (Edit
 -- Action Bar). Put onto a button that holds an ability, the new one takes its
@@ -56,6 +57,13 @@ local TEXT = {
     inMove = "The D-pad moves it to that side of the button.",
     -- the game's Unbind on a flyout's button does away with the button, and its flyout with it
     unbindFlyout = "Unbind and Remove Flyout",
+    -- a bind handed over by another addon, onto a taken button: first the question, in a box as the game's Bind to
+    -- Action Bar box, then the flyout shaped around its button before it is saved
+    askTitle = GAMEPAD_EDIT_FRAME_BIND_INFO_FRAME_TITLE or "Bind to Action Bar",
+    ask = "Make a flyout with both, or swap out %s?",
+    make = "Make Flyout",
+    save = "Save",
+    askMove = "The D-pad moves %s to that side of the button.",
 }
 G.TEXT, G.KEY = TEXT, KEY_ADD
 
@@ -101,6 +109,16 @@ local FIND_AFTER = 0.3
 -- our hint bar, made by the game's own maker; false when that failed
 local legend, holder
 local prompts = {}
+-- An offer made outside the game's dialog, for a bind another addon handed over (FallensFlyoutsAPI.PadBind): the
+-- frame that is up while it stands (it dims the screen, as the game's dialog does), whose own buttons the pad's
+-- answer it; and whether a bind is being placed now. Its box asks first; the hint over the flyout's picture after.
+local asking, handing = nil, false
+local askBox, askHint
+-- The game's Bind to Action Bar box (ActionBarEditFrame.xml): its size and place, how far down its words stand, the
+-- size of its ability icon, and how dark the screen is behind it.
+local BOX_W, BOX_H, BOX_Y, BOX_TEXT_Y, BOX_ICON, BOX_DIM = 485, 180, 75, -50, 40, 0.75
+-- the two icons in the box: how far down, how far each stands from the middle, and the room their names may take
+local BOX_ICON_Y, BOX_ICON_X, BOX_NAME_W = -82, 80, 200
 
 local function Same(a, b) return a ~= nil and b ~= nil and a.kind == b.kind and a.id == b.id end
 
@@ -223,8 +241,9 @@ local function NoPicture()
 end
 -- `where`: a button to stand around (in place), or a box to stand under. `flyout`: the one drawn, nil
 -- for one not made yet; `lead`: what its button holds; `marked`: an icon's place; `button`: the bar
--- button a flyout not made yet will be on, whose cross says how it will pick.
-local function Picture(where, flyout, lead, entries, marked, button)
+-- button a flyout not made yet will be on, whose cross says how it will pick. `look`: the plate and the cross
+-- as they are to be once saved ({ plate = , faces = }), where they differ from the flyout's own.
+local function Picture(where, flyout, lead, entries, marked, button, look)
     -- only a flyout that will stand around its button is drawn so
     if not holder or not F.Around() or (flyout and flyout.side) then return NoPicture() end
     local v = View()
@@ -245,8 +264,15 @@ local function Picture(where, flyout, lead, entries, marked, button)
         v:SetPoint("TOP", where.box, "BOTTOM", 0, -VIEW_DOWN)
     end
     v.around = where.button
-    Art.LayDisc(v.plate, v, F.Plate() and radius or nil)
-    local faces = F.Faces(flyout or { cross = true, host = button and button:GetName() or "" })
+    local plate = F.Plate()
+    if look and look.plate ~= nil then plate = look.plate end
+    Art.LayDisc(v.plate, v, plate and radius or nil)
+    local faces
+    if look and look.faces ~= nil then
+        faces = look.faces
+    else
+        faces = F.Faces(flyout or { cross = true, host = button and button:GetName() or "" })
+    end
     local pads = F.RingPads(entries, faces)
     local hub = v.tokens[0]
     hub:ClearAllPoints()
@@ -367,6 +393,114 @@ local function Show(frame, moving, done)
     Up(frame, bar)
 end
 
+-- The box that asks, made of the game's own Bind to Action Bar box: its border, its title box and glow, its words
+-- in white, and under them the two abilities, the one on the button first. A piece whose template this client
+-- lacks is left out.
+local function Part(parent, template)
+    local ok, frame = pcall(CreateFrame, "Frame", nil, parent, template)
+    return ok and frame or nil
+end
+local function AskBox()
+    if askBox then return askBox end
+    askBox = CreateFrame("Frame", nil, asking)
+    askBox:SetFrameStrata("DIALOG")
+    askBox:SetSize(BOX_W, BOX_H)
+    askBox:SetPoint("CENTER", UIParent, "CENTER", 0, BOX_Y)
+    local border = Part(askBox, "DialogBorderTemplate")
+    if border then border:SetAllPoints(askBox) end
+    local glow = Part(askBox, "DialogFrameGlowTemplate")
+    if glow then
+        glow:SetPoint("TOPLEFT", askBox, "TOPLEFT", -6, 6)
+        glow:SetPoint("BOTTOMRIGHT", askBox, "BOTTOMRIGHT", 6, -6)
+    end
+    local title = Part(askBox, "GamepadActionBarEditFrameInfoFrameTitleBoxTemplate")
+    if title and title.TitleText then
+        title:SetPoint("CENTER", askBox, "TOP", 0, -7)
+        title.Title = TEXT.askTitle
+        if title.OnLoad then title:OnLoad() else title.TitleText:SetText(TEXT.askTitle) end
+        askBox.title = title.TitleText
+    else
+        askBox.title = askBox:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge2")
+        askBox.title:SetPoint("CENTER", askBox, "TOP", 0, -7)
+        askBox.title:SetText(TEXT.askTitle)
+    end
+    askBox.text = askBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    askBox.text:SetPoint("TOP", askBox, "TOP", 0, BOX_TEXT_Y)
+    askBox.text:SetWidth(BOX_W - 40)
+    for i, side in ipairs({ -1, 1 }) do
+        local icon = askBox:CreateTexture(nil, "OVERLAY")
+        icon:SetSize(BOX_ICON, BOX_ICON)
+        icon:SetPoint("TOP", askBox, "TOP", side * BOX_ICON_X, BOX_ICON_Y)
+        local name = askBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        name:SetPoint("TOP", icon, "BOTTOM", 0, -6)
+        name:SetWidth(BOX_NAME_W)
+        askBox[i == 1 and "oldIcon" or "newIcon"], askBox[i == 1 and "oldName" or "newName"] = icon, name
+    end
+    return askBox
+end
+
+-- The offer made outside the game's dialog, in two steps. First a box as the game's own asks whether to make a flyout
+-- of the two or leave the swap as the game made it (A or B), the screen dimmed behind it. Then the flyout as it will
+-- be, around the bar button itself as the flyout editor draws it, with the new one marked: the D-pad moves it, A
+-- swaps the pad's crosses, X shows or hides the round background, Y saves it all, and B leaves the swap after all.
+local function AskDraw()
+    local o, bar = offer, Legend()
+    local button = o and Live(o.slot)
+    if not (bar and button and button:IsVisible()) then return false end
+    local box = AskBox()
+    if prompts.plate then prompts.plate:Hide() end
+    if prompts.icon then prompts.icon:Hide() end
+    Veil(nil)
+    bar:ApplyDefaultPromptPositioning()
+    bar:ClearAllPoints()
+    if o.step == "ask" then
+        NoPicture()
+        if askHint then askHint:Hide() end
+        box.text:SetText(TEXT.ask:format(F.Name(o.old) or ""))
+        box.oldIcon:SetTexture(F.Icon(o.old))
+        box.oldName:SetText(F.Name(o.old) or "")
+        box.newIcon:SetTexture(F.Icon(o.new))
+        box.newName:SetText(F.Name(o.new) or "")
+        box:Show()
+        prompts.add:Show()
+        prompts.add:SetPromptText(TEXT.make)
+        prompts.left:Hide()
+        prompts.edit:Hide()
+        prompts.back:Show()
+        prompts.back:SetPromptText(TEXT.swap)
+        -- under the box, where the game's own box has its hint bar
+        bar:SetPoint("TOPLEFT", box, "BOTTOMLEFT")
+    else
+        if not Picture({ button = button }, Led(o.button, o.old), o.old, o.entries, o.mark, button, o.look) then
+            return false
+        end
+        box:Hide()
+        prompts.add:Show()
+        prompts.add:SetPromptText(o.look.faces and TEXT.dpad or TEXT.faces)
+        prompts.left:Show()
+        prompts.left:SetPromptText(o.look.plate and TEXT.plateOff or TEXT.plateOn)
+        prompts.edit:Show()
+        prompts.edit:SetPromptText(TEXT.save)
+        prompts.back:Show()
+        prompts.back:SetPromptText(FRAME_ACTION_CANCEL or TEXT.cancel)
+        bar:SetPoint("BOTTOM", view, "TOP", 0, EDIT_GAP)
+        if not askHint then askHint = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge") end
+        askHint:ClearAllPoints()
+        askHint:SetPoint("BOTTOM", bar, "TOP", 0, EDIT_GAP)
+        askHint:SetText(TEXT.askMove:format(F.Name(o.new) or "") .. "\n" .. TEXT.editRing)
+        askHint:Show()
+    end
+    bar:Show()
+    holder:Show()
+    return true
+end
+
+-- the offer's picture and hint bar afresh, wherever the offer stands
+local function Redraw(moving, done)
+    if asking and asking:IsShown() then return AskDraw() end
+    if watched then Show(watched, moving, done) end
+end
+
 -- The pieces of the game's box that speak of binding an ability: its title, its instruction, and the
 -- ability's name and icon. Only looked up; none of the box's fields is written.
 local function Theirs(frame)
@@ -466,9 +600,22 @@ local function ShowPicked(frame)
     end
 end
 
+-- The offer made outside the game's dialog put away: the pad's buttons are the game's again, and the flyouts look
+-- for their buttons once more, as when the game's dialog goes.
+local function AskClose()
+    if not (asking and asking:IsShown()) then return end
+    if not InCombatLockdown() then ClearOverrideBindings(asking) end
+    asking:Hide()
+    ns.Log("pad bind: the offer at the button is put away")
+    F.Moved()
+    C_Timer.After(FIND_AFTER, F.Follow)
+end
+
 local function Hide()
     if watched then Cover(watched, false) end
     Veil(nil)
+    AskClose()
+    if askHint then askHint:Hide() end
     if holder then holder:Hide() end
 end
 
@@ -482,7 +629,7 @@ function G.Plate()
     if InCombatLockdown() or not (offer or latest) then return false end
     if not F.SetPlate(not F.Plate()) then return false end
     ns.Log(("pad bind: the plate behind such flyouts is now %s"):format(F.Plate() and "shown" or "hidden"))
-    if watched then Show(watched, false, latest ~= nil) end
+    Redraw(false, latest ~= nil)
     return true
 end
 
@@ -816,7 +963,7 @@ function G.Swap()
     if not ok then return false end
     ns.Log(("pad bind: the flyout on %s now picks with the %s first"):format(tostring(flyout.host),
         F.Faces(flyout) and "face buttons" or "D-pad"))
-    if watched then Show(watched, G.moving == true, true) end
+    Redraw(G.moving == true, true)
     return true
 end
 
@@ -825,9 +972,10 @@ function G.Stack()
     local o = offer
     if not o or InCombatLockdown() then return false end
     offer = nil
-    -- placed over the new one, which comes off onto the cursor and is let go
+    -- placed over the new one, which comes off onto the cursor and is let go; a bind handed over by another addon
+    -- knows the old one only as what the button held
     ClearCursor()
-    o.oldFn(unpack(o.oldParams))
+    if o.oldFn then o.oldFn(unpack(o.oldParams)) else F.Pickup(o.old) end
     if GetCursorInfo() then PlaceAction(o.slot) end
     ClearCursor()
     if not Same(Bars.ActionAt(o.slot), o.old) then
@@ -847,7 +995,7 @@ function G.Stack()
         tostring(o.old.id), o.button and o.button:GetName() or "a button to be found"))
     -- the dialog is still up: the bar now names the button that ends it, and the one that swaps the picks
     latest, latestSlot, G.moving = flyout, o.slot, o.moving
-    if watched then Show(watched, o.moving, true) end
+    Redraw(o.moving, true)
     return true
 end
 
@@ -855,6 +1003,192 @@ end
 local function Skip(why)
     ns.Log("pad bind: no offer: " .. why)
     return Clear()
+end
+
+-- The pad's buttons while an offer stands outside the game's dialog: the face buttons as its hint bar names them,
+-- the D-pad to move the new icon about, and Escape to leave it as B does.
+local ASK_KEYS = { { key = KEY_ADD, act = "add" }, { key = KEY_LEFT, act = "plate" }, { key = KEY_EDIT, act = "save" },
+    { key = KEY_BACK, act = "cancel" }, { key = "ESCAPE", act = "cancel" },
+    { key = "PADDUP", act = "side", side = 1 }, { key = "PADDRIGHT", act = "side", side = 2 },
+    { key = "PADDDOWN", act = "side", side = 3 }, { key = "PADDLEFT", act = "side", side = 4 } }
+local ASK_NAME = "FallensFlyoutsPadAsk"
+
+-- The new icon to that side of the button, in the picture only: as the flyout editor's D-pad moves an icon (an icon
+-- standing there takes its place; its own side again is a ring further out). Saved, the flyout gets the same.
+local function Move(o, side)
+    local spots = F.Spots(o.entries)
+    local at, to = spots[o.mark], side
+    if (at - 1) % RING_SIDES + 1 == to then
+        to = at + RING_SIDES
+        if to > F.SPOTS then to = side end
+    end
+    for k, entry in ipairs(o.entries) do
+        entry.spot = spots[k]
+        if k ~= o.mark and spots[k] == to then entry.spot = at end
+    end
+    o.entries[o.mark].spot, o.spot = to, to
+end
+
+-- Y: the old ability back on its button and the new one in its flyout, where it was put, with the cross and the
+-- background chosen. Nothing changed until now, so B before this leaves the swap as the game made it.
+local function Save()
+    local o = offer
+    if not o then return Clear() end
+    if not G.Stack() then return false end
+    local flyout = latest
+    if flyout and o.spot then
+        for i, entry in ipairs(flyout.entries) do
+            if Same(entry, o.new) then
+                F.Place(flyout, i, o.spot)
+                break
+            end
+        end
+    end
+    if flyout and o.look.faces ~= F.Faces(flyout) then F.SetFace(flyout, o.look.faces) end
+    if o.look.plate ~= F.Plate() then F.SetPlate(o.look.plate) end
+    ns.Log(("pad bind: saved on slot %d: spot %s, picks with the %s, background %s"):format(o.slot,
+        tostring(o.spot or "as it came"), o.look.faces and "face buttons" or "D-pad",
+        o.look.plate and "shown" or "hidden"))
+    Clear()
+    return true
+end
+
+-- one press while that offer stands
+function G.Answer(act, side)
+    if not (asking and asking:IsShown()) or InCombatLockdown() then return false end
+    local o = offer
+    ns.Log(("pad bind: %s at the button while %s"):format(act == "side" and "side " .. tostring(side) or act,
+        not o and "nothing is offered" or o.step == "ask" and "it asks" or "the flyout is shaped"))
+    if not o or act == "cancel" then
+        Clear()
+        return true
+    end
+    if o.step == "ask" then
+        if act ~= "add" then return false end
+        o.step = "shape"
+        -- a flyout that will not stand around its button has nothing to shape here: made as it is
+        if AskDraw() then return true end
+        return Save()
+    end
+    if act == "save" then return Save() end
+    if act == "add" then
+        o.look.faces = not o.look.faces
+    elseif act == "plate" then
+        o.look.plate = not o.look.plate
+    elseif act == "side" then
+        Move(o, side)
+    end
+    AskDraw()
+    return true
+end
+
+-- While it stands: it ends when its button is out of view for a while (another page of the bar, the pad's bars
+-- put away), or when the game's dialog comes up. A fight's beginning ends it too (the events at the end).
+local function AskWatch(self, elapsed)
+    self.since = (self.since or 0) + elapsed
+    if self.since < EDIT_LOOK then return end
+    local waited = self.since
+    self.since = 0
+    if InCombatLockdown() then return end
+    if not offer or (watched and watched:IsShown()) then return Clear() end
+    local button = Live(offer.slot)
+    self.unseen = button and button:IsVisible() and 0 or (self.unseen or 0) + waited
+    if self.unseen > EDIT_UNSEEN then return Clear() end
+end
+
+-- The offer at the button put up, the screen dimmed behind it as the game's dialog dims it, and the pad's buttons
+-- given to it.
+local function Ask()
+    if not asking then
+        asking = CreateFrame("Frame", ASK_NAME, UIParent)
+        asking:Hide()
+        asking:SetFrameStrata("HIGH")
+        asking:SetAllPoints(UIParent)
+        local dim = asking:CreateTexture(nil, "BACKGROUND")
+        dim:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -6, 6)
+        dim:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", 6, -6)
+        dim:SetColorTexture(0, 0, 0, BOX_DIM)
+        asking.dim = dim
+        asking:SetScript("OnUpdate", AskWatch)
+        for _, bind in ipairs(ASK_KEYS) do
+            local button = CreateFrame("Button", ASK_NAME .. bind.key, asking)
+            button:RegisterForClicks("AnyDown")
+            -- on the press only
+            button:SetScript("OnClick", function(_, _, down)
+                if down == false then return end
+                xpcall(G.Answer, geterrorhandler(), bind.act, bind.side)
+            end)
+        end
+    end
+    asking.since, asking.unseen = 0, 0
+    asking:Show()
+    if not AskDraw() then
+        asking:Hide()
+        return false
+    end
+    for _, bind in ipairs(ASK_KEYS) do SetOverrideBindingClick(asking, true, bind.key, ASK_NAME .. bind.key) end
+    return true
+end
+function G.Asking() return asking end
+function G.AskBox() return askBox, askHint end
+
+-- A bind from another addon's Bind to Action Bar (GamepadActionBarBindingUtil, no dialog): offer here.
+-- Returns whether placed here, and the frame owning the pad's face buttons and D-pad while offered.
+function G.Handed(slot, pickup, ...)
+    local util = GamepadActionBarBindingUtil
+    if InCombatLockdown() or type(slot) ~= "number" or type(pickup) ~= "function"
+        or not (util and util.AssignActionToGamepadStandardSlot) then
+        return false
+    end
+    -- an empty button, or one holding what no flyout holds, is the caller's to bind as ever
+    local old = Bars.ActionAt(slot)
+    if not old then return false end
+    handing = true
+    local ok, placed = pcall(util.AssignActionToGamepadStandardSlot, slot, pickup, ...)
+    handing = false
+    if not ok then
+        geterrorhandler()(placed)
+        return true
+    end
+    ns.Log(("pad bind: a bind handed over for slot %d, which held %s:%s; the game's utility %s it"):format(slot,
+        old.kind, tostring(old.id), placed and "placed" or "refused"))
+    if not placed then return true end
+    local new = Bars.ActionAt(slot)
+    if not new then return true, Skip("what was placed is no spell, item or macro") end
+    if Same(old, new) then return true, Skip("the same ability") end
+    local button = Live(slot)
+    if not Fits(button, old, new) then return true, Skip("the flyout is full") end
+    Clear()
+    offer = { slot = slot, button = button, old = old, new = new, step = "ask" }
+    -- the flyout as it would be, its icons copied so that moving one in the picture moves nothing yet, the new one
+    -- marked; and the plate and the cross as they stand
+    local flyout, entries = WouldBe(offer)
+    offer.entries = {}
+    for i, entry in ipairs(entries) do
+        local copy = {}
+        for k, v in pairs(entry) do copy[k] = v end
+        offer.entries[i] = copy
+        if Same(entry, new) then offer.mark = i end
+    end
+    local host = button and button:GetName() or ""
+    offer.look = { plate = F.Plate(), faces = F.Faces(flyout or { cross = true, host = host }) }
+    local shown = Ask()
+    ns.Log(("pad bind: offer at the button on slot %d (%s): keep %s:%s, add %s:%s; %s"):format(slot,
+        button and button:GetName() or "no button of it up", old.kind, tostring(old.id), new.kind, tostring(new.id),
+        shown and "drawn" or "NOT DRAWN, the button is out of view"))
+    if not shown then
+        offer = nil
+        return true
+    end
+    return true, asking
+end
+
+-- For other addons: put onto a gamepad bar slot as the game's placement utility would (see G.Handed).
+FallensFlyoutsAPI = FallensFlyoutsAPI or {}
+function FallensFlyoutsAPI.PadBind(slot, pickup, ...)
+    local ok, placed, frame = xpcall(G.Handed, geterrorhandler(), slot, pickup, ...)
+    if not ok then return false end
+    return placed == true, frame
 end
 
 -- The dialog just took a press and placed what it held; `slot` is the button's.
@@ -1086,6 +1420,9 @@ function G.Offer() return offer end
 function G.Bar() return legend or nil, prompts end
 
 ns.OnStart(function() G.Install(GamepadActionBarEditFrame) end)
+-- while a bind handed over is placed, and while its offer stands, the flyouts stay where they are, as they do while
+-- the game's dialog is up
+F.StillWhile(function() return handing or (asking ~= nil and asking:IsShown()) end)
 
 -- nothing on the bars changes in a fight
 local events = CreateFrame("Frame")
@@ -1094,7 +1431,11 @@ events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:SetScript("OnEvent", function(_, event)
     -- first of all the pad's buttons go back to the game: in a fight they could not
     E.Close()
-    if event == "PLAYER_REGEN_ENABLED" then return end
+    if event == "PLAYER_REGEN_ENABLED" then
+        -- an offer put away in the fight gives the pad's buttons back now
+        if asking and not asking:IsShown() then ClearOverrideBindings(asking) end
+        return
+    end
     armed = nil
     Clear()
 end)
