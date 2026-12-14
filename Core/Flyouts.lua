@@ -4,7 +4,7 @@ local _, ns = ...
 -- luacheck: read globals issecretvalue C_CVar C_Container GetMacroSpell GetMacroItem IsUsableItem geterrorhandler
 -- luacheck: read globals C_SpellBook Enum hooksecurefunc IsEquippedAction IsEquippedItem IsEquippableItem
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
--- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo
+-- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo HasAction
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
 -- luacheck: read globals RED_FONT_COLOR RANGE_INDICATOR UnitExists C_ActionBar IsActionInRange IsUsableAction
 -- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal IsControlKeyDown IsAltKeyDown IsShiftKeyDown
@@ -3614,6 +3614,8 @@ function F.Follow()
     -- `moved` says why the buttons are looked at again: "slot" for a bar slot that changed, true for anything else
     local search, change, buttons = moved ~= nil, false, nil
     local anew, walked = moved == true, false
+    -- flyouts whose ability left the bars, by no hand: removed once all are looked at
+    local gone
     moved = nil
     for _, flyout in ipairs(list) do
         local state, main = Run(flyout), flyout.main
@@ -3635,11 +3637,15 @@ function F.Follow()
                     state.lost, change = true, true
                 end
             elseif not apart and not flyout.auto and why == "off" and held ~= nil then
-                -- Button holds something else, not lifted by hand: wait for its ability; no other button takes it.
-                state.sought = why
-                if not state.lost then
-                    Tell("follow", flyout, flyout.host, nil)
-                    state.lost, change = true, true
+                if F.Gone(flyout) then
+                    gone = gone or {}
+                    gone[#gone + 1] = flyout
+                else
+                    state.sought = why
+                    if not state.lost then
+                        Tell("follow", flyout, flyout.host, nil)
+                        state.lost, change = true, true
+                    end
                 end
             elseif search or state.sought ~= why then
                 -- Finding bar buttons walks every frame: only on the first look or when the bars change.
@@ -3688,6 +3694,7 @@ function F.Follow()
             end
         end
     end
+    for _, flyout in ipairs(gone or {}) do F.GoneNow(flyout) end
     if change then return F.Apply() end
 end
 
@@ -5841,6 +5848,33 @@ function F.Apart(flyout, slot)
         if name == flyout.host or picked then apart[name] = nil end
     end
     Run(flyout).apart = apart
+end
+function F.Gone(flyout)
+    local main, at = flyout.main, flyout.at or flyout.slot
+    if not (ready and main and type(at) == "number") or flyout.auto or inHand[flyout] or InCombatLockdown() then
+        return false
+    end
+    local carried = ns.Drop and ns.Drop.Carried()
+    if carried and Same(main, carried) then return false end
+    if not HasAction(at) then return true end
+    local now = Bars.ActionAt(at)
+    if not now or Same(now, main) then return false end
+    if now.kind ~= main.kind then return true end
+    if now.kind == "macro" then return now.id ~= main.id end
+    if now.kind == "spell" then
+        local a = C_Spell.GetSpellName and C_Spell.GetSpellName(now.id)
+        local b = C_Spell.GetSpellName and C_Spell.GetSpellName(main.id)
+        local secret = issecretvalue and (issecretvalue(a) or issecretvalue(b))
+        if not secret and type(a) == "string" and a ~= "" and a == b then return false end
+    end
+    return true
+end
+-- gone: off this character's bars, and from Your Flyouts unless another character has it on its bars (F.Discard), and
+-- to no other button that holds the same ability
+function F.GoneNow(flyout)
+    ns.Log(("the slot of %s holds it no more, and no hand carries it: its flyout goes"):format(Name(flyout.main)))
+    Run(flyout).apart = Bars.Holders(flyout.main, Bars.Known() or Bars.All(true))
+    return F.Discard(flyout)
 end
 -- with its ability on no button at all, in view or not, the flyout is removed; true when it was
 function F.Discard(flyout)
