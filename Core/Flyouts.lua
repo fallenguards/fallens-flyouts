@@ -66,6 +66,8 @@ local TEXT = {
     howHeld = "%s-drag",
     remove = "%s to move it, or off the flyout to take it off.",
     removeLast = "%s to move it, or off the flyout to take it off, and the flyout with it: nothing else was added.",
+    rightShuts = "Right-click to cast it and close the flyout.",
+    leftShuts = "Left-click to cast it and close the flyout.",
     it = "It",
 }
 F.MAX, F.KEYS, F.PADS, F.CLOSE_KEYS, F.TEXT = MAX, KEYS, PADS, CLOSE_KEYS, TEXT
@@ -620,6 +622,13 @@ F.HOVER = [[
     local mine = self:GetAttribute("ffindex") or owner:GetAttribute("host-" .. self:GetName())
     -- the flyout's own word on it, else the one for every flyout (F.SetsLay)
     if not mine or owner:GetAttribute("open") == mine or not owner:GetAttribute("hover" .. mine) then return end
+    -- only with its key held as the mouse comes onto it, where one is chosen (F.Hover): a player's ask (issue 9),
+    -- "flyouts open whenever the mouse crosses their button, which happens a lot by accident"
+    local need = owner:GetAttribute("hover" .. mine)
+    if (need == "SHIFT" and not IsShiftKeyDown()) or (need == "CTRL" and not IsControlKeyDown())
+        or (need == "ALT" and not IsAltKeyDown()) then
+        return
+    end
     armed, held, picked, own = nil, nil, nil, nil
 ]] .. SHUT .. [[
     hovered = mine
@@ -1145,11 +1154,11 @@ local ENTRY_WRAP = [[
     -- the icon picked last from its flyout, cast again by the flyout's key pressed twice where that is set
     local mine = self:GetAttribute("fffly")
     if mine then owner:SetAttribute("last" .. mine, self:GetName()) end
-    -- With "Keep a flyout open after casting from it" on (the flyout's own word, else the one for every flyout:
-    -- F.Keep), the cast goes and the flyout stays open with its keys; its key held and let go after it leaves it open
-    -- too (no `picked`), and the time a flyout left open closes by itself counts from this cast (F.BEAT). Its keys are
-    -- bound afresh as at a shut, so that its key pressed again, where that casts the one picked last, casts this one.
-    if mine and owner:GetAttribute("keep" .. mine) then
+    -- Keep open after casting (F.Keep): the flyout stays open with its keys; its timer restarts (F.BEAT).
+    -- "RightCloses"/"LeftCloses": that mouse button casts and shuts; keys keep it open either way.
+    local keep = mine and owner:GetAttribute("keep" .. mine)
+    if keep and not ((keep == "RightCloses" and button == "RightButton")
+        or (keep == "LeftCloses" and button == "LeftButton")) then
         beats = 0
 ]] .. BIND .. [[
         return
@@ -1319,6 +1328,10 @@ local function EntryTip(self)
         local key = F.BarsLocked() and GetModifiedClick("PICKUPACTION")
         if key and key ~= "NONE" then how = TEXT.howHeld:format(key:sub(1, 1) .. key:sub(2):lower()) end
         GameTooltip:AddLine((last and TEXT.removeLast or TEXT.remove):format(how), 0.6, 0.6, 0.6, true)
+        -- kept open after a cast, but for one click that shuts it (ENTRY_WRAP): that click is named
+        local keep = flyout and F.Keep(flyout)
+        local shuts = keep == "RightCloses" and TEXT.rightShuts or keep == "LeftCloses" and TEXT.leftShuts
+        if shuts then GameTooltip:AddLine(shuts, 0.6, 0.6, 0.6, true) end
     end
     GameTooltip:Show()
 end
@@ -3469,7 +3482,7 @@ function F.Apply()
         end
         local state = Run(flyout)
         local name = flyout.host
-        local host = not state.lost and Bars.Named(name)
+        local host = not state.lost and Bars.Named(name) or nil
         state.unit = nil
         -- On a button of Action Bar 1 that the bar turns by its page, its ability on one of the button's
         -- pages: laid on its button whichever page is in view, asleep while its own is not (no arrow, no
@@ -5033,18 +5046,25 @@ function F.WheelsLay()
 end
 
 -- Whether the mouse moved onto a flyout's bar button or its arrow opens the flyout (F.HOVER): the profile's, off
--- unless turned on, as the game's own flyouts open only on a click.
+-- unless turned on, as the game's own flyouts open only on a click. On is true, or the key that must be held as the
+-- mouse comes onto it: "SHIFT", "CTRL" or "ALT" (issue 9).
+F.HOVER_KEYS = { SHIFT = true, CTRL = true, ALT = true }
+local function HoverWord(value)
+    if value == true or F.HOVER_KEYS[value] then return value end
+    return false
+end
 function F.Hover(flyout)
     local own = F.Own(flyout, "hover")
-    if own ~= nil then return own == true end
+    if own ~= nil then return HoverWord(own) end
     local data = P.Data()
-    return data ~= nil and data.hover == true
+    return data ~= nil and HoverWord(data.hover)
 end
+-- `on`: true, false, or a key of F.HOVER_KEYS
 function F.SetHover(on)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not data then return false end
-    data.hover = on and true or nil
+    data.hover = HoverWord(on) or nil
     -- told to the secure code alone (F.ToldAlone tells why), with the time a flyout opened so stays open
     F.TellSets()
     return true
@@ -5090,17 +5110,25 @@ function F.SetBind(on)
     return true
 end
 
+-- Keep a flyout open after casting: true, or "RightCloses"/"LeftCloses" (profile, off).
+-- Told to the secure code alone (ENTRY_WRAP); keys keep it open either way.
+F.KEEP_EXCEPT = { RightCloses = true, LeftCloses = true }
+local function KeepWord(value)
+    if value == true or F.KEEP_EXCEPT[value] then return value end
+    return false
+end
 function F.Keep(flyout)
     local own = F.Own(flyout, "keep")
-    if own ~= nil then return own == true end
+    if own ~= nil then return KeepWord(own) end
     local data = P.Data()
-    return data ~= nil and data.keep == true
+    return data ~= nil and KeepWord(data.keep)
 end
+-- `on`: true, false, or a key of F.KEEP_EXCEPT
 function F.SetKeep(on)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not data then return false end
-    data.keep = on and true or nil
+    data.keep = KeepWord(on) or nil
     F.TellSets()
     return true
 end

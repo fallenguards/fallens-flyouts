@@ -1,6 +1,6 @@
 local _, ns = ...
 -- luacheck: read globals CreateFrame GameTooltip GetBindingText Settings C_Timer StaticPopup_Show InCombatLockdown
--- luacheck: read globals CANCEL
+-- luacheck: read globals CANCEL ALT_KEY CTRL_KEY SHIFT_KEY NONE_KEY NONE
 -- luacheck: globals StaticPopupDialogs
 
 -- Flyout settings: General and Flyout keybindings on the addon's page; controller-only ones on Controller.
@@ -125,6 +125,14 @@ local TEXT = {
         .. "the flyout, or its key held down, keeps it open.",
     seconds = "%d sec",
     keep = "Keep a flyout open after casting from it",
+    -- Shown only while Keep is ticked: the one click that still shuts it.
+    -- Placed with the closing settings, worded as a cast from the flyout, apart from the button's clicks.
+    keepExcept = "Except a cast by:",
+    keepExceptTip = "A cast from the open flyout by this click closes it as usual. Its icons' keys keep it open either "
+        .. "way.",
+    keepNone = "None",
+    keepRight = "Right-click",
+    keepLeft = "Left-click",
     keepTip = "Casting from an open flyout leaves it open, so you can cast several in a row. Its keybind, a click on "
         .. "its button, or Escape closes it, as do the other closing settings that are on.",
     away = "Click elsewhere to shut a flyout",
@@ -141,6 +149,12 @@ local TEXT = {
     hover = "Open a flyout on mouseover",
     hoverTip = "Moving the mouse onto a flyout's bar button or its arrow opens the flyout. Opened this way, it "
         .. "closes when the mouse leaves it and its button. Click the button to keep it open.",
+    -- A player's ask (issue 9): "an option to open on mouseover only while a modifier (Shift, say) is held as the
+    -- mouse enters the button". Beside the box, there only while it is ticked; the keys as the game's own options
+    -- name them (its Self Cast Key).
+    hoverWith = "Only while holding:",
+    hoverWithTip = "A flyout opens on mouseover only while this key is held as the mouse moves onto its button. With "
+        .. "None it opens any time.",
     -- Under the box it depends on, and disabled while that one is off.
     wheel = "Scroll on its button to change the ability shown",
     wheelTip = "With the mouse on a flyout's bar button, the mouse wheel changes the ability the button shows to the "
@@ -503,8 +517,19 @@ function A.Boxes()
     end
     w.away:SetChecked(F.Away())
     w.other:SetChecked(F.Other())
-    w.hover:SetChecked(F.Hover())
-    w.keep:SetChecked(F.Keep())
+    w.hover:SetChecked(F.Hover() and true or false)
+    if w.hoverWith then
+        w.hoverWith:SetShown(F.Hover() and true or false)
+        w.hoverWith.label:SetShown(F.Hover() and true or false)
+        w.hoverWith:GenerateMenu()
+        A.LayClosing()
+    end
+    w.keep:SetChecked(F.Keep() and true or false)
+    if w.keepExcept then
+        w.keepExcept:SetShown(F.Keep() and true or false)
+        w.keepExcept.label:SetShown(F.Keep() and true or false)
+        w.keepExcept:GenerateMenu()
+    end
     w.hints:SetChecked(ns.Profiles.Hints())
     -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked
     local timed = F.CloseAfter() ~= nil
@@ -856,7 +881,37 @@ end
 function A.Hover(on)
     local ok, why = F.SetHover(on)
     if not ok and why then ns.Warn(why) end
-    Shows("hover", F.Hover())
+    Shows("hover", F.Hover() and true or false)
+    A.Boxes()
+end
+-- The rows of "Opening and closing a flyout" under the mouseover box stand lower by its choice's line while that is
+-- shown (A.Build's Under), and close up under the box again while it is not: no room kept for what is not there.
+function A.LayClosing()
+    local w = W
+    if not (w.cells and w.hoverWith) then return end
+    local down = w.hoverWith:IsShown() and (w.hoverWith.row:GetHeight() or 0) or 0
+    for _, cell in ipairs(w.cells) do
+        if cell.group == 2 and cell.row > 1 then
+            cell.box:ClearAllPoints()
+            cell.box:SetPoint("TOPLEFT", cell.head, "BOTTOMLEFT", cell.column == 1 and 0 or w.cellSecond,
+                -GAP - (cell.row - 1) * w.cellStep - down)
+        end
+    end
+    if ns.ProfileUI and ns.ProfileUI.Fit and panel and panel.arrange then ns.ProfileUI.Fit() end
+end
+-- the key a mouseover wants held (F.HOVER_KEYS), or none (true), as the game's own options list such keys
+function A.HoverKeys()
+    return { { "ALT", ALT_KEY or "Alt Key" }, { "CTRL", CTRL_KEY or "Ctrl Key" }, { "SHIFT", SHIFT_KEY or "Shift Key" },
+        { true, NONE_KEY or NONE or "None" } }
+end
+function A.FillHoverWith(_, root)
+    for _, choice in ipairs(A.HoverKeys()) do
+        root:CreateRadio(choice[2], function(value) return F.Hover() == value end, function(value)
+            local ok, why = F.SetHover(value)
+            if not ok and why then ns.Warn(why) end
+            A.Boxes()
+        end, choice[1])
+    end
 end
 
 -- the mouse wheel on a flyout's bar button changes the ability it shows, or does nothing there
@@ -870,7 +925,21 @@ end
 function A.Keep(on)
     local ok, why = F.SetKeep(on)
     if not ok and why then ns.Warn(why) end
-    Shows("keep", F.Keep())
+    Shows("keep", F.Keep() and true or false)
+    A.Boxes()
+end
+-- the one click that shuts a kept-open flyout all the same (F.KEEP_EXCEPT), or none (true)
+function A.KeepChoices()
+    return { { true, TEXT.keepNone }, { "RightCloses", TEXT.keepRight }, { "LeftCloses", TEXT.keepLeft } }
+end
+function A.FillKeepExcept(_, root)
+    for _, choice in ipairs(A.KeepChoices()) do
+        root:CreateRadio(choice[2], function(value) return F.Keep() == value end, function(value)
+            local ok, why = F.SetKeep(value)
+            if not ok and why then ns.Warn(why) end
+            A.Boxes()
+        end, choice[1])
+    end
 end
 
 -- the icons of an open flyout take keys, or only the mouse and a controller's buttons pick them: the rows of keys go
@@ -1082,12 +1151,15 @@ function A.Build(page, above, scrolled)
         local group = groups[cell.group]
         -- a heading after the first stands under the last row of the group before it, at the same edge
         if not group.head then group.head = Head(holder, group.text, groups[cell.group - 1].last, -GAP * 2.5) end
+        cell.head = group.head
         cell.box:ClearAllPoints()
         cell.box:SetPoint("TOPLEFT", group.head, "BOTTOMLEFT", cell.column == 1 and 0 or second,
             -GAP - (cell.row - 1) * step)
         if cell.column == 1 then group.last = cell.box end
     end
     w.closing = groups[2].head
+    -- (laid again as a box's own choice comes and goes under it: A.LayClosing)
+    w.cells, w.cellSecond, w.cellStep = cells, second, step
     w.twice.warn = TEXT.twiceWarn
     -- (out of use it still shows its tip, which says why)
     if w.wheel.SetMotionScriptsWhileDisabled then w.wheel:SetMotionScriptsWhileDisabled(true) end
@@ -1100,6 +1172,13 @@ function A.Build(page, above, scrolled)
     unnamed:Hide()
     w.close:ClearAllPoints()
     w.close:SetPoint("TOPLEFT", w.closeOn, "BOTTOMLEFT", SLIDER_IN, 0)
+    -- Slider and value kept within the first column, measured at this client's text size.
+    local longest = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    longest:SetText(TEXT.seconds:format(F.WAIT_HIGH))
+    w.closeValueW = longest:GetStringWidth() or 0
+    longest:Hide()
+    local room = second - SLIDER_IN - w.closeValueW - GAP * 3
+    w.close:SetWidth(math.max(SLIDER_IN * 3, math.min(w.close:GetWidth() or room, room)))
     w.close.tip = TEXT.closeTip
     if w.close.Slider and w.close.Slider.HookScript then
         w.close.Slider.tip = TEXT.closeTip
@@ -1110,10 +1189,31 @@ function A.Build(page, above, scrolled)
     local top = page.clicksPart or {}
     w.clicks, w.clickLabels, w.clicksHead, w.each = top.clicks or {}, top.labels or {}, top.head, top.each
     w.resets = top.resets or {}
-    -- the page ends under the slider, as far down as it reaches
+    -- Sub-choices (mouseover key, keep-open closing click) sit under their boxes like the slider, equal width.
+    local CHOICE_W = 140
+    local line = w.close:GetHeight() or 0
+    local function Under(box, text, tip, fill)
+        local row = CreateFrame("Frame", nil, holder)
+        row:SetPoint("TOPLEFT", box, "BOTTOMLEFT", SLIDER_IN, 0)
+        local label = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        label:SetText(text)
+        label:SetPoint("LEFT", row, "LEFT", 0, 0)
+        local drop = CreateFrame("DropdownButton", nil, holder, "WowStyle1DropdownTemplate")
+        drop:SetWidth(CHOICE_W)
+        drop:SetPoint("LEFT", label, "RIGHT", GAP, 0)
+        drop.label, drop.tip, drop.row = label, tip, row
+        drop:HookScript("OnEnter", ShowTip)
+        drop:HookScript("OnLeave", HideTip)
+        drop:SetupMenu(fill)
+        row:SetSize(FOOT, math.max(line, drop:GetHeight() or 0))
+        return drop
+    end
+    w.hoverWith = Under(w.hover, TEXT.hoverWith, TEXT.hoverWithTip, A.FillHoverWith)
+    w.keepExcept = Under(w.keep, TEXT.keepExcept, TEXT.keepExceptTip, A.FillKeepExcept)
+    -- the page ends under the slider's line, or the kept-open choice's, as far down as either reaches
     w.foot = CreateFrame("Frame", nil, holder)
     w.foot:SetSize(FOOT, FOOT)
-    w.foot:SetPoint("TOPLEFT", w.closeOn, "BOTTOMLEFT", 0, -(w.close:GetHeight() or 0))
+    w.foot:SetPoint("TOPLEFT", w.closeOn, "BOTTOMLEFT", 0, -math.max(line, w.keepExcept.row:GetHeight() or 0))
     panel.arrange = w
     Watch()
     A.Refresh()

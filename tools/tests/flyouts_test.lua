@@ -10999,6 +10999,81 @@ do
         ("turned on, the secure code is told, with half a second for a flyout opened so (%s half passes), and the "
         .. "bar buttons are wrapped, with nothing laid out (%d)"):format(tostring(root().attrs.hoverclose), lays))
 
+    -- Only with Shift held as the mouse comes onto a button, picked beside the box on the General page, there only
+    -- while the box is ticked; and for one flyout alone in its window. A player's ask (issue 9): "an option to open on
+    -- mouseover only while a modifier (Shift, say) is held as the mouse enters the button".
+    NS.ProfileUI.Build()
+    NS.Arrange.Boxes()
+    local general = NS.ProfileUI.panel.arrange
+    local with = general.hoverWith
+    local function pick(drop, data)
+        for _, row in ipairs(drop.rows) do
+            if row.data == data then row.pick() end
+        end
+    end
+    -- Under its box like the kept-open choice and the slider, the same width; boxes below shift with it.
+    check(with:IsShown() and with.label.text == "Only while holding:" and #with.rows == 4
+        and with.rows[1].label == "Alt Key" and with.rows[4].label == "None" and with.rows[4].on()
+        and with.row.point[2] == general.hover and with.row.point[3] == "BOTTOMLEFT"
+        and with.row.point[4] == general.keepExcept.row.point[4] and with:GetWidth() == general.keepExcept:GetWidth(),
+        "under the box, while it is ticked: Only while holding, the game's Alt, Ctrl and Shift Key, and None, picked")
+    local lowered = general.away.point[5]
+    -- the slider under "Close a flyout left open" and its value at the longest end within the first column
+    local slider = general.close
+    check(slider.point[4] + slider:GetWidth() + general.closeValueW < general.cellSecond,
+        ("the time slider and its value end before the second column (%s + %s + %s, the column at %s)"):format(
+            tostring(slider.point[4]), tostring(slider:GetWidth()), tostring(general.closeValueW),
+            tostring(general.cellSecond)))
+    pick(with, "SHIFT")
+    check(F.Hover() == "SHIFT" and root().attrs["hover" .. unitOn("ActionButton9").index] == "SHIFT"
+        and with.rows[3].on() and general.hover:GetChecked(),
+        "Shift Key picked: the setting and the secure code have it")
+    for _, fought in ipairs({ false, true }) do
+        start()
+        if fought then fight(true) end
+        mouseEnter(nine)
+        local plain = openOn()
+        mouseEnter(nil)
+        driverPass(3)
+        W.keyDown.SHIFT = true
+        mouseEnter(nine)
+        local shifted = openOn()
+        W.keyDown.SHIFT = nil
+        mouseEnter(nil)
+        driverPass(3)
+        if fought then fight(false) end
+        check(plain == "none" and shifted == "ActionButton9", ("%s the mouse onto a flyout's button opens nothing "
+            .. "(%s), and with Shift held it opens it (%s)"):format(fought and "in a fight" or "out of a fight", plain,
+            shifted))
+    end
+    -- one flyout of its own: on any time, the rest only with Shift
+    start()
+    local own = F.At("ActionButton9")
+    check(F.SetSets(own, { hover = true }) and root().attrs["hover" .. unitOn("ActionButton9").index] == true,
+        "one flyout on any time in its window, the rest still only with Shift")
+    mouseEnter(nine)
+    local anyTime = openOn()
+    mouseEnter(nil)
+    driverPass(3)
+    mouseEnter(ten)
+    local others = openOn()
+    mouseEnter(nil)
+    driverPass(3)
+    check(anyTime == "ActionButton9" and others == "none", ("its own opens with no key held (%s), another not (%s)")
+        :format(anyTime, others))
+    F.SetSets(own, { hover = F.DEFAULT })
+    -- unticked, the key goes with it; ticked again, None
+    general.hover.checked = false
+    general.hover.scripts.OnClick(general.hover)
+    local gone = not with:IsShown() and not F.Hover()
+    local raised = general.away.point[5]
+    general.hover.checked = true
+    general.hover.scripts.OnClick(general.hover)
+    check(raised - lowered == with.row:GetHeight() and general.away.point[5] == lowered,
+        ("the boxes under it stand lower by its line while it is shown, and close up while not (%s, %s)")
+            :format(tostring(lowered), tostring(raised)))
+    check(gone and with:IsShown() and F.Hover() == true and with.rows[4].on(),
+        "unticked, the choice of key is not shown and it is off; ticked again it opens with no key held")
     for _, fought in ipairs({ false, true }) do
         local where = fought and "in a fight" or "out of a fight"
         start()
@@ -15005,6 +15080,66 @@ do
             tostring(byKey), tostring(byMouse), tostring(shut)))
         if fight then KEEP_BIND.Fight(false) end
     end
+    -- Kept open by every click unless one closing click is picked, shown only while ticked;
+    -- that click casts and shuts, in a fight too, as the tooltips say; keys keep it open either way.
+    local function rightClick(icon)
+        click(icon, true, "RightButton")
+        click(icon, false, "RightButton")
+    end
+    local except = w.keepExcept
+    check(except:IsShown() and except.label.text == "Except a cast by:" and #except.rows == 3
+        and except.rows[1].label == "None" and except.rows[1].on() and except.row.point[2] == w.keep
+        and except.row.point[1] == "TOPLEFT" and except.row.point[3] == "BOTTOMLEFT",
+        "under the box, while it is ticked: Except a cast by, None picked")
+    flyout, unit = F.At("ActionButton9")
+    tap("9")
+    casts = #W.casts
+    rightClick(entry(unit.index, 3))
+    check(#W.casts == casts + 1 and unit.menu:IsShown(), "with None, a right-click casts and it stays open, as before")
+    tap("9")
+    for _, row in ipairs(except.rows) do
+        if row.data == "RightCloses" then row.pick() end
+    end
+    check(F.Keep() == "RightCloses" and root().attrs["keep" .. unit.index] == "RightCloses" and except.rows[2].on(),
+        "Right-click picked: the setting and the secure code have it")
+    for _, fight in ipairs({ false, true }) do
+        flyout, unit = F.At("ActionButton9")
+        if fight then KEEP_BIND.Fight(true) end
+        tap("9")
+        casts = #W.casts
+        mouse(entry(unit.index, 2))
+        tap("3")
+        local kept = #W.casts == casts + 2 and unit.menu:IsShown()
+        rightClick(entry(unit.index, 3))
+        check(kept and #W.casts == casts + 3 and not unit.menu:IsShown() and not KEEP_BIND.Icons(unit, "2"),
+            ("%s a left-click and a key keep it open, and a right-click casts and shuts it")
+                :format(fight and "in a fight" or "out of a fight"))
+        if fight then KEEP_BIND.Fight(false) end
+    end
+    flyout, unit = F.At("ActionButton9")
+    tap("9")
+    local icon = entry(unit.index, 3)
+    W.tipLines = nil
+    icon.scripts.OnEnter(icon)
+    local says = false
+    for _, line in ipairs(W.tipLines or {}) do says = says or line[1] == "Right-click to cast it and close the flyout." end
+    icon.scripts.OnLeave(icon)
+    tap("ESCAPE")
+    check(says, "an icon's tooltip says a right-click casts it and closes the flyout")
+    -- the other way round, for this flyout alone in its window: a left-click shuts it, a right-click keeps it open
+    check(F.SetSets(flyout, { keep = "LeftCloses" }) and root().attrs["keep" .. unit.index] == "LeftCloses",
+        "for this flyout alone, a left-click shuts it")
+    tap("9")
+    casts = #W.casts
+    rightClick(entry(unit.index, 3))
+    local stays = unit.menu:IsShown()
+    mouse(entry(unit.index, 2))
+    check(stays and #W.casts == casts + 2 and not unit.menu:IsShown(), "a right-click keeps it open, a left-click "
+        .. "casts and shuts it")
+    F.SetSets(flyout, { keep = F.DEFAULT })
+    for _, row in ipairs(except.rows) do
+        if row.data == true then row.pick() end
+    end
     -- its key held: a cast while it is down, and let go, it stays open
     flyout, unit = F.At("ActionButton9")
     press("9")
@@ -15039,7 +15174,8 @@ do
     F.SetSets(flyout, { keep = F.DEFAULT })
     w.keep.checked = false
     w.keep.scripts.OnClick(w.keep)
-    check(not F.Keep() and root().attrs["keep" .. unit.index] == nil, "unticked, it is off again")
+    check(not F.Keep() and root().attrs["keep" .. unit.index] == nil and not w.keepExcept:IsShown(),
+        "unticked, it is off again, and the click that shuts it is not shown")
 end
 
 print("with \"Automatically keybind flyouts\" off, an open flyout's icons take no keys, a controller's buttons still "

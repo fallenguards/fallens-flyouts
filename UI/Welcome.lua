@@ -376,10 +376,10 @@ function W.Sync()
     for _, drop in pairs(frame.clicks) do drop:GenerateMenu() end
     ns.Arrange.ResetsOf(frame.resets)
     frame.last:SetChecked(F.ShowLast())
-    frame.hover:SetChecked(F.Hover())
+    frame.hover:SetChecked(F.Hover() and true or false)
     frame.away:SetChecked(F.Away())
     frame.other:SetChecked(F.Other())
-    frame.keep:SetChecked(F.Keep())
+    frame.keep:SetChecked(F.Keep() and true or false)
     -- a flyout left open: its box, and its slider at the time kept for it, to be moved only with the box ticked
     local timed = F.CloseAfter() ~= nil
     frame.waitOn:SetChecked(timed)

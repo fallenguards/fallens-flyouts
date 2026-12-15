@@ -1,5 +1,5 @@
 local _, ns = ...
--- luacheck: read globals UIParent CreateFrame InCombatLockdown issecretvalue Enum
+-- luacheck: read globals UIParent CreateFrame InCombatLockdown issecretvalue Enum ALT_KEY CTRL_KEY SHIFT_KEY
 -- luacheck: read globals IconSelectorPopupFrameTemplateMixin IconSelectorPopupFrameIconFilterTypes
 -- luacheck: read globals ValidIconSelectorCursorTypes C_XMLUtil
 -- luacheck: read globals IconDataProviderMixin IconDataProviderExtraType CreateAndInitFromMixin GenerateClosure
@@ -122,6 +122,8 @@ local TEXT = {
     -- each of the settings the settings page has for every flyout: its words here, and its choices' words where they
     -- are not on and off
     hover = "On mouseover:",
+    -- on only with a key held (issue 9): the key as the game's own options name it
+    hoverWith = "Only with %s",
     twice = "Its key again:",
     twiceShuts = "Shuts it",
     twiceLast = "Casts the last used",
@@ -129,6 +131,9 @@ local TEXT = {
     keep = "Casting from it:",
     keepShuts = "Shuts it",
     keepOpen = "Keeps it open",
+    -- open but for one click that shuts it all the same (issue 8)
+    keepRight = "Keeps it open, a right-click shuts it",
+    keepLeft = "Keeps it open, a left-click shuts it",
     bind = "Automatic keybinds:",
     -- why its icons' keys are out of use (KeysFill)
     keysOff = "Off while \"Automatic keybinds\" is off for this flyout.",
@@ -738,8 +743,10 @@ local function ClickSpec(key, row, choices)
         every = function() return F.Click(nil, key) end }
 end
 local SET_SPECS = {
-    { key = "hover", part = 1, row = 1, words = TEXT.hover, choices = Choices(), page = "hover",
-        every = function() return F.Hover() end },
+    { key = "hover", part = 1, row = 1, words = TEXT.hover, page = "hover", every = function() return F.Hover() end,
+        choices = { { true, TEXT.on }, { "ALT", TEXT.hoverWith:format(ALT_KEY or "Alt Key") },
+            { "CTRL", TEXT.hoverWith:format(CTRL_KEY or "Ctrl Key") },
+            { "SHIFT", TEXT.hoverWith:format(SHIFT_KEY or "Shift Key") }, { false, TEXT.off } } },
     { key = "twice", part = 1, row = 3, words = TEXT.twice, page = "twice",
         choices = { { false, TEXT.twiceShuts }, { true, TEXT.twiceLast } }, every = function() return F.Twice() end },
     { key = "away", part = 2, row = 1, words = TEXT.away, choices = Choices(), page = "away",
@@ -749,7 +756,8 @@ local SET_SPECS = {
     { key = "close", part = 2, row = 3, words = TEXT.close, choices = SECONDS, page = "close",
         every = function() return F.CloseAfter() or 0 end },
     { key = "keep", part = 2, row = 4, words = TEXT.keep, page = "keep",
-        choices = { { false, TEXT.keepShuts }, { true, TEXT.keepOpen } }, every = function() return F.Keep() end },
+        choices = { { false, TEXT.keepShuts }, { true, TEXT.keepOpen }, { "RightCloses", TEXT.keepRight },
+            { "LeftCloses", TEXT.keepLeft } }, every = function() return F.Keep() end },
     { key = "size", part = 3, row = 3, words = TEXT.size, choices = Percents(50, 200, 10),
         name = "Flyout size", tip = "How large this flyout's icons are. 100% is the size of the game's own flyouts, "
             .. "150% that of the icons on the action bars.", at = TEXT.sizeAt, every = function() return F.Size() end },
