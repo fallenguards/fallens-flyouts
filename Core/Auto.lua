@@ -634,8 +634,7 @@ function A.Restyle(id, name, icon)
     return true
 end
 
--- Does away with a kind of the player's own: its macro, its flyout in the profile in use, and the kind.
--- Its flyouts in other profiles go when those are next in use.
+-- Does away with a kind of the player's own: its macro, its flyouts on every character, and the kind.
 function A.Unmix(id)
     if InCombatLockdown() then return false, TEXT.fight end
     local kind = A.Kind(id)
@@ -649,6 +648,13 @@ function A.Unmix(id)
         if mixes[i].id == id then table.remove(mixes, i) end
     end
     byId[id] = nil
+    -- its flyouts go with it, on every character: by the player's hand, here and nowhere else
+    local gone = {}
+    for _, flyout in ipairs(ns.Profiles.Library() or {}) do
+        if type(flyout) == "table" and flyout.auto == id then gone[#gone + 1] = flyout end
+    end
+    for _, flyout in ipairs(gone) do F.Forget(flyout, "kind") end
+    if #gone > 0 then F.Apply() end
     A.Refresh()
     return true
 end
@@ -682,10 +688,13 @@ function A.Refresh()
                 flyout.main.id, changed = macro, true
             end
         elseif type(flyout.auto) == "string" and flyout.auto:find("^" .. MIX .. "%d+$") then
-            -- of a kind of the player's own that is no more: the flyout goes with it
-            if not InCombatLockdown() then
-                F.Forget(flyout)
-                changed = true
+            -- Of a kind of the player's own that cannot be read here (made of kinds another client has, or its saved
+            -- word damaged): kept as it is. Only the player doing away with the kind takes its flyouts (A.Unmix);
+            -- it was deleted here, by no hand (NEVER WIPED, Core/Profiles.lua).
+            A.keptSaid = A.keptSaid or {}
+            if not A.keptSaid[flyout.auto] then
+                A.keptSaid[flyout.auto] = true
+                ns.Log(("auto: the flyout of kind %s, a kind not read here, is kept as it is"):format(flyout.auto))
             end
         elseif F.Hiding(flyout) then
             -- one made by hand: it shows what the player has of it

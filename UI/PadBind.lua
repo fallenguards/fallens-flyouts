@@ -1495,10 +1495,11 @@ function G.Install(frame)
     -- the dialog gone, the console bar is back: a flyout looks for its button again
     local function Gone()
         -- Left while it still held a flyout's ability picked up: the game sets it down on no button (its
-        -- ExitEditMode), as its Unbind does, and the flyout goes with it.
+        -- ExitEditMode), as its Unbind does, and the flyout is off these bars with it; leaving chose no deleting, so
+        -- it is kept in Your Flyouts (F.Discard's keep).
         local held = lifted
         lifted = nil
-        if held and not armed then F.Discard(held) end
+        if held and not armed then F.Discard(held, "unbind", true) end
         -- an edit asked for in the dialog begins now that the dialog is gone
         if editing and editing.inside then E.Close() end
         local next = armed
@@ -1523,7 +1524,7 @@ function G.Install(frame)
         -- the flyout is removed (set down elsewhere or put back, it is on one and stays).
         local gone = lifted
         lifted = nil
-        if gone and not armed then F.Discard(gone) end
+        if gone and not armed then F.Discard(gone, "unbind") end
         -- Back at the dialog's first step with the editor still up in it: the dialog acted on a press
         -- that was the editor's (ended by its own button, the editor is closed before the dialog hears of
         -- it). A frame of ours cannot keep the pad from it here: the editor will open after the dialog.

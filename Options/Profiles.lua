@@ -657,12 +657,13 @@ function FallensFlyouts_OnAddonCompartmentClick() ns.OpenOptions() end
 
 SLASH_FALLENSFLYOUTS1 = "/ff"
 SLASH_FALLENSFLYOUTS2 = "/flyouts"
--- /ff status: the status report in a window, ready to copy; /ff feedback: the Feedback page; anything else, the
--- settings
+-- /ff status: the status report in a window, ready to copy; /ff feedback: the Feedback page; /ff backups: the
+-- Backups page; anything else, the settings
 SlashCmdList.FALLENSFLYOUTS = function(msg)
     local word = type(msg) == "string" and msg:lower():match("^%s*(%a+)%s*$")
     if word == "status" and ns.FeedbackUI then return ns.FeedbackUI.ShowStatus() end
     if word == "feedback" and ns.FeedbackUI then return ns.FeedbackUI.Open() end
+    if word == "backups" and ns.BackupsUI then return ns.BackupsUI.Open() end
     ns.OpenOptions()
 end
 

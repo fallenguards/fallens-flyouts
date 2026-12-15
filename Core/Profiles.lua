@@ -1,6 +1,6 @@
 local _, ns = ...
 -- luacheck: read globals geterrorhandler LOCALIZED_CLASS_NAMES_MALE LOCALIZED_CLASS_NAMES_FEMALE
--- luacheck: read globals MAX_ACCOUNT_MACROS time
+-- luacheck: read globals MAX_ACCOUNT_MACROS time issecretvalue
 
 -- Your Flyouts: one account-wide list, filed under General, class or character by what each holds.
 -- Profiles hold settings only, picked per character; each flyout keeps settings of its own too.
@@ -33,6 +33,277 @@ end
 P.Copy = Copy
 
 local function Record() return db.chars[me.id] end
+
+-- Never wiped: a flyout leaves the list or the bars only by a player action listed in P.HANDS.
+-- P.Remove and P.TakenOff refuse any other cause; seen bars stay saved (P.Seen); deletes go to P.Bin.
+P.HANDS = {
+    x = "deleted from Your Flyouts or its window",
+    icons = "its icons taken out until none but its button's own was left",
+    letgo = "its ability lifted off its button by hand and let go of",
+    unbind = "unbound and removed in Edit Action Bar",
+    kind = "its kind of the player's own deleted",
+}
+local BIN_MAX, BIN_DAYS = 50, 30
+-- the flyouts (by uid) the player took off this character's bars, or deleted, this session
+local taken = {}
+-- where this character has had each of its flyouts this session (by uid), at its login and at each laying out since
+local known = {}
+-- this character's flyouts were laid out from the saved data in full
+local built = false
+local function Now() return type(time) == "function" and time() or 0 end
+local function Refused(flyout, why)
+    local main = type(flyout) == "table" and flyout.main
+    if not ns.Log then return false end
+    ns.Log(("REFUSED: the flyout of %s %s was to go by no hand of the player's (%s): it stays"):format(
+        tostring(main and main.kind), tostring(main and main.id), tostring(why)))
+    return false
+end
+-- Kept out of sight: a copy of the flyout, why it went, when, and where this character had it. The newest first, at
+-- most BIN_MAX, each for BIN_DAYS.
+-- What of a flyout is kept there: its plain words, numbers, true and false, and tables, a table met again on the way
+-- down left out (a flyout's own may lead back to it), and no frame, function or word the game keeps secret. A false is
+-- kept as false.
+local function Secret(v) return issecretvalue ~= nil and issecretvalue(v) end
+local function Keep(v, path)
+    if Secret(v) then return nil end
+    if type(v) ~= "table" then
+        local kind = type(v)
+        if kind == "string" or kind == "number" or kind == "boolean" then return v end
+        return nil
+    end
+    if type(rawget(v, 0)) == "userdata" or path[v] then return nil end
+    path[v] = true
+    local out = {}
+    for k, item in pairs(v) do
+        if not Secret(k) and (type(k) == "string" or type(k) == "number") then out[k] = Keep(item, path) end
+    end
+    path[v] = nil
+    return out
+end
+function P.Keep(v) return Keep(v, {}) end
+
+-- Bin entries and snapshots are packed to one text line (S<len>:, N;, B1/B0, T ... E), as Core/Share.lua.
+-- Smaller in the saved file and in memory; unpacked only when viewed or restored.
+local PACK_DEPTH = 24
+local function Packed(v, out, path, depth)
+    if Secret(v) then return false end
+    local kind = type(v)
+    if kind == "string" then
+        out[#out + 1] = "S" .. #v .. ":" .. v
+    elseif kind == "number" then
+        if v ~= v or v == math.huge or v == -math.huge then return false end
+        out[#out + 1] = (v % 1 == 0 and math.abs(v) < 2 ^ 53) and ("N%d;"):format(v) or ("N%.17g;"):format(v)
+    elseif kind == "boolean" then
+        out[#out + 1] = v and "B1" or "B0"
+    elseif kind == "table" then
+        if depth >= PACK_DEPTH or path[v] or type(rawget(v, 0)) == "userdata" then return false end
+        path[v] = true
+        out[#out + 1] = "T"
+        for k, item in pairs(v) do
+            local key = type(k)
+            if not Secret(k) and (key == "string" or key == "number") then
+                local mark = #out
+                if not (Packed(k, out, path, depth + 1) and Packed(item, out, path, depth + 1)) then
+                    for i = #out, mark + 1, -1 do out[i] = nil end
+                end
+            end
+        end
+        out[#out + 1] = "E"
+        path[v] = nil
+    else
+        return false
+    end
+    return true
+end
+function P.Pack(v)
+    local out = {}
+    if not Packed(v, out, {}, 0) then return nil end
+    return table.concat(out)
+end
+local function Unpacked(text, at, depth)
+    local tag = text:sub(at, at)
+    if tag == "S" then
+        local colon = text:find(":", at + 1, true)
+        local size = colon and tonumber(text:sub(at + 1, colon - 1))
+        if not size or size < 0 or colon + size > #text then return nil end
+        return text:sub(colon + 1, colon + size), colon + size + 1
+    elseif tag == "N" then
+        local semi = text:find(";", at + 1, true)
+        local value = semi and tonumber(text:sub(at + 1, semi - 1))
+        if not value then return nil end
+        return value, semi + 1
+    elseif tag == "B" then
+        return text:sub(at + 1, at + 1) == "1", at + 2
+    elseif tag == "T" and depth < PACK_DEPTH then
+        local out = {}
+        at = at + 1
+        while text:sub(at, at) ~= "E" do
+            local key, item
+            key, at = Unpacked(text, at, depth + 1)
+            if key == nil or type(key) == "table" or type(key) == "boolean" then return nil end
+            item, at = Unpacked(text, at, depth + 1)
+            if item == nil then return nil end
+            out[key] = item
+        end
+        return out, at + 1
+    end
+    return nil
+end
+-- the table a packed text holds; nil for one that is not whole
+function P.Unpack(text)
+    if type(text) ~= "string" then return nil end
+    local ok, value = pcall(Unpacked, text, 1, 0)
+    if ok and type(value) == "table" then return value end
+    return nil
+end
+-- Where each character has it: every one's saved place, and this one's where it stands now when it is on this
+-- character's bars (a row not laid out for this character holds another's, or none).
+local function Spots(flyout)
+    local spots, uid = {}, flyout.uid
+    if type(uid) ~= "string" then return spots end
+    for id, record in pairs(db.chars) do
+        local spot = type(record) == "table" and type(record.placed) == "table" and record.placed[uid]
+        if type(id) == "string" and type(spot) == "table" then spots[id] = Keep(spot, {}) end
+    end
+    for _, own in ipairs(list) do
+        if own == flyout and flyout.host then
+            spots[me.id] = { host = flyout.host, slot = flyout.slot, at = flyout.at }
+        end
+    end
+    return spots
+end
+-- `before`: the flyout as it was before the change that did away with it (its last icon taken out), kept instead.
+-- Each is kept packed (P.Pack): when, why, and the flyout with where each character had it.
+function P.Bin(flyout, why, before)
+    if type(flyout) ~= "table" or not db then return end
+    if type(db.bin) ~= "table" then db.bin = {} end
+    local pack = P.Pack({ flyout = before or flyout, spots = Spots(flyout) })
+    if not pack then return end
+    table.insert(db.bin, 1, { at = Now(), why = why, pack = pack })
+    for i = #db.bin, BIN_MAX + 1, -1 do db.bin[i] = nil end
+end
+-- the one kept out of sight at `i` (newest first), unpacked: { flyout, spots, why, at }, or nil
+function P.Binned(i)
+    local kept = db and type(db.bin) == "table" and db.bin[i]
+    if type(kept) ~= "table" then return nil end
+    local whole = P.Unpack(kept.pack)
+    if not (whole and type(whole.flyout) == "table") then return nil end
+    whole.why, whole.at = kept.why, kept.at
+    return whole
+end
+local function TidyBin()
+    if type(db.bin) ~= "table" then
+        db.bin = nil
+        return
+    end
+    local now = Now()
+    for i = #db.bin, 1, -1 do
+        local kept = db.bin[i]
+        local old = type(kept) == "table" and type(kept.at) == "number" and now > 0 and now - kept.at > BIN_DAYS * 86400
+        if type(kept) ~= "table" or type(kept.pack) ~= "string" or old then table.remove(db.bin, i) end
+    end
+    for i = #db.bin, BIN_MAX + 1, -1 do db.bin[i] = nil end
+end
+
+-- Snapshots at the day's first login: the newest 5, plus one 5-12 days old and one 2-6 weeks old.
+-- Kept inside the saved data: the game's one backup file is rewritten at every logout.
+local DAY, SNAP_DAILY = 86400, 5
+local function Snaps()
+    local snaps = type(db.snapshots) == "table" and db.snapshots or {}
+    db.snapshots = snaps
+    snaps.daily = type(snaps.daily) == "table" and snaps.daily or {}
+    return snaps
+end
+-- when one was taken (0 for one damaged)
+local function Taken(snap) return type(snap) == "table" and type(snap.at) == "number" and snap.at or 0 end
+-- the whole as it is now, packed (P.Pack): every flyout, where every character has each, and the kinds of the
+-- player's own; how many flyouts, to be shown without unpacking it
+local function Whole(why)
+    local chars = {}
+    for id, record in pairs(db.chars) do
+        if type(id) == "string" and type(record) == "table" and type(record.placed) == "table" then
+            chars[id] = { placed = record.placed, name = record.name }
+        end
+    end
+    local pack = P.Pack({ library = db.library, chars = chars, mixes = db.mixes })
+    return pack and { at = Now(), why = why, flyouts = #db.library, pack = pack } or nil
+end
+local function Snapshot()
+    local now = Now()
+    if now <= 0 or type(db.library) ~= "table" or #db.library == 0 then return end
+    local snaps = Snaps()
+    -- one that is not a packed one (damaged, or of a build before they were packed) is no snapshot to keep or to count
+    for i = #snaps.daily, 1, -1 do
+        local snap = snaps.daily[i]
+        if type(snap) ~= "table" or type(snap.pack) ~= "string" then table.remove(snaps.daily, i) end
+    end
+    local today = math.floor(now / DAY)
+    if math.floor(Taken(snaps.daily[1]) / DAY) == today or snaps.seen == today then return end
+    snaps.seen = today
+    local snap = Whole("day")
+    -- Nothing changed since the newest: no copy of it again, so that the five are five different days of it and
+    -- reach back further.
+    local newest = snaps.daily[1]
+    if not snap or (type(newest) == "table" and newest.pack == snap.pack) then return end
+    table.insert(snaps.daily, 1, snap)
+    local dropped = #snaps.daily > SNAP_DAILY and table.remove(snaps.daily) or nil
+    if not dropped then return end
+    -- the one leaving the newest 5 is the week's when the week's is a week older than it; the week's it replaces is
+    -- the month's when the month's is a month older than that
+    local week = type(snaps.week) == "table" and snaps.week or nil
+    if week and Taken(dropped) - Taken(week) < 7 * DAY then return end
+    snaps.week = dropped
+    local month = type(snaps.month) == "table" and snaps.month or nil
+    if week and (not month or Taken(week) - Taken(month) >= 30 * DAY) then snaps.month = week end
+end
+-- The whole as it is right before an import or a restore (`why`), in a place of its own (snapshots.before), so that
+-- what either changed can be undone, whatever the day's snapshot missed.
+function P.Before(why)
+    if not db or type(db.library) ~= "table" or #db.library == 0 then return end
+    Snaps().before = Whole(why) or Snaps().before
+end
+-- the snapshots there are, newest first: { at = time, why = "day", "import" or "restore", flyouts = how many,
+-- snapshot }
+function P.Snapshots()
+    local out, snaps = {}, db and type(db.snapshots) == "table" and db.snapshots or {}
+    local all = {}
+    for _, snap in ipairs(type(snaps.daily) == "table" and snaps.daily or {}) do all[#all + 1] = snap end
+    for _, key in ipairs({ "week", "month", "before" }) do
+        if type(snaps[key]) == "table" then all[#all + 1] = snaps[key] end
+    end
+    for _, snap in ipairs(all) do
+        if type(snap) == "table" and type(snap.pack) == "string" then
+            out[#out + 1] = { at = Taken(snap), why = snap.why or "day", flyouts = tonumber(snap.flyouts) or 0,
+                snapshot = snap }
+        end
+    end
+    -- the newest first; of two at one time, the one right before an import or a restore first
+    table.sort(out, function(x, y)
+        if x.at ~= y.at then return x.at > y.at end
+        return x.why ~= "day" and y.why == "day"
+    end)
+    return out
+end
+-- What this character has on its bars as the addon lays them out (F.Apply): each is known there from now on, and stays
+-- saved there at the logout unless the player takes it off (P.Sync). One put back on the bars after the player took it
+-- off is known there again.
+function P.Seen()
+    if not db then return end
+    P.Library()
+    for _, flyout in ipairs(list) do
+        -- One picked up to be put on a bar has no button until it is set down: where it was stays known.
+        if type(flyout.uid) == "string" and flyout.host then
+            known[flyout.uid] = { host = flyout.host, slot = flyout.slot, at = flyout.at }
+            taken[flyout.uid] = nil
+        end
+    end
+end
+-- Off this character's bars by the player's hand (true), else refused (false): it stays on them.
+function P.TakenOff(flyout, why)
+    if not P.HANDS[why] then return Refused(flyout, why) end
+    if type(flyout) == "table" and type(flyout.uid) == "string" then taken[flyout.uid] = true end
+    return true
+end
 -- the profile this character is on: its settings (and, for an older release, the flyouts it held before the list)
 local function Settings() return db.profiles[Record().profile] end
 -- A new profile. Its empty list of flyouts is for an older release of the addon, which drops a profile with none.
@@ -328,9 +599,19 @@ function P.ElsewhereOnBars(flyout)
     return false
 end
 
--- gone from the library, and so from every character's bars
-function P.Remove(flyout)
-    if type(flyout) ~= "table" then return end
+-- gone from the library, and so from every character's bars: by the player's hand only (P.HANDS), and kept out of
+-- sight (P.Bin); true when it went
+-- `before`: what it was before the change that did away with it (P.Bin)
+function P.Remove(flyout, why, before)
+    if type(flyout) ~= "table" then return false end
+    if not P.HANDS[why] then return Refused(flyout, why) end
+    -- only one of the player's flyouts: in Your Flyouts, or on these bars since the last look
+    local mine = false
+    for _, own in ipairs(db.library) do mine = mine or own == flyout end
+    for _, own in ipairs(list) do mine = mine or own == flyout end
+    if not mine then return false end
+    P.Bin(flyout, why, before)
+    if type(flyout.uid) == "string" then taken[flyout.uid] = true end
     for i = #db.library, 1, -1 do
         if db.library[i] == flyout then table.remove(db.library, i) end
     end
@@ -338,28 +619,62 @@ function P.Remove(flyout)
     for i = #list, 1, -1 do
         if list[i] == flyout then table.remove(list, i) end
     end
+    return true
 end
 
--- Where this character has each of its flyouts, kept for its next login; one taken off its bars is no longer
--- kept as placed. Read at the logout, before the game keeps the saved data.
+-- Where this character has each of its flyouts, kept for its next login. Read at the logout, before the game keeps
+-- the saved data. What was saved is kept, and over it where each was last seen on these bars this session (P.Seen)
+-- and where each stands now; a place goes only when the player took it off (P.TakenOff, P.Remove). No fault of the
+-- addon's, and no login that failed half way, saves a flyout off the bars (NEVER WIPED, above). A place whose flyout
+-- this login could not read (one kept out of sight as damaged) is kept too, for it to come back to.
 function P.Sync()
-    if not db then return end
+    -- nothing is written from a laying out that did not finish (a fault at the login): what was saved stays
+    if not (db and built) then return end
     P.Library()
     local placed = {}
-    for _, flyout in ipairs(list) do
-        if flyout.uid then placed[flyout.uid] = { host = flyout.host, slot = flyout.slot, at = flyout.at } end
+    for uid, spot in pairs(type(Record().placed) == "table" and Record().placed or {}) do
+        if type(uid) == "string" and type(spot) == "table" then placed[uid] = spot end
     end
+    for uid, spot in pairs(known) do placed[uid] = Copy(spot) end
+    for _, flyout in ipairs(list) do
+        -- one in the hand, picked up to be put on a bar, is where it was until it is set down
+        if type(flyout.uid) == "string" and flyout.host then
+            placed[flyout.uid] = { host = flyout.host, slot = flyout.slot, at = flyout.at }
+        end
+    end
+    for uid in pairs(taken) do placed[uid] = nil end
     Record().placed = placed
 end
 
 -- this character's list, laid out from the library and where it put each
 local function Build()
+    built = false
     listed = {}
+    -- A gap in the list (a fault, the saved data edited by hand) hides nothing after it: closed up, in order.
+    local keys = {}
+    for key in pairs(db.library) do
+        if type(key) == "number" then keys[#keys + 1] = key end
+    end
+    if #keys ~= #db.library then
+        table.sort(keys)
+        local rows = {}
+        for i, key in ipairs(keys) do rows[i] = db.library[key] end
+        for _, key in ipairs(keys) do db.library[key] = nil end
+        for i, row in ipairs(rows) do db.library[i] = row end
+    end
+    -- one that cannot be laid out (damaged) is kept out of sight, not dropped
     for i = #db.library, 1, -1 do
-        if not Sound(db.library[i]) then table.remove(db.library, i) end
+        if not Sound(db.library[i]) then
+            if type(db.library[i]) == "table" then P.Bin(db.library[i], "damaged") end
+            table.remove(db.library, i)
+        end
     end
     list = {}
     local placed = type(Record().placed) == "table" and Record().placed or {}
+    known = {}
+    for uid, spot in pairs(placed) do
+        if type(uid) == "string" and type(spot) == "table" then known[uid] = Copy(spot) end
+    end
     for _, flyout in ipairs(db.library) do
         listed[flyout] = true
         local spot = type(flyout.uid) == "string" and placed[flyout.uid]
@@ -372,50 +687,110 @@ local function Build()
         __index = function(_, key) return Settings()[key] end,
         __newindex = function(_, key, value) Settings()[key] = value end,
     })
-end
-
--- What a player can have made of a flyout of their own: its name, picture, tooltip, shape, controller's cross and
--- each setting of its own, as one line to tell two apart by
-local OWN_FIELDS = { "name", "icon", "tip", "tipMode", "face", "side", "run", "mid", "scope", "showLast" }
-local function Made(flyout)
-    local out = {}
-    for _, key in ipairs(OWN_FIELDS) do out[#out + 1] = tostring(flyout[key]) end
-    local sets = {}
-    for key, value in pairs(type(flyout.sets) == "table" and flyout.sets or {}) do
-        sets[#sets + 1] = tostring(key) .. "=" .. tostring(value)
-    end
-    table.sort(sets)
-    out[#out + 1] = table.concat(sets, ",")
-    return table.concat(out, "|")
-end
-
-local function OneOfEachKind()
-    local first = {}
-    for i = 1, #db.library do
-        local flyout = db.library[i]
-        local kind = type(flyout) == "table" and flyout.auto
-        if kind and first[kind] == nil then first[kind] = flyout end
-    end
-    for i = #db.library, 1, -1 do
-        local flyout = db.library[i]
-        local keep = type(flyout) == "table" and flyout.auto and first[flyout.auto]
-        if keep and keep ~= flyout and Made(keep) == Made(flyout) then
-            for _, record in pairs(db.chars) do
-                local placed = type(record) == "table" and record.placed
-                if type(placed) == "table" and flyout.uid and placed[flyout.uid] then
-                    if keep.uid and not placed[keep.uid] then placed[keep.uid] = placed[flyout.uid] end
-                    placed[flyout.uid] = nil
-                end
-            end
-            table.remove(db.library, i)
-        end
-    end
+    built = true
 end
 
 -- laid out anew from the saved data, and everything told
 function P.Reload()
     Build()
     Fire()
+end
+
+-- Two flyouts alike but for where they stand
+local PLACE = { host = true, slot = true, at = true, lost = true }
+local function Alike(a, b, depth)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    if (depth or 0) > 20 then return false end
+    for key, value in pairs(a) do
+        if not (depth == nil and PLACE[key]) and not Alike(value, b[key], (depth or 0) + 1) then return false end
+    end
+    for key, value in pairs(b) do
+        if not (depth == nil and PLACE[key]) and a[key] == nil and value ~= nil then return false end
+    end
+    return true
+end
+-- Brings back from a snapshot (P.Snapshots) or a flyout kept out of sight (db.bin): each flyout Your Flyouts has not
+-- now (by its uid), and where each character had it, on a button where that character has no flyout now (two the
+-- snapshot had on one button, one waiting there for its ability, both come back). Nothing there now is changed or
+-- taken away. `apart`: one whose uid is in Your Flyouts under another definition now (an import took it over) comes
+-- back beside it, as a flyout of its own on no bars. Gives how many flyouts came back, and how many places on bars.
+function P.Restore(snap, apart)
+    if type(snap) == "table" and type(snap.pack) == "string" then snap = P.Unpack(snap.pack) end
+    if not (db and type(snap) == "table") or P.Busy() then return 0, 0 end
+    P.Sync()
+    P.Before("restore")
+    local have = {}
+    for _, flyout in ipairs(db.library) do
+        if type(flyout) == "table" and type(flyout.uid) == "string" then have[flyout.uid] = flyout end
+    end
+    local flyouts, spots = 0, 0
+    for _, flyout in ipairs(type(snap.library) == "table" and snap.library or {}) do
+        local now = Sound(flyout) and type(flyout.uid) == "string" and have[flyout.uid]
+        local copy
+        if Sound(flyout) and type(flyout.uid) == "string" and not now then
+            copy = Copy(flyout)
+        elseif now and apart and not Alike(now, flyout) then
+            copy = Copy(flyout)
+            copy.uid = NewId()
+        end
+        if copy then
+            copy.host, copy.slot, copy.at, copy.lost = nil, nil, nil, nil
+            db.library[#db.library + 1] = copy
+            have[copy.uid], flyouts = copy, flyouts + 1
+        end
+    end
+    for id, saved in pairs(type(snap.chars) == "table" and snap.chars or {}) do
+        if type(id) == "string" and type(saved) == "table" and type(saved.placed) == "table" then
+            -- a character whose record is gone (a fault) has it again, with these places
+            if type(db.chars[id]) ~= "table" then db.chars[id] = { name = Keep(saved.name, {}) } end
+            local record = db.chars[id]
+            record.placed = type(record.placed) == "table" and record.placed or {}
+            -- the buttons that hold a flyout of this character's now, before any brought back
+            local hosts = {}
+            for _, spot in pairs(record.placed) do
+                if type(spot) == "table" and spot.host then hosts[spot.host] = true end
+            end
+            for uid, spot in pairs(saved.placed) do
+                local free = type(spot) == "table" and not (spot.host and hosts[spot.host])
+                if have[uid] and not record.placed[uid] and free then
+                    record.placed[uid] = Copy(spot)
+                    spots = spots + 1
+                    if id == me.id then taken[uid] = nil end
+                end
+            end
+        end
+    end
+    -- the kinds of the player's own it had that are gone now
+    local mixes = type(snap.mixes) == "table" and type(snap.mixes.list) == "table" and snap.mixes.list or {}
+    if #mixes > 0 then
+        if type(db.mixes) ~= "table" then db.mixes = {} end
+        if type(db.mixes.list) ~= "table" then db.mixes.list = {} end
+        local kinds = {}
+        for _, kind in ipairs(db.mixes.list) do
+            if type(kind) == "table" then kinds[kind.id] = true end
+        end
+        for _, kind in ipairs(mixes) do
+            if type(kind) == "table" and kind.id and not kinds[kind.id] then
+                db.mixes.list[#db.mixes.list + 1] = Copy(kind)
+                kinds[kind.id] = true
+            end
+        end
+    end
+    P.Reload()
+    return flyouts, spots
+end
+-- A flyout kept out of sight (db.bin, newest first), brought back as from a snapshot of it alone, where each character
+-- had it. One an import took over is in Your Flyouts still under its uid: it comes back beside that one.
+function P.Unbin(i)
+    local kept = P.Binned(i)
+    if not kept then return 0, 0 end
+    local chars, uid = {}, kept.flyout.uid
+    for id, spot in pairs(type(uid) == "string" and type(kept.spots) == "table" and kept.spots or {}) do
+        if type(spot) == "table" then chars[id] = { placed = { [uid] = spot } } end
+    end
+    local flyouts, spots = P.Restore({ library = { kept.flyout }, chars = chars }, true)
+    if flyouts > 0 then table.remove(db.bin, i) end
+    return flyouts, spots
 end
 
 -- One-time move of profiles' flyouts into the list; profiles keep theirs for older releases to read.
@@ -440,7 +815,9 @@ local function WasOn(record)
 end
 
 local function Migrate()
-    db.library = {}
+    -- Made whole first, then kept: the list is the sign that this was done, so a fault half way through leaves the
+    -- profiles' flyouts to be read again at the next login.
+    local library = {}
     local users, names, wasOn = {}, {}, {}
     for id, record in pairs(db.chars) do
         local was = type(record) == "table" and WasOn(record)
@@ -470,11 +847,12 @@ local function Migrate()
                 local copy = Copy(flyout)
                 copy.uid, copy.class, copy.owner = NewId(), class, owner
                 copy.lost = nil
-                db.library[#db.library + 1] = copy
+                library[#library + 1] = copy
                 table.insert(copies[name], copy)
             end
         end
     end
+    db.library = library
     for id, record in pairs(db.chars) do
         local mine = wasOn[id] and copies[wasOn[id]]
         if mine then
@@ -556,6 +934,10 @@ function P.Load(saved, who)
             db.profiles[name] = nil
         end
     end
+    -- the day's snapshot, of what the last logout saved, before anything of this login's touches it; one that fails
+    -- (snapshots damaged in the saved data) stops nothing
+    local snapped, fault = pcall(Snapshot)
+    if not snapped and ns.Log then ns.Log("snapshot: not taken (" .. tostring(fault) .. ")") end
     if type(db.library) ~= "table" then Migrate() end
     -- one saved with an empty realm: the name alone (after the list is made, whose places go by the old name)
     local dashed = who.name .. " - "
@@ -592,7 +974,8 @@ function P.Load(saved, who)
         end
     end
     for _, profile in pairs(db.profiles) do P.ClicksNew(profile) end
-    OneOfEachKind()
+    TidyBin()
+    -- Two of one auto kind are both kept: nothing a player has is merged with another.
     Build()
     return view
 end

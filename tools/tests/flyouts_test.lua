@@ -2,6 +2,17 @@
 --   lua tools/tests/run.lua tools/tests/flyouts_test.lua captured      (and: relookup)
 
 print("model: " .. MODEL)
+-- A case's flyouts taken off the bars for the next case, as the player would take them off: told to the saved data
+-- (NEVER WIPED keeps saved on the bars any flyout the player did not take off).
+-- (all: one at its place i, or all of them; a global, the file's locals being at the most there can be)
+function offBars(all, i)
+    for at = #all, 1, -1 do
+        if i == nil or at == i then
+            NS.Profiles.TakenOff(all[at], "x")
+            table.remove(all, at)
+        end
+    end
+end
 boot()
 flushAll()
 check(root() == nil or root().attrs.units == 0, "a fresh character has no flyout")
@@ -2405,8 +2416,9 @@ do
     for i, one in ipairs(W.subcategories or {}) do
         if one.frame == NS.ProfileUI.profiles then profilesAt = i end
     end
+    -- Keybindings and Automatic Flyouts have their own pages; Backups comes after Profiles.
     check(table.concat(names, ", ") == "General, Your Flyouts, Automatic Flyouts, Keybindings, Controller, Profiles, "
-        .. "Feedback" and profilesAt == 6, "the pages in order: " .. table.concat(names, ", "))
+        .. "Backups, Feedback" and profilesAt == 6, "the pages in order: " .. table.concat(names, ", "))
     -- each page's own: General no longer holds the keys; Keybindings holds them, under its heading at its top; Your
     -- Flyouts holds the grid and no kinds that fill themselves; Automatic Flyouts holds those, its heading first
     do
@@ -2906,7 +2918,7 @@ do
     -- the bars as they were
     local all = NS.Flyouts.List()
     for i = #all, 1, -1 do
-        if all[i].auto then table.remove(all, i) end
+        if all[i].auto then offBars(all, i) end
     end
     W.placed[9], W.placed[10] = nil, nil
     W.macros, W.items, W.bags, W.level, W.macroCount = nil, nil, nil, nil, nil
@@ -5114,7 +5126,7 @@ do
         and window.title.text == "Export flyouts" and not window.take:IsShown(),
         "Export shows the code, picked out to copy")
     window:Hide()
-    P9.Remove(kept)
+    P9.Remove(kept, "x")
     flushAll()
     check(not has(P9.Library(), kept), "a flyout deleted after the code was made")
     NS.LibraryUI.Import()
@@ -5141,6 +5153,25 @@ do
     end
     check(not window:IsShown() and back ~= nil and F9.At("ActionButton3") ~= nil,
         "Import takes it: the flyout deleted is back, on its button again")
+    -- An old code taken over a flyout changed since: what it held before is kept out of sight first (NEVER WIPED).
+    -- Taken again unchanged, nothing more.
+    back.name = "Changed since"
+    local binned = #(FallensFlyoutsDB.bin or {})
+    local function takeCode()
+        NS.LibraryUI.Import()
+        local into = NS.LibraryUI.share
+        into.box:SetText(code)
+        into.box.scripts.OnTextChanged(into.box, true)
+        into.take.scripts.OnClick(into.take)
+        flushAll()
+    end
+    takeCode()
+    local bin = FallensFlyoutsDB.bin or {}
+    check(back.name ~= "Changed since" and #bin == binned + 1 and bin[1].why == "import"
+        and NS.Profiles.Binned(1).flyout.name == "Changed since", "an old code taken over a flyout changed since: the change is kept "
+        .. "out of sight first")
+    takeCode()
+    check(#(FallensFlyoutsDB.bin or {}) == binned + 1, "the same code taken again, nothing changed: nothing more kept")
     for _, flyout in ipairs({ F9.At("ActionButton3") }) do F9.Delete(flyout) end
     flushAll()
 
@@ -5303,7 +5334,7 @@ do
     local code = Sh.Export(picked)
     for _, key in ipairs(keys) do flyout[key] = kept[key] end
     for i = #list, 1, -1 do
-        if list[i] == odd then table.remove(list, i) end
+        if list[i] == odd then offBars(list, i) end
     end
     local read = code and Sh.Read(code)
     local copy, oddCopy
@@ -6510,7 +6541,7 @@ do
     -- as before this
     local all = F9.List()
     for i = #all, 1, -1 do
-        if all[i].auto then table.remove(all, i) end
+        if all[i].auto then offBars(all, i) end
     end
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
@@ -6795,7 +6826,7 @@ do
     FallensFlyoutsDB.mixes = nil
     local all = NS.Flyouts.List()
     for i = #all, 1, -1 do
-        if all[i].auto then table.remove(all, i) end
+        if all[i].auto then offBars(all, i) end
     end
     W.macros, W.items, W.bags, W.level, W.macroCount, W.popup = nil, nil, nil, nil, nil, nil
     NS.Flyouts.Apply()
@@ -6958,7 +6989,7 @@ do
     W.guard = nil
     -- the bars as they were
     local all = F10.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[1], W.placed[2], W.placed[5], W.placed[6] = nil, nil, nil, nil
     W.base["5"], W.base["SHIFT-F"] = nil, nil
     F10.Apply()
@@ -7125,7 +7156,7 @@ do
     check(F11.At("ActionButton2") == nil and not opens("Q") and #F11.List() == 1, "the fight over, the flyout left with one is removed")
     W.guard = nil
     local all = F11.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[7] = nil
     F11.Apply()
     fire("ACTIONBAR_SLOT_CHANGED", 7)
@@ -7310,7 +7341,7 @@ do
     W.macros = nil
     fire("UPDATE_MACROS")
     local all = F12.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     F12.Apply()
     flushAll()
     check(not opens("1"), "none left behind for what follows")
@@ -7511,7 +7542,7 @@ do
         "a press on an open banner shuts it, and what is under it moves up")
     check(#W.caught == caught, "none of it raised an error")
     local all = F14.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     F14.Apply()
     flushAll()
     Arrange.Refresh()
@@ -7551,7 +7582,7 @@ do
     check(mine.way == "UP" and mine.point[3] == "TOP", "turned to open upward again, its plus is over its button again")
     empty()
     local all = NS.Flyouts.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     NS.Flyouts.Apply()
     flushAll()
     check(not opens("1"), "none left behind for what follows")
@@ -7665,7 +7696,7 @@ do
         "the fight over: laid afresh as saved: " .. table.concat(order, " "))
     W.guard = nil
     local all = F13.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     F13.Apply()
     flushAll()
     check(not opens("1"), "none left behind for what follows")
@@ -8227,7 +8258,7 @@ do
     settle()
     check(alive() and F3.At("ActionButton12") == flyout and F3.At("ActionButton10") == nil,
         "and the cursor emptied, the flyout stays where it was set down")
-    F3.Forget(flyout)
+    F3.Forget(flyout, "x")
     for slot, id in pairs({ [9] = 901, [10] = false, [12] = false }) do
         W.placed[slot] = id
         fire("ACTIONBAR_SLOT_CHANGED", slot)
@@ -8311,7 +8342,7 @@ do
     fire("PLAYER_REGEN_ENABLED")
     settle()
     check(alive() and F3.At("ActionButton9") == flyout, "and the flyout is on its button after it")
-    F3.Forget(flyout)
+    F3.Forget(flyout, "x")
     F3.Apply()
     for slot, id in pairs({ [9] = 901, [10] = false, [11] = false, [12] = false }) do
         W.placed[slot] = id
@@ -9144,7 +9175,7 @@ do
 
     -- the bars as they were
     local all = F11.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[97], W.placed[98], W.placed[99] = nil, nil, nil
     F11.Apply()
     rebound()
@@ -9237,7 +9268,7 @@ do
 
     -- the bars as they were
     local all = F12.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[2], W.placed[98], W.mounts = nil, nil, nil
     F12.Apply()
     rebound()
@@ -9349,7 +9380,7 @@ do
     check(flyout.last ~= nil and flyout.last.id == 502, "and that is saved with the flyout at logout")
     F14.SetTwice(false)
     local all = F14.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     F14.Apply()
     rebound()
     flushAll()
@@ -10226,7 +10257,7 @@ do
     check(not offered.portals and not offered.teleports and offered.food and Auto.Pick("teleports") == false
         and W.cursor == nil, "a warrior is offered neither, and /ff teleports picks nothing up")
     UnitClass = was
-    if portals then NS.Flyouts.Forget(portals) end
+    if portals then NS.Flyouts.Forget(portals, "x") end
     pcall(DeleteMacro, "Portals")
     W.macros = macros
     W.gameFlyouts, W.knownSpells, W.side = nil, nil, nil
@@ -10273,7 +10304,7 @@ do
     end
     local function forget(kind)
         local flyout = of(kind)
-        if flyout then F.Forget(flyout) end
+        if flyout then F.Forget(flyout, "x") end
         flushAll()
     end
     check(of("food") == nil and of("drink") == nil and of("bandages") == nil,
@@ -10454,7 +10485,7 @@ do
     check(lays == 0, "and the word after that, with nothing changed, lays nothing out: " .. lays)
     F.Apply = apply
     -- the bars as they were
-    F.Forget(food)
+    F.Forget(food, "x")
     W.placed[9] = false
     W.bags, W.items, W.level, W.macros = hadBags, hadItems, hadLevel, macros
     if not hadPlaced then W.placed = nil end
@@ -10473,7 +10504,7 @@ do
     W.cursor = nil
     fire("CURSOR_CHANGED")
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9] = 9801
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     F.Apply()
@@ -10511,7 +10542,7 @@ do
     SetBinding("F11", nil)
     host.GetAttribute = nil
     -- the bars as they were
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     W.cursor = nil
@@ -10652,7 +10683,7 @@ do
         fire("CURSOR_CHANGED")
         fire("ACTIONBAR_HIDEGRID")
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
         W.placed[9] = 9801
         fire("ACTIONBAR_SLOT_CHANGED", 9)
         F.Apply()
@@ -10883,7 +10914,7 @@ do
     -- as before this
     start()
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     F.Apply()
@@ -10910,7 +10941,7 @@ do
         fire("CURSOR_CHANGED")
         fire("ACTIONBAR_HIDEGRID")
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
         W.placed[9], W.placed[10] = 9801, 9811
         fire("ACTIONBAR_SLOT_CHANGED", 9)
         fire("ACTIONBAR_SLOT_CHANGED", 10)
@@ -11192,7 +11223,7 @@ do
     -- as before this
     start()
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9], W.placed[10] = false, false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     fire("ACTIONBAR_SLOT_CHANGED", 10)
@@ -11240,7 +11271,7 @@ do
     check(kept ~= nil and ids(kept) == "701 703",
         "as shipped, an item the player has none of on a button and a drink dropped on it: the flyout holds both: "
             .. ids(kept))
-    if kept then F.Forget(kept) end
+    if kept then F.Forget(kept, "x") end
     flushAll()
     -- from here on with "Hide items I have none of" turned on
     F.SetHiding(true)
@@ -11295,7 +11326,7 @@ do
     stackItem(701)
     check(#F.Full(fresh) == 2 and #W.errors == errorsBefore + 1 and W.errors[#W.errors] == "That is in the flyout already.",
         "the button's own item dropped on it is refused as ever: " .. tostring(W.errors[#W.errors]))
-    F.Forget(fresh)
+    F.Forget(fresh, "x")
     F.SetHiding(false)
     W.placed[11] = nil
     fire("ACTIONBAR_SLOT_CHANGED", 11)
@@ -11385,7 +11416,7 @@ do
     check(F.At("ActionButton10") == flyout and flyout.main.id == 9701 and ids() == "9701 9702"
         and F.At("ActionButton11") == nil and select(2, GetActionInfo(11)) == 9703,
         "its own set down on a free button: the flyout is on that one, and the other button holds the new one, plain")
-    F.Forget(flyout)
+    F.Forget(flyout, "x")
     for _, slot in ipairs({ 10, 11 }) do
         W.placed[slot] = false
         fire("ACTIONBAR_SLOT_CHANGED", slot)
@@ -11569,7 +11600,7 @@ do
         drop()
         if Move.Preview() then Move.PreviewEnd() end
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
         F.Apply()
         flushAll()
         for _, id in ipairs({ 9902, 9903, 9904 }) do stack("ActionButton9", id) end
@@ -11949,7 +11980,7 @@ do
     end
     drop()
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     F.Apply()
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
@@ -11972,7 +12003,7 @@ do
         fire("CURSOR_CHANGED")
         fire("ACTIONBAR_HIDEGRID")
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
         W.placed[9], W.placed[10] = 9801, false
         for _, slot in ipairs({ 9, 10 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
         F.Apply()
@@ -12108,7 +12139,7 @@ do
     -- does not know is answered in chat at every asking.
     check((W.asked or 0) == 0, "the game's macro conditions are asked nothing: " .. tostring(W.asked or 0))
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     F.Apply()
     for _ = 1, 4 do flushAll() end
 end
@@ -12121,7 +12152,7 @@ do
     W.cursor = nil
     fire("CURSOR_CHANGED")
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9], W.placed[10], W.placed[11], W.placed[12] = 9801, 9850, false, false
     for _, slot in ipairs({ 9, 10, 11, 12 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
     F.Apply()
@@ -12193,7 +12224,7 @@ do
     ClearCursor()
     for _ = 1, 4 do flushAll() end
     EnumerateFrames, UIParent.GetChildren = enumerate, nil
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9], W.placed[10], W.placed[11], W.placed[12] = false, false, false, false
     for _, slot in ipairs({ 9, 10, 11, 12 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
     W.cursor = nil
@@ -12211,7 +12242,7 @@ do
     W.cursor = nil
     fire("CURSOR_CHANGED")
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9], W.placed[10], W.placed[11] = 9801, 9850, false
     for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
     F.Apply()
@@ -12268,7 +12299,7 @@ do
     for _ = 1, 4 do flushAll() end
     check(F.At("ActionButton9") == flyout and not F.Lost(flyout), "its ability back on its own button, it is there again")
     EnumerateFrames = enumerate
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9], W.placed[10], W.placed[11] = false, false, false
     for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
     F.Apply()
@@ -12291,7 +12322,7 @@ do
         fire("CURSOR_CHANGED")
         fire("ACTIONBAR_HIDEGRID")
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
         W.placed[9], W.placed[10], W.placed[11] = 9801, 9850, 9860
         for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
         F.Apply()
@@ -12799,7 +12830,7 @@ do
 
     W.cursor = nil
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9], W.placed[10], W.placed[11] = false, false, false
     for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
     F.Apply()
@@ -12823,7 +12854,7 @@ do
         fire("CURSOR_CHANGED")
         fire("ACTIONBAR_HIDEGRID")
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
         W.placed[9], W.placed[10], W.placed[11] = 9801, 9850, 9860
         for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
         F.Apply()
@@ -13085,7 +13116,7 @@ do
 
     W.cursor = nil
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9], W.placed[10], W.placed[11] = false, false, false
     for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
     F.Apply()
@@ -13196,7 +13227,7 @@ do
     F.SetOther(false)
     W.cursor = nil
     all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[2], W.placed[9], W.placed[10], W.placed[11] = false, false, false, false
     for _, slot in ipairs({ 2, 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
     F.Apply()
@@ -13256,7 +13287,7 @@ do
         fire("CURSOR_CHANGED")
         fire("ACTIONBAR_HIDEGRID")
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
         W.placed[9] = 9801
         fire("ACTIONBAR_SLOT_CHANGED", 9)
         F.Apply()
@@ -13497,7 +13528,7 @@ do
     -- as before this
     start()
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     F.Apply()
@@ -13522,7 +13553,7 @@ do
     fire("ACTIONBAR_HIDEGRID")
     do
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
     end
     W.placed[9] = 9801
     fire("ACTIONBAR_SLOT_CHANGED", 9)
@@ -13696,7 +13727,7 @@ do
     F.SetShowLast(false)
     do
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
     end
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
@@ -13723,7 +13754,7 @@ do
     fire("ACTIONBAR_HIDEGRID")
     do
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
     end
     W.placed[9] = 9801
     fire("ACTIONBAR_SLOT_CHANGED", 9)
@@ -13947,7 +13978,7 @@ do
     F.SetKeyShown(false)
     do
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
     end
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
@@ -13987,7 +14018,7 @@ do
         fire("CURSOR_CHANGED")
         fire("ACTIONBAR_HIDEGRID")
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
         W.placed[9], W.placed[10], W.placed[11] = 9801, 9850, 9860
         for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
         F.Apply()
@@ -14299,7 +14330,7 @@ do
     -- as before this
     start()
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9], W.placed[10], W.placed[11] = false, false, false
     for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
     F.Apply()
@@ -14326,7 +14357,7 @@ do
         fire("CURSOR_CHANGED")
         fire("ACTIONBAR_HIDEGRID")
         local all = F.List()
-        for i = #all, 1, -1 do table.remove(all, i) end
+        offBars(all)
         W.placed[9] = 9801
         fire("ACTIONBAR_SLOT_CHANGED", 9)
         F.Apply()
@@ -14420,7 +14451,7 @@ do
     -- as before this
     start()
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     F.Apply()
@@ -14534,7 +14565,7 @@ do
     W.cursor = nil
     fire("ACTIONBAR_HIDEGRID")
     local list = F.List()
-    for i = #list, 1, -1 do table.remove(list, i) end
+    offBars(list)
     W.placed[9] = 9801
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     flushAll()
@@ -14579,7 +14610,7 @@ do
     W.ranks, W.formsOnly, W.unknownSpells, W.spellBases = nil, nil, nil, nil
     W.spellBases, W.spellOverrides = nil, nil
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     F.Apply()
@@ -14906,7 +14937,7 @@ function KEEP_BIND.Start()
     fire("CURSOR_CHANGED")
     fire("ACTIONBAR_HIDEGRID")
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     W.placed[9] = 9801
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     F.Apply()
@@ -15258,7 +15289,7 @@ do
     -- A flyout's last added icon taken off: the button's own sweep shows again.
     local F = NS.Flyouts
     local all = F.List()
-    for i = #all, 1, -1 do table.remove(all, i) end
+    offBars(all)
     F.Apply()
     flushAll()
     local wasLast = F.ShowLast()
@@ -15359,6 +15390,354 @@ do
     for _ = 1, 4 do flushAll() end
     a, b = mains()
     check(a == 901 and b == 931 and kept() == 2, "both slots changed by no hand and back: both flyouts on their buttons")
+end
+
+print("NEVER WIPED: a flyout goes only by the player's own hand")
+do
+    -- Never wiped: every removal names a player action, others refused; seen bars stay saved; deletes binned.
+    -- The game's clock, by which binned flyouts are kept 30 days.
+    local hadTime = time
+    time = hadTime or os.time
+    login("Player-1-00000004")
+    local F4, P4 = NS.Flyouts, NS.Profiles
+    W.placed = W.placed or {}
+    W.placed[9], W.placed[10], W.placed[11] = 901, 931, 941
+    for slot = 9, 11 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    flushAll()
+    stack("ActionButton9", 902)
+    stack("ActionButton10", 932)
+    stack("ActionButton11", 942)
+    local function inLibrary(flyout)
+        for _, one in ipairs(P4.Library()) do
+            if one == flyout then return true end
+        end
+        return false
+    end
+    local function onBars(flyout)
+        for _, one in ipairs(F4.List()) do
+            if one == flyout then return true end
+        end
+        return false
+    end
+    local one, two, three = F4.At("ActionButton9"), F4.At("ActionButton10"), F4.At("ActionButton11")
+    check(one and two and three and true, "three flyouts on the bars")
+    -- the gate: no word, or a word that is no player's hand, is refused, and the flyout stays
+    local refused = {
+        F4.Forget(one) == false, F4.Forget(one, "gone") == false, P4.Remove(one) == false,
+        P4.Remove(one, "auto") == false, F4.Unplace(one) == false, F4.Unplace(one, "follow") == false,
+        F4.Discard(one) == false,
+    }
+    local all = true
+    for _, ok in ipairs(refused) do all = all and ok end
+    flushAll()
+    check(all and inLibrary(one) and onBars(one) and F4.At("ActionButton9") == one,
+        "a removal that names no hand of the player's is refused, each way there is, and the flyout stays on its button")
+    -- a fault that drops a flyout from the bars' list, and one that empties the list (a login failed half way)
+    for i = #F4.List(), 1, -1 do
+        if F4.List()[i] == two then table.remove(F4.List(), i) end
+    end
+    boot()
+    F4 = NS.Flyouts
+    W.placed = W.placed or {}
+    W.placed[9], W.placed[10], W.placed[11] = 901, 931, 941
+    for _ = 1, 4 do flushAll() end
+    check(F4.At("ActionButton10") ~= nil and F4.At("ActionButton10").main.id == 931,
+        "a flyout dropped from the list by a fault is still saved on its button, and back at the next login")
+    -- by no hand: the list emptied as a fault would empty it, nothing told to the saved data
+    local list = F4.List()
+    for i = #list, 1, -1 do table.remove(list, i) end
+    boot()
+    F4 = NS.Flyouts
+    W.placed = W.placed or {}
+    W.placed[9], W.placed[10], W.placed[11] = 901, 931, 941
+    for _ = 1, 4 do flushAll() end
+    check(F4.At("ActionButton9") and F4.At("ActionButton10") and F4.At("ActionButton11") and #F4.List() == 3 and true,
+        "the list emptied by a fault: all three are saved where they were, and back at the next login")
+    -- Picked from Your Flyouts and let go of with no button to take it: one off the bars
+    -- stays in Your Flyouts, off them; one on them is back on its button. It was deleted, unless another character
+    -- had it on its bars.
+    local function letGo()
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        for _ = 1, 4 do flushAll() end
+    end
+    local spare = F4.At("ActionButton11")
+    check(F4.Unplace(spare, "x") and not onBars(spare) and inLibrary(spare), "one taken off the bars, kept in Your Flyouts")
+    F4.Apply()
+    NS.LibraryUI.Pick(spare)
+    letGo()
+    check(inLibrary(spare) and not onBars(spare) and F4.At("ActionButton11") == nil,
+        "picked from Your Flyouts and let go of with no button to take it: still in Your Flyouts, off the bars")
+    local mid = F4.At("ActionButton10")
+    NS.LibraryUI.Pick(mid)
+    letGo()
+    check(inLibrary(mid) and F4.At("ActionButton10") == mid,
+        "one on the bars, picked from Your Flyouts and let go of so: back on its button, as it was")
+    -- In a fight its last other icon dragged out, and put back before the fight is over: a flyout still. It was
+    -- deleted once the fight was over all the same.
+    local fu = F4.UnitOf(mid)
+    W.combat = true
+    fire("PLAYER_REGEN_DISABLED")
+    F4.Lifted(fu.index, 2, true)
+    F4.Landed(fu.index, 2)
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 4 do flushAll() end
+    check(inLibrary(mid) and F4.At("ActionButton10") == mid and #mid.entries == 2,
+        "in a fight its last other icon dragged out and put back: a flyout still, on its button, once the fight is over")
+    -- and one not put back goes, as the player meant
+    W.combat = true
+    fire("PLAYER_REGEN_DISABLED")
+    F4.Lifted(fu.index, 2, true)
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 4 do flushAll() end
+    check(not inLibrary(mid) and F4.At("ActionButton10") == nil and FallensFlyoutsDB.bin[1].why == "icons",
+        "its last other icon dragged out in a fight and not put back: it goes once the fight is over, kept out of sight")
+    -- the next cases want it on the bars again
+    W.placed[10] = 931
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    flushAll()
+    stack("ActionButton10", 932)
+    stack("ActionButton11", 942)
+    -- the player's own: deleted, it stays deleted, and is kept out of sight with why
+    three = F4.At("ActionButton11")
+    local ok = F4.Delete(three)
+    boot()
+    F4 = NS.Flyouts
+    W.placed = W.placed or {}
+    W.placed[9], W.placed[10], W.placed[11] = 901, 931, 941
+    for _ = 1, 4 do flushAll() end
+    local bin = FallensFlyoutsDB.bin or {}
+    local first = NS.Profiles.Binned(1)
+    check(ok == true and F4.At("ActionButton11") == nil and #F4.List() == 2 and first and first.why == "x"
+        and first.flyout.main.id == 941 and #first.flyout.entries == 2 and first.spots["Player-1-00000004"]
+        and first.spots["Player-1-00000004"].host == "ActionButton11",
+        "deleted by the player, it stays deleted, and is kept out of sight: what it held, why it went and where it was")
+    -- the bin keeps at most 50, each for 30 days
+    for i = 1, 60 do bin[#bin + 1] = { pack = "TE", why = "x", at = time() - (i <= 5 and 31 * 86400 or 0) } end
+    boot()
+    flushAll()
+    bin = FallensFlyoutsDB.bin or {}
+    local stale = 0
+    for _, kept in ipairs(bin) do
+        if time() - (kept.at or 0) > 30 * 86400 then stale = stale + 1 end
+    end
+    check(#bin == 50 and stale == 0, ("out of sight, at most 50 are kept, none older than 30 days (%d kept, %d old)")
+        :format(#bin, stale))
+    time = hadTime
+end
+
+print("NEVER WIPED: a loading screen, a drag, the last icon and a lift")
+do
+    local hadTime = time
+    time = hadTime or os.time
+    login("Player-1-00000005")
+    local F5, P5 = NS.Flyouts, NS.Profiles
+    local function fill()
+        W.placed = W.placed or {}
+        W.placed[9], W.placed[10], W.placed[11] = 951, 961, 971
+        for slot = 9, 11 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+        for _ = 1, 4 do flushAll() end
+    end
+    fill()
+    stack("ActionButton9", 952)
+    stack("ActionButton10", 962)
+    stack("ActionButton11", 972)
+    local function inLibrary(flyout)
+        for _, one in ipairs(P5.Library()) do
+            if one == flyout then return true end
+        end
+        return false
+    end
+    local function relog()
+        W.cursor = nil
+        boot()
+        F5, P5 = NS.Flyouts, NS.Profiles
+        fill()
+    end
+    local function letGo()
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        for _ = 1, 4 do flushAll() end
+    end
+    local function ids()
+        local a, b, c = F5.At("ActionButton9"), F5.At("ActionButton10"), F5.At("ActionButton11")
+        return a and a.main.id, b and b.main.id, c and c.main.id
+    end
+    local a, b, c = ids()
+    check(a == 951 and b == 961 and c == 971, "three flyouts on the bars")
+    -- Slots that read empty after a loading screen take no flyout; each returns when they read as before.
+    W.placed[9], W.placed[10], W.placed[11] = false, false, false
+    fire("PLAYER_ENTERING_WORLD")
+    for slot = 9, 11 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    for _ = 1, 4 do flushAll() end
+    local kept = #P5.Library() >= 3
+    fill()
+    a, b, c = ids()
+    check(kept and a == 951 and b == 961 and c == 971,
+        "a loading screen with every slot read empty for a moment: every flyout kept, on its button again after it")
+    W.placed[9], W.placed[10], W.placed[11] = false, false, false
+    fire("PLAYER_ENTERING_WORLD")
+    for slot = 9, 11 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    for _ = 1, 4 do flushAll() end
+    relog()
+    a, b, c = ids()
+    check(a == 951 and b == 961 and c == 971,
+        "the session ended while the slots read empty: every flyout saved on its button, and back at the next login")
+    -- picked up from Your Flyouts and a reload before it is set down: on its button still (it was saved on none)
+    NS.LibraryUI.Pick(F5.At("ActionButton10"))
+    relog()
+    a, b, c = ids()
+    check(b == 961, "picked up from Your Flyouts and a reload before it was set down: on its button still")
+    -- picked twice over before it is set down, and let go of: back where it was before the first pick
+    local mid = F5.At("ActionButton10")
+    NS.LibraryUI.Pick(mid)
+    NS.LibraryUI.Pick(mid)
+    letGo()
+    check(F5.At("ActionButton10") == mid and inLibrary(mid), "picked twice over and let go of: back on its button")
+    -- A lift is judged on the slot that changed: its button changed by no hand (another ability there for a moment),
+    -- and the same ability carried in from the spellbook while some other slot changed, is no flyout lifted off its
+    -- button; it waits, and is on its button again when its ability is back. It went with the cursor and was deleted.
+    W.placed[10] = 999
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    W.cursor = { "spell", 7, "spell", 961, 961 }
+    W.placed[5] = 555
+    fire("ACTIONBAR_SLOT_CHANGED", 5)
+    letGo()
+    local still = inLibrary(mid)
+    W.placed[5] = nil
+    fire("ACTIONBAR_SLOT_CHANGED", 5)
+    fill()
+    check(still and F5.At("ActionButton10") == mid,
+        "its ability carried in from the spellbook while another slot changed: no lift, the flyout kept, on its button")
+    -- the last other icon taken out: what is kept out of sight is the flyout as it was, that icon among it
+    local first = F5.At("ActionButton9")
+    local two = first.entries[2] and first.entries[2].id
+    F5.Remove(first, 2)
+    local binned = P5.Binned(1)
+    local has = false
+    for _, entry in ipairs(binned.flyout.entries) do has = has or entry.id == two end
+    check(not inLibrary(first) and binned.why == "icons" and #binned.flyout.entries == 2 and has,
+        "its last other icon taken out: deleted, and kept out of sight as it was, that icon among it")
+    -- the same on a flyout another character has on its bars: off these bars only, kept in Your Flyouts and on theirs
+    local last = F5.At("ActionButton11")
+    FallensFlyoutsDB.chars["Player-1-00000006"] = { placed = { [last.uid] = { host = "ActionButton3", at = 3 } } }
+    F5.Remove(last, 2)
+    check(inLibrary(last) and F5.At("ActionButton11") == nil
+        and FallensFlyoutsDB.chars["Player-1-00000006"].placed[last.uid] ~= nil,
+        "its last other icon taken out while another character has it on its bars: off these bars, kept for theirs")
+    FallensFlyoutsDB.chars["Player-1-00000006"] = nil
+    time = hadTime
+end
+
+print("Backups: what the addon keeps, each brought back with one click")
+do
+    -- Backups: packed bin and snapshots.
+    local hadTime = time
+    time = hadTime or os.time
+    login("Player-1-00000007")
+    local F7, P7, B = NS.Flyouts, NS.Profiles, NS.BackupsUI
+    W.placed = W.placed or {}
+    W.placed[9], W.placed[10] = 981, 991
+    for slot = 9, 10 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    flushAll()
+    stack("ActionButton9", 982)
+    stack("ActionButton10", 992)
+    local gone = F7.At("ActionButton9")
+    local uid = gone.uid
+    F7.Delete(gone)
+    flushAll()
+    check(F7.At("ActionButton9") == nil, "a flyout deleted")
+    B.page:Show()
+    local row = B.binRows[1]
+    check(B.page.head.text == "Backups" and row and row:IsShown() and row.go.text == "Restore"
+        and row.note.text:find("^Deleted, ") ~= nil and not B.page.binNone:IsShown(),
+        "the Backups page lists it under Deleted flyouts: its name, when and why, and Restore")
+    -- in a fight nothing is brought back, and it says why in red
+    W.combat = true
+    row.go.scripts.OnClick(row.go)
+    check(W.errors[#W.errors] == "Flyouts change only out of a fight." and F7.At("ActionButton9") == nil,
+        "in a fight Restore brings nothing back, and says why")
+    W.combat = false
+    row.go.scripts.OnClick(row.go)
+    flushAll()
+    local back = F7.At("ActionButton9")
+    local still, rows, valid = false, 0, 0
+    for i = 1, #(FallensFlyoutsDB.bin or {}) do
+        local kept = P7.Binned(i)
+        if kept then valid = valid + 1 end
+        still = still or (kept ~= nil and kept.flyout.uid == uid)
+    end
+    for _, one in ipairs(B.binRows) do
+        if one:IsShown() then rows = rows + 1 end
+    end
+    check(back ~= nil and back.uid == uid and back.main.id == 981 and B.page.said.text
+        == "Restored: 1 in Your Flyouts, 1 on bars." and not still and rows == valid,
+        "Restore: back in Your Flyouts and on its button, said on the page, and gone from the deleted ones")
+    -- the snapshots, newest first, each with Restore; the one right before that restore among them
+    local snaps = P7.Snapshots()
+    local shown = 0
+    for _, one in ipairs(B.snapRows) do
+        if one:IsShown() then shown = shown + 1 end
+    end
+    local first = B.snapRows[1]
+    check(#snaps > 0 and shown == #snaps and first.note.text:find("^Before a restore, ") ~= nil,
+        ("the snapshots are listed, each with Restore, the one taken right before that restore first (%d of %d)")
+            :format(shown, #snaps))
+    -- nothing missing: a restore of it says so, and changes nothing
+    local listed = #P7.Library()
+    first.go.scripts.OnClick(first.go)
+    flushAll()
+    check(#P7.Library() == listed and B.page.said.text == "Nothing was missing: all of it is here already.",
+        "a snapshot with nothing missing from it: nothing changes, and the page says so")
+    B.page:Hide()
+    -- /ff backups opens the page
+    W.opened = nil
+    SlashCmdList.FALLENSFLYOUTS("backups")
+    check(W.opened ~= nil and W.opened == B.category:GetID(), "/ff backups opens the Backups page")
+    for _, flyout in ipairs({ F7.At("ActionButton9"), F7.At("ActionButton10") }) do F7.Delete(flyout) end
+    flushAll()
+    time = hadTime
+end
+
+print("NEVER WIPED: no shipped file removes a flyout but through the gate, with the player's hand named")
+do
+    -- Every call that takes a flyout off the bars or out of Your Flyouts names why, as its second word: a word of
+    -- P.HANDS, or `why` handed on from its own caller. The library is cut in two places only, each keeping what it cuts
+    -- (P.Remove and Build's damaged rows; two of a kind are no longer made one).
+    local hands = NS.Profiles.HANDS
+    local bad, cuts, saves = {}, 0, 0
+    local calls = { "Forget", "Remove", "Discard", "Unplace" }
+    for _, file in ipairs(tocFiles()) do
+        local n = 0
+        for line in io.lines(file) do
+            n = n + 1
+            local code = line:gsub("%-%-.*$", "")
+            for _, name in ipairs(calls) do
+                for args in code:gmatch("[%w_.:]*" .. name .. "(%b())") do
+                    local before = code:match("([%w_.:]*)" .. name .. "%(")
+                    local defines = code:find("function%s+[%w_.:]*" .. name .. "%(")
+                    -- F.Remove (an icon out of a flyout) takes an icon's place, not a flyout away
+                    local icon = name == "Remove" and before and not before:find("P%.$") and not before:find("Profiles%.$")
+                    if not defines and not icon and before ~= nil then
+                        local second = args:match("^%(%s*[^,()]+,%s*([^,()]+)")
+                        local why = second and (second:match("^\"([%w_]+)\"%s*$") or second:match("^(why)%s*$"))
+                        if not (why == "why" or (why and hands[why])) then
+                            bad[#bad + 1] = ("%s:%d %s%s%s"):format(file, n, before, name, args)
+                        end
+                    end
+                end
+            end
+            if code:find("table%.remove%(%s*db%.library") then cuts = cuts + 1 end
+            if code:find("Record%(%)%.placed%s*=") then saves = saves + 1 end
+        end
+    end
+    check(#bad == 0, "every removal names the player's hand: " .. (#bad == 0 and "all do" or table.concat(bad, "; ")))
+    check(cuts == 2, ("the library is cut in two places only, each keeping what it cuts (%d)"):format(cuts))
+    check(saves == 1, ("this character's placements are written in one place only, which keeps what it had (%d)")
+        :format(saves))
 end
 
 for _, file in ipairs(tocFiles()) do

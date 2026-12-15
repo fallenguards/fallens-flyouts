@@ -83,7 +83,7 @@ check(other ~= nil and not druid.Placed(other), "the warlock's flyout is in the 
 check(druid.SetScope(other, "general") and has((druid.Views()), other), "listed under General by choice")
 druid.SetScope(other, nil)
 check(druid.Scope(other) == "class" and not has((druid.Views()), other), "and by what it holds again")
-druid.Remove(other)
+druid.Remove(other, "x")
 check(not has(druid.Library(), other), "deleted, it is gone from the list")
 druid.Sync()
 
@@ -131,13 +131,16 @@ saved.library[#saved.library + 1] = { uid = "food-1", auto = "food", main = { ki
 saved.library[#saved.library + 1] = { uid = "food-2", auto = "food", main = { kind = "macro", id = "Food" }, entries = {} }
 saved.chars.B.placed = saved.chars.B.placed or {}
 saved.chars.B.placed["food-2"] = { host = "ActionButton7" }
+-- Two alike are both kept, each where it was: they were made one at the login, and a merge of two that differed in
+-- what its comparison missed lost one. Nothing a player has is made one with another.
+saved.twinsDone = nil
 lock = login("A", "Fallen Guard", "Warlock", "WARLOCK")
 local foods = 0
 for _, flyout in ipairs(saved.library) do
     if flyout.auto == "food" then foods = foods + 1 end
 end
-check(foods == 1 and saved.chars.B.placed["food-1"] and saved.chars.B.placed["food-1"].host == "ActionButton7"
-    and saved.chars.B.placed["food-2"] == nil, "two Food flyouts become one, where either was placed")
+check(foods == 2 and saved.chars.B.placed["food-2"] and saved.chars.B.placed["food-2"].host == "ActionButton7"
+    and saved.chars.B.placed["food-1"] == nil, "two Food flyouts alike: both kept, each where it was")
 -- one made a player's own (a name, a picture, a setting of its own) is not merged away: nothing they made is lost
 saved.library[#saved.library + 1] = { uid = "drink-1", auto = "drink", main = { kind = "macro", id = "Drink" }, entries = {} }
 saved.library[#saved.library + 1] = { uid = "drink-2", auto = "drink", main = { kind = "macro", id = "Drink" }, entries = {},
@@ -155,13 +158,27 @@ check(drinks == 2 and named and named.icon == 132794 and named.sets.size == 1.3
     and saved.chars.B.placed["drink-2"].host == "ActionButton8",
     "two Drink flyouts, one with a name, a picture and a setting of its own: both kept, each where it was")
 
+-- NEVER WIPED: at any login since, two alike stay two, each where it is, on one character's bars or two
+saved.library[#saved.library + 1] = { uid = "food-3", auto = "food", main = { kind = "macro", id = "Food" }, entries = {} }
+saved.chars.B.placed["food-3"] = { host = "ActionButton9" }
+lock = login("A", "Fallen Guard", "Warlock", "WARLOCK")
+local kept3 = false
+for _, flyout in ipairs(saved.library) do kept3 = kept3 or flyout.uid == "food-3" end
+check(kept3 and saved.chars.B.placed["food-3"].host == "ActionButton9" and saved.chars.B.placed["food-2"].host
+    == "ActionButton7", "a Food flyout made alike since is not merged away at a later login: both kept, each where it was")
+for i = #saved.library, 1, -1 do
+    if saved.library[i].uid == "food-3" then table.remove(saved.library, i) end
+end
+saved.chars.B.placed["food-3"] = nil
+
 print("damaged data")
+local sound = #saved.library
 saved.library[#saved.library + 1] = "text"
 saved.library[#saved.library + 1] = { main = { kind = "spell", id = 1 } }
 saved.chars.A = nil
 lock = login("A", "Fallen Guard", "Warlock", "WARLOCK")
-check(#saved.library == 5 and saved.settings == nil and type(saved.chars.A) == "table",
-    "what is damaged is dropped or made again")
+check(#saved.library == sound and saved.settings == nil and type(saved.chars.A) == "table",
+    "what is damaged is kept out of sight or made again")
 
 print("profiles from before: one renamed or gone while a character was away")
 -- As the release before showed each at its next login: a renamed profile followed, one gone the character's own.
@@ -464,6 +481,201 @@ do
     local nan = "TS7:flyoutsTN1;TS7:entriesTN1;TS4:kindS5:spellS2:idNnan;EEEEE"
     check(Sh.Read(Code(long)) == nil and Sh.Read(Code(table.concat(many))) == nil and Sh.Read(Code(deep)) == nil
         and Sh.Read(Code(nan)) == nil, "a text too long, a table of too many things, one too deep, or no number")
+end
+
+print("NEVER WIPED: a snapshot a day, and what was lost brought back from one")
+do
+    -- Daily snapshot at the first login: 5 kept, plus one a week old and one a month old.
+    -- A restore brings back only what is gone, changing nothing that is there.
+    local hadTime = time
+    local now = 1800000000
+    time = function() return now end
+    saved = {}
+    local P1 = login("S1", "Keeper", "Warlock", "WARLOCK")
+    local one = made(P1, "spell", 7001)
+    local two = made(P1, "spell", 7002)
+    P1.Data().flyouts[1].host, P1.Data().flyouts[2].host = "ActionButton1", "ActionButton2"
+    P1.Sync()
+    check(saved.snapshots == nil, "a first login with no flyouts saved yet takes no snapshot")
+    P1 = login("S1", "Keeper", "Warlock", "WARLOCK")
+    local snaps = saved.snapshots
+    local first = snaps and snaps.daily[1] and P1.Unpack(snaps.daily[1].pack)
+    check(snaps and #snaps.daily == 1 and type(snaps.daily[1].pack) == "string" and snaps.daily[1].flyouts == 2
+        and first and #first.library == 2 and first.chars.S1.placed[one.uid]
+        and first.chars.S1.placed[one.uid].host == "ActionButton1",
+        "the next login takes the day's snapshot: both flyouts, and where the character had each")
+    P1 = login("S1", "Keeper", "Warlock", "WARLOCK")
+    check(#saved.snapshots.daily == 1, "a second login the same day takes none")
+    now = now + 86400
+    P1 = login("S1", "Keeper", "Warlock", "WARLOCK")
+    check(#saved.snapshots.daily == 1, "the next day with nothing changed takes none: the newest is the same still")
+    -- a day of play: something changed since the day before, then the next day's login
+    local function day()
+        now = now + 86400
+        saved.library[1].name = "as of " .. now
+        P1 = login("S1", "Keeper", "Warlock", "WARLOCK")
+    end
+    for _ = 1, 12 do day() end
+    snaps = saved.snapshots
+    local oldestDaily = snaps.daily[#snaps.daily].at
+    check(#snaps.daily == 5 and snaps.week and snaps.week.at < oldestDaily and now - snaps.week.at >= 5 * 86400
+        and now - snaps.week.at <= 12 * 86400, ("after 12 days: the newest 5, and one from before them, 5 to 12 days "
+        .. "old (%d, %.0f days)"):format(#snaps.daily, snaps.week and (now - snaps.week.at) / 86400 or -1))
+    for _ = 1, 45 do day() end
+    snaps = saved.snapshots
+    local weekAge, monthAge = (now - snaps.week.at) / 86400, snaps.month and (now - snaps.month.at) / 86400 or -1
+    check(#snaps.daily == 5 and weekAge >= 5 and weekAge <= 12 and monthAge >= 12 and monthAge <= 42,
+        ("after 57 days: the newest 5, one 5 to 12 days old and one 2 to 6 weeks old (%.0f and %.0f days)")
+            :format(weekAge, monthAge))
+    -- every day of the way, there is one at least 5 days old to go back to
+    local always = true
+    for _ = 1, 40 do
+        day()
+        always = always and saved.snapshots.week ~= nil and now - saved.snapshots.week.at >= 5 * 86400
+    end
+    check(always, "40 days more, each day: one at least 5 days old is there to go back to")
+    check(#P1.Snapshots() == 7, "seven snapshots to choose from")
+    -- a fault wipes the flyouts and the character's places; the snapshot brings them back, and leaves alone what is
+    -- there now
+    local three = made(P1, "spell", 7003)
+    P1.Data().flyouts[#P1.Data().flyouts].host = "ActionButton3"
+    P1.Sync()
+    for i = #saved.library, 1, -1 do
+        if saved.library[i].uid ~= three.uid then table.remove(saved.library, i) end
+    end
+    saved.chars.S1.placed = { [three.uid] = saved.chars.S1.placed[three.uid] }
+    P1 = login("S1", "Keeper", "Warlock", "WARLOCK")
+    check(#saved.library == 1, "a fault took two of the three")
+    local back, spots = P1.Restore(P1.Snapshots()[1].snapshot)
+    local hosts = {}
+    for _, spot in pairs(saved.chars.S1.placed) do hosts[spot.host] = true end
+    check(back == 2 and spots == 2 and #saved.library == 3 and hosts.ActionButton1 and hosts.ActionButton2
+        and hosts.ActionButton3, "restored from the snapshot: both back, on their buttons, and the one made since kept")
+    back, spots = P1.Restore(P1.Snapshots()[1].snapshot)
+    check(back == 0 and spots == 0 and #saved.library == 3, "restored again: nothing doubled")
+    -- one deleted by the player is kept out of sight, and can be brought back from there
+    local gone
+    for _, flyout in ipairs(saved.library) do
+        if flyout.main.id == 7002 then gone = flyout end
+    end
+    P1.Remove(gone, "x")
+    check(#saved.library == 2 and type(saved.bin[1].pack) == "string" and P1.Binned(1).flyout.uid == gone.uid,
+        "deleted, it is kept out of sight, packed")
+    back, spots = P1.Unbin(1)
+    hosts = {}
+    for _, spot in pairs(saved.chars.S1.placed) do hosts[spot.host] = true end
+    check(back == 1 and #saved.library == 3 and hosts.ActionButton2 and (saved.bin[1] == nil
+        or P1.Binned(1).flyout.uid ~= gone.uid), "brought back from there: in the list and on its button again")
+    time = hadTime
+end
+
+print("NEVER WIPED: the backups and the restore")
+do
+    local hadTime = time
+    local now = 1900000000
+    time = function() return now end
+    saved = {}
+    local P2 = login("R1", "Keeper", "Warlock", "WARLOCK")
+    local one = made(P2, "spell", 7101)
+    local two = made(P2, "spell", 7102)
+    -- a setting the player turned off is a false: kept as false, never as unset
+    one.sets = { cross = false, showLast = false }
+    one.host, two.host = "ActionButton1", "ActionButton2"
+    P2.Sync()
+    P2 = login("R1", "Keeper", "Warlock", "WARLOCK")
+    local snap = P2.Unpack(saved.snapshots.daily[1].pack).library
+    local kept
+    for _, flyout in ipairs(snap) do
+        if flyout.main.id == 7101 then kept = flyout end
+    end
+    check(kept and kept.sets and kept.sets.cross == false and kept.sets.showLast == false,
+        "a setting turned off is kept off in the snapshot, not unset")
+    local live
+    for _, flyout in ipairs(saved.library) do
+        if flyout.main.id == 7101 then live = flyout end
+    end
+    P2.Remove(live, "x")
+    local binned = P2.Binned(1)
+    check(binned.flyout.sets.cross == false and binned.spots.R1 and binned.spots.R1.host == "ActionButton1", "deleted, it is kept with its settings turned off still off, and where the character had it")
+    -- a row the next login cannot read is kept out of sight, and its place on the bars stays saved for it to come back to
+    local back = P2.Unbin(1)
+    check(back == 1, "brought back")
+    local row
+    for i, flyout in ipairs(saved.library) do
+        if flyout.main.id == 7101 then row = i end
+    end
+    local uid = saved.library[row].uid
+    saved.library[row].entries = "lost"
+    P2 = login("R1", "Keeper", "Warlock", "WARLOCK")
+    P2.Sync()
+    check(saved.chars.R1.placed[uid] and saved.chars.R1.placed[uid].host == "ActionButton1"
+        and saved.bin[1].why == "damaged", "a damaged row is kept out of sight, and its place stays saved at the next save")
+    -- mended, as an update could mend one
+    local mend = P2.Binned(1)
+    mend.flyout.entries = { { kind = "spell", id = 7101 } }
+    saved.bin[1].pack = P2.Pack({ flyout = mend.flyout, spots = mend.spots })
+    back = P2.Unbin(1)
+    check(back == 1 and #P2.Data().flyouts == 2, "mended and brought back: on its button again")
+    -- an import took a flyout over under its uid: the one it held comes back beside it, on no bars
+    local over
+    for _, flyout in ipairs(saved.library) do
+        if flyout.main.id == 7102 then over = flyout end
+    end
+    P2.Bin(over, "import")
+    local was = P2.Binned(1)
+    was.flyout.name = "Before the import"
+    saved.bin[1].pack = P2.Pack({ flyout = was.flyout, spots = was.spots })
+    local count = #saved.library
+    back = P2.Unbin(1)
+    local beside
+    for _, flyout in ipairs(saved.library) do
+        if flyout.name == "Before the import" then beside = flyout end
+    end
+    check(back == 1 and #saved.library == count + 1 and beside and beside.uid ~= over.uid and over.name == nil
+        and saved.chars.R1.placed[beside.uid] == nil, "one an import took over comes back beside it, on no bars")
+    -- a restore: the whole as it was right before is kept first
+    check(saved.snapshots.before and saved.snapshots.before.why == "restore"
+        and P2.Snapshots()[1].why == "restore", "right before a restore, the whole is kept, and offered first")
+    -- two that stood on one button (one waiting there for its ability) both come back, to a character whose record is
+    -- gone too
+    local three = made(P2, "spell", 7103)
+    local four = made(P2, "spell", 7104)
+    three.host, four.host = "ActionButton3", "ActionButton3"
+    P2.Sync()
+    now = now + 86400
+    P2 = login("R1", "Keeper", "Warlock", "WARLOCK")
+    local daily
+    for _, s in ipairs(P2.Snapshots()) do
+        if s.why == "day" and not daily then daily = P2.Unpack(s.snapshot.pack) end
+    end
+    daily.chars.R2 = { placed = { [three.uid] = { host = "ActionButton5" } }, name = "Away" }
+    for i = #saved.library, 1, -1 do
+        local id = saved.library[i].main.id
+        if id == 7103 or id == 7104 then table.remove(saved.library, i) end
+    end
+    saved.chars.R1.placed[three.uid], saved.chars.R1.placed[four.uid] = nil, nil
+    P2 = login("R1", "Keeper", "Warlock", "WARLOCK")
+    local flyouts, spots = P2.Restore(daily)
+    check(flyouts == 2 and saved.chars.R1.placed[three.uid] and saved.chars.R1.placed[four.uid]
+        and saved.chars.R1.placed[four.uid].host == "ActionButton3" and saved.chars.R2
+        and saved.chars.R2.placed[three.uid].host == "ActionButton5" and spots == 3,
+        "two that stood on one button both come back, and a character whose record was gone has its place again")
+    -- snapshots damaged in the saved data stop no login
+    saved.snapshots.week = { at = "soon" }
+    saved.snapshots.month = 7
+    for _ = 1, 8 do
+        now = now + 86400
+        saved.library[1].name = "as of " .. now
+        P2 = login("R1", "Keeper", "Warlock", "WARLOCK")
+    end
+    check(#saved.library > 0 and #saved.snapshots.daily == 5, "damaged snapshots in the saved data stop no login")
+    -- a daily one not packed (damaged) is set aside, and the day's packed one is taken all the same
+    saved.snapshots.daily = { { at = now, library = {} } }
+    saved.snapshots.seen = nil
+    P2 = login("R1", "Keeper", "Warlock", "WARLOCK")
+    check(#saved.snapshots.daily == 1 and type(saved.snapshots.daily[1].pack) == "string",
+        "a daily snapshot that is not packed is set aside, and the day's is taken")
+    time = hadTime
 end
 
 print(fails == 0 and "PROFILES: PASS" or ("PROFILES: FAIL (" .. fails .. ")"))

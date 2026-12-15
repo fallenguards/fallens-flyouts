@@ -324,6 +324,18 @@ function S.Inspect(payload)
     return out
 end
 
+-- two values alike, tables by what they hold
+local function Alike(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for key, value in pairs(a) do
+        if not Alike(value, b[key]) then return false end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then return false end
+    end
+    return true
+end
+
 -- Takes a code read: each flyout the list holds already (by its own name) brought up to date, each other added; one
 -- listed for a character not of this account is listed for this one; each character of this account the code has
 -- the bars of gets its flyouts where they were, where nothing of its own is on that button. Gives how many were
@@ -331,6 +343,8 @@ end
 function S.Take(payload)
     local db = FallensFlyoutsDB
     P.Sync()
+    -- what it was right before, for the restore (NEVER WIPED, Core/Profiles.lua)
+    P.Before("import")
     local library = P.Library()
     local byUid = {}
     for _, flyout in ipairs(library) do
@@ -342,6 +356,13 @@ function S.Take(payload)
         if flyout.owner and type(db.chars[flyout.owner]) ~= "table" then flyout.owner = me.id end
         local have = flyout.uid and byUid[flyout.uid]
         if have then
+            -- What it held before is kept out of sight first, when the code's differs (NEVER WIPED, Core/Profiles.lua):
+            -- an old code taken over a flyout changed since brings back nothing lost.
+            local was = {}
+            for key, value in pairs(have) do
+                if not LOCAL[key] then was[key] = value end
+            end
+            if not Alike(was, flyout) then P.Bin(have, "import") end
             for key in pairs(have) do
                 if not LOCAL[key] then have[key] = nil end
             end

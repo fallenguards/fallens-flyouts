@@ -29,5 +29,6 @@ UI\PadBind.lua
 Options\Profiles.lua
 Options\Arrange.lua
 Options\Library.lua
+Options\Backups.lua
 Options\Auto.lua
 UI\Welcome.lua

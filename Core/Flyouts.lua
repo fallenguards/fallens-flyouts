@@ -3579,6 +3579,8 @@ function F.Apply()
     root:SetAttribute("adrift", nil)
     Carry()
     Rebind()
+    -- what is on this character's bars now stays saved there unless the player takes it off (NEVER WIPED)
+    P.Seen()
     Tell("laid")
     return true
 end
@@ -3672,7 +3674,7 @@ function F.Follow()
                     Tell("follow", flyout, flyout.host, found)
                     flyout.host, state.lost, state.sought, change = found, nil, nil, true
                     flyout.slot = F.SlotOn(Bars.Named(found))
-                    state.apart = nil
+                    state.apart, state.was = nil, nil
                 elseif not on and not state.lost then
                     Tell("follow", flyout, flyout.host, nil)
                     state.lost, change = true, true
@@ -4215,6 +4217,8 @@ function F.Lifted(f, from, gone)
     local unit = units[f]
     local flyout = unit and unit.flyout
     if not (flyout and flyout.entries[from]) then return end
+    -- what it was, for the bin should it go when the fight is over (F.Settle)
+    if gone then Run(flyout).before = P.Keep(flyout) end
     local count = #flyout.entries
     local entry = table.remove(flyout.entries, from)
     for place = #(flyout.all or {}), 1, -1 do
@@ -4248,6 +4252,8 @@ function F.Landed(f, to, back, home, part)
     local flyout, held = unit and unit.flyout, unit and unit.lifted
     if not (flyout and held) then return end
     unit.lifted = nil
+    -- back in: it is a flyout still, whatever its lift had it coming to (F.Lifted)
+    Run(flyout).forget, Run(flyout).before = nil, nil
     table.insert(flyout.entries, to, held.entry)
     if flyout.all then
         -- in the whole, right after the one shown before it
@@ -4298,8 +4304,16 @@ function F.Settle(later)
     end
     for f = 1, used do units[f].lifted = nil end
     for i = #(list or {}), 1, -1 do
-        -- (Forget is written further down)
-        if Run(list[i]).forget then F.Forget(list[i]) end
+        -- Its icons taken out in the fight until none but its button's own was left: it goes, if that is so still.
+        -- One put back in the fight is a flyout still.
+        -- (Forget is written further down.)
+        local one = list[i]
+        if Run(one).forget then
+            local before = Run(one).before
+            Run(one).forget, Run(one).before = nil, nil
+            local left = one.entries or {}
+            if #left == 0 or (#left == 1 and Same(left[1], one.main)) then F.Done(one, "icons", before) end
+        end
     end
     for _, flyout in ipairs(list or {}) do
         local held, state = Bars.Named(flyout.host), Run(flyout)
@@ -5805,33 +5819,47 @@ function F.Swapped(name, kind, id, part)
     Tell("swapped", unit, i)
 end
 
-local function Forget(flyout)
+-- Gone from Your Flyouts, and so from every character's bars, by the player's own hand only: `why` is one of
+-- P.HANDS, and anything else is refused, the flyout kept (P.Remove: NEVER WIPED, Core/Profiles.lua). True when it
+-- went.
+-- `before`: what it was before the change that did away with it, kept out of sight instead (P.Bin)
+local function Forget(flyout, why, before)
+    if not P.Remove(flyout, why, before) then return false end
     for i = #list, 1, -1 do
         if list[i] == flyout then table.remove(list, i) end
     end
     run[flyout] = nil
-    -- gone from Your Flyouts, and so from every character's bars
-    P.Remove(flyout)
+    return true
 end
 -- Deleted, from its window: gone from Your Flyouts and every character's bars; its button keeps its ability
 function F.Delete(flyout)
     if InCombatLockdown() then return false, TEXT.fight end
     if not flyout then return false end
-    Forget(flyout)
+    local gone = Forget(flyout, "x")
     F.Apply()
-    return true
+    return gone
 end
--- off this character's bars; still in Your Flyouts, to be put on a bar again from there
-function F.Unplace(flyout)
+-- off this character's bars by the player's own hand (one of P.HANDS); still in Your Flyouts, to be put on a bar
+-- again from there. Refused for any other word: it stays on the bars (false).
+function F.Unplace(flyout, why)
     -- one made on the bars since the last look is in the library first: off the bars, it is kept there
     P.Adopt(flyout)
+    if not P.TakenOff(flyout, why) then return false end
     for i = #list, 1, -1 do
         if list[i] == flyout then table.remove(list, i) end
     end
     run[flyout] = nil
+    return true
 end
 -- for a flyout whose kind is done away with (one of the player's own that fills itself)
 F.Forget = Forget
+-- Its icons taken out by hand until none but its button's own is left (`why`: "icons"; `before`: what it was): it is
+-- no flyout any more here, and is deleted, unless another character has it on its bars, where it stays: then it is
+-- off these bars only, kept in Your Flyouts, as one let go of is (F.Discard).
+function F.Done(flyout, why, before)
+    if P.ElsewhereOnBars(flyout) then return F.Unplace(flyout, why) end
+    return Forget(flyout, why, before)
+end
 
 -- A flyout's ability carried off its button is in the hand: set down on a button, the flyout follows.
 -- Let go elsewhere, with no button holding it, the flyout is removed; other ways off the bars keep it.
@@ -5850,7 +5878,10 @@ function F.Apart(flyout, slot)
     Run(flyout).apart = apart
 end
 -- with its ability on no button at all, in view or not, the flyout is removed; true when it was
-function F.Discard(flyout)
+-- `why`: the player's hand that did away with it (one of P.HANDS: "letgo", "unbind"); with any other the flyout stays.
+-- `keep`: what took it off chose no deleting (the game's Edit Action Bar left with its ability held): off these bars,
+-- kept in Your Flyouts.
+function F.Discard(flyout, why, keep)
     if InCombatLockdown() or not (list and flyout and flyout.main) then return false end
     -- one on this character's bars, not one taken off them since
     local mine = false
@@ -5882,16 +5913,34 @@ function F.Discard(flyout)
         return false
     end
     inHand[flyout] = nil
+    -- Picked from Your Flyouts and let go of with no button to take it: never deleted, nor taken off bars it was on.
+    -- One that was on these bars is back where it was; one that was not is off them again, in Your Flyouts as before.
+    local was = Run(flyout).was
+    if was then
+        Run(flyout).was = nil
+        if was.placed then
+            flyout.host, flyout.slot, flyout.at = was.host, was.slot, was.at
+            Run(flyout).lost, Run(flyout).sought = nil, nil
+        else
+            P.TakenOff(flyout, "letgo")
+            for i = #list, 1, -1 do
+                if list[i] == flyout then table.remove(list, i) end
+            end
+            run[flyout] = nil
+        end
+        F.Apply()
+        return false
+    end
     -- Off this character's bars: kept in Your Flyouts while another character has it, else deleted.
     -- Auto kinds, one flyout for every character, follow the same rule.
-    if P.ElsewhereOnBars(flyout) then
-        ns.Log(("the button of %s was done away with: its flyout is off these bars, kept for another character's")
-            :format(Name(flyout.main)))
-        F.Unplace(flyout)
+    if keep or P.ElsewhereOnBars(flyout) then
+        ns.Log(("the button of %s was done away with: its flyout is off these bars, kept in Your Flyouts (%s)")
+            :format(Name(flyout.main), keep and "no deleting chosen" or "another character's bars have it"))
+        if not F.Unplace(flyout, why) then return false end
     else
         ns.Log(("the button of %s was done away with: its flyout is on no character's bars, and is deleted")
             :format(Name(flyout.main)))
-        Forget(flyout)
+        if not Forget(flyout, why) then return false end
     end
     F.Apply()
     return true
@@ -5911,6 +5960,11 @@ function F.PutOnBar(flyout)
     if not (now and Same(now, flyout.main)) then return false, TEXT.place:format(Name(flyout.main)) end
     if not placed then list[#list + 1] = flyout end
     local state = Run(flyout)
+    -- Where it was, for a let go with no button to take it (F.Discard). Picked again while in the hand still, where it
+    -- was before the first pick stays.
+    if not (state.was and flyout.host == nil) then
+        state.was = { placed = placed, host = flyout.host, slot = flyout.slot, at = flyout.at }
+    end
     flyout.host, flyout.slot, flyout.at = nil, nil, nil
     state.apart, state.sought, state.lost = apart, "hand", true
     inHand[flyout] = true
@@ -5921,7 +5975,8 @@ end
 -- A slot changed: a flyout's ability now on the cursor and no longer on its button was lifted off it.
 -- Not while the pad's bind dialog is up: that one lifts and holds abilities itself, with choices of
 -- its own still to come (add to the flyout, swap out), and says for itself when a button is unbound.
-local function Lifted()
+-- `slot`: the action slot that changed (ACTIONBAR_SLOT_CHANGED)
+local function Lifted(slot)
     for _, still in ipairs(stills) do
         if still() then return end
     end
@@ -5946,7 +6001,9 @@ local function Lifted()
         -- spellbook) was lifted off nothing
         if flyout.main and Same(flyout.main, carried) and not Run(flyout).lost and not F.Sleeps(flyout) then
             local held = Bars.Named(flyout.host)
-            if not (held and Bars.Holds(held, flyout.main)) then
+            -- Also when an ability dropped on the button put the old one on the cursor: the flyout goes with it.
+            -- Only off its own button: the same ability carried in from the spellbook lifts nothing.
+            if not (held and Bars.Holds(held, flyout.main)) and F.OwnSlot(held, slot) then
                 local gone = false
                 if not inHand[flyout] then
                     -- the cursor carries what the button showed, the flyout's own from here on (F.Carry)
@@ -5960,6 +6017,13 @@ local function Lifted()
             end
         end
     end
+end
+-- Whether `slot` (the one that changed) is `button`'s own: a slot of its bar, or a pad button's id. A button not known
+-- is none; with no slot named, any known button is.
+function F.OwnSlot(button, slot)
+    if not button then return false end
+    if type(slot) ~= "number" or slot <= 0 then return true end
+    return Bars.Slot(button) == slot or (Bars.Pad(button) and button:GetID() == slot) or false
 end
 -- the cursor let go of something: each ability that was in the hand and is not any more is looked for
 local function LetGo()
@@ -5975,7 +6039,7 @@ local function LetGo()
     for flyout in pairs(inHand) do
         if not kept[flyout] then
             inHand[flyout] = nil
-            F.Discard(flyout)
+            F.Discard(flyout, "letgo")
         end
     end
 end
@@ -5987,11 +6051,13 @@ function F.Remove(flyout, i)
     if flyout.auto then return false, TEXT.auto end
     local shown = open ~= nil and open.flyout == flyout
     local gone = F.Ends(flyout, i)
+    -- what it was, the icon taken out among it, is what is kept out of sight when it goes
+    local before = gone and P.Keep(flyout) or nil
     local entry = table.remove(flyout.entries, i)
     for place = #(flyout.all or {}), 1, -1 do
         if flyout.all[place] == entry then table.remove(flyout.all, place) end
     end
-    if gone then Forget(flyout) end
+    if gone then F.Done(flyout, "icons", before) end
     F.Apply()
     -- still open, for the next one to take out
     local unit = shown and not gone and Run(flyout).unit
@@ -6267,7 +6333,7 @@ events:SetScript("OnEvent", function(_, event, on)
     if event == "ITEM_DATA_LOAD_RESULT" and not F.awaited[on] then return end
     if event == "GET_ITEM_INFO_RECEIVED" and not F.awaited[on] then return end
     if event == "ACTIONBAR_SLOT_CHANGED" then
-        if ready and list and #list > 0 then Lifted() end
+        if ready and list and #list > 0 then Lifted(on) end
         if ready and list and #list > 0 and not moved then
             -- what a slot holds changed, not the bars: F.Follow looks through the buttons it knows
             moved = "slot"
