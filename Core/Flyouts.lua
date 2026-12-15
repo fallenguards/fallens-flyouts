@@ -2884,10 +2884,27 @@ end
 -- The flyout sits in its bar's strata, over the buttons and their key texts (500 levels up).
 -- The top level is read once per pass (F.tops), not per flyout.
 local OVER_BARS = 20
+-- The bar's strata: its button's, or higher where what holds the button stands higher.
+-- The gamepad bar keeps its top-row buttons in LOW and itself, with its trigger buttons, in MEDIUM.
+F.STRATA = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCREEN = 6, FULLSCREEN_DIALOG = 7,
+    TOOLTIP = 8 }
+function F.BarStrata(host)
+    local strata = host:GetFrameStrata()
+    -- frames that are not ours are asked through a plain frame's own calls
+    pcall(function()
+        local up = UIParent.GetParent(host)
+        while up and up ~= UIParent do
+            local its = UIParent.GetFrameStrata(up)
+            if (F.STRATA[its] or 0) > (F.STRATA[strata] or 0) then strata = its end
+            up = UIParent.GetParent(up)
+        end
+    end)
+    return strata
+end
 local function Layer(unit)
     local host, menu = unit.host, unit.menu
     if not (host and menu) or InCombatLockdown() then return end
-    local strata = host:GetFrameStrata()
+    local strata = F.BarStrata(host)
     local tops = F.tops or {}
     local top = tops[strata]
     if not top then

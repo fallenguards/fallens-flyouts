@@ -8013,6 +8013,31 @@ do
     NS.Flyouts.Apply()
     check(unit.menu:GetFrameLevel() > 500 and unit.menu:GetFrameLevel() < 4000, "a frame a button keeps in another layer is not counted")
     texts.parent, glow.parent = nil, nil
+    -- Gamepad bar: buttons in LOW, the bar and its triggers in MEDIUM; the flyout is in the bar's strata.
+    local padBar = CreateFrame("Frame", "PadishBar", UIParent)
+    padBar:SetFrameStrata("MEDIUM")
+    local row = CreateFrame("Frame", "PadishRow", padBar)
+    row:SetFrameStrata("LOW")
+    local lowButton = actionButton("PadishButton1", 61, row)
+    local trigger = actionButton("PadishTrigger1", 62, padBar)
+    trigger:SetFrameLevel(40)
+    W.placed = W.placed or {}
+    W.placed[61], W.placed[62] = 611, 621
+    fire("ACTIONBAR_SLOT_CHANGED", 61)
+    fire("ACTIONBAR_SLOT_CHANGED", 62)
+    flushAll()
+    stack("PadishButton1", 612)
+    local _, padUnit = NS.Flyouts.At("PadishButton1")
+    check(lowButton:GetFrameStrata() == "LOW" and padUnit ~= nil and padUnit.menu:GetFrameStrata() == "MEDIUM"
+        and padUnit.menu:GetFrameLevel() > trigger:GetFrameLevel(),
+        ("a bar whose buttons stand a layer under it: the flyout is in the bar's layer, over its trigger buttons (%s %s)")
+            :format(tostring(padUnit and padUnit.menu:GetFrameStrata()), tostring(padUnit and padUnit.menu:GetFrameLevel())))
+    NS.Flyouts.Delete(NS.Flyouts.At("PadishButton1"))
+    padBar:Hide()
+    W.placed[61], W.placed[62] = nil, nil
+    fire("ACTIONBAR_SLOT_CHANGED", 61)
+    fire("ACTIONBAR_SLOT_CHANGED", 62)
+    flushAll()
     tap("1")
     unit.menu.over = true
     NS.Turn.Poll()
