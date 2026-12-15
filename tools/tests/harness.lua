@@ -1668,12 +1668,25 @@ function SmartNavigation_ClearIgnoreStatus(frame) frame.smartNavigationIgnored =
 Settings = {
     GetValue = function(name) return name == "lockActionBars" and W.locked == true end,
     RegisterCanvasLayoutCategory = function(frame, name)
-        return { frame = frame, name = name, GetID = function() return name end }
+        local category = { frame = frame, name = name, GetID = function() return name end }
+        -- opened under it in the game's list, or not (SettingsCategoryMixin)
+        function category:SetExpanded(on) self.expanded = on end
+        function category:IsExpanded() return self.expanded == true end
+        -- the pages registered under it, in order, as the game's SettingsCategoryMixin:GetSubcategories gives them
+        function category:GetSubcategories()
+            local out = {}
+            for _, sub in ipairs(W.subcategories or {}) do
+                if sub.parent == self then out[#out + 1] = sub end
+            end
+            return out
+        end
+        return category
     end,
     RegisterAddOnCategory = function(category) W.category = category end,
     RegisterCanvasLayoutSubcategory = function(parent, frame, name)
         W.subcategories = W.subcategories or {}
-        local sub = { parent = parent, frame = frame, name = name, GetID = function() return "sub:" .. name end }
+        local sub = { parent = parent, frame = frame, name = name, GetID = function() return "sub:" .. name end,
+            GetName = function() return name end }
         W.subcategories[#W.subcategories + 1] = sub
         return sub
     end,

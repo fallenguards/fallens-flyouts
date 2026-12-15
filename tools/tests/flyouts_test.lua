@@ -2419,6 +2419,16 @@ do
     -- Keybindings and Automatic Flyouts have their own pages; Backups comes after Profiles.
     check(table.concat(names, ", ") == "General, Your Flyouts, Automatic Flyouts, Keybindings, Controller, Profiles, "
         .. "Backups, Feedback" and profilesAt == 6, "the pages in order: " .. table.concat(names, ", "))
+    -- Pages are listed expanded at open so a controller reaches them; the home line fills its %s.
+    do
+        check(W.category:IsExpanded(), "the addon's pages are listed under its name in the game's list when it opens")
+        local home = NS.ProfileUI.home
+        home:Hide()
+        home:Show()
+        check(home.icon.text ~= nil and not home.icon.text:find("%%s") and home.icon.text:find("flyout's bar button"),
+            "the home page names the click that opens a flyout's window: " .. tostring(home.icon.text))
+        home:Hide()
+    end
     -- each page's own: General no longer holds the keys; Keybindings holds them, under its heading at its top; Your
     -- Flyouts holds the grid and no kinds that fill themselves; Automatic Flyouts holds those, its heading first
     do
@@ -5904,7 +5914,8 @@ do
         local placed, grayed = true, true
         for _, key in ipairs({ "keyShown", "clickLeft", "clickRight", "clickMiddle", "held" }) do
             local button, drop = resets[key], page.clicks[key]
-            placed = placed and button ~= nil and button.point[1] == "LEFT" and button.point[2] == drop
+            -- (after the drop down's step arrow, where it has one: ns.OptionsSteps)
+            placed = placed and button ~= nil and button.point[1] == "LEFT" and button.point[2] == (drop.forward or drop)
                 and button.point[3] == "RIGHT" and button.point[4] > 0 and button.shows ~= nil
             grayed = grayed and button ~= nil and not button:IsEnabled() and button.art.gray == true
         end
@@ -11074,6 +11085,28 @@ do
         and with.row.point[4] == general.keepExcept.row.point[4] and with:GetWidth() == general.keepExcept:GetWidth(),
         "under the box, while it is ticked: Only while holding, the game's Alt, Ctrl and Shift Key, and None, picked")
     local lowered = general.away.point[5]
+    -- Drop downs step by side arrows; under the controller the arrows take the press, not the menu.
+    do
+        local key = general.clicks.keyShown
+        local was = F.KeyShown()
+        local backArt = key.back and key.back.art and key.back.art.atlas
+        key.forward.scripts.OnClick(key.forward)
+        local stepped = F.KeyShown() ~= was
+        key.back.scripts.OnClick(key.back)
+        check(backArt == "Minimal_SliderBar_Button_Left" and stepped and F.KeyShown() == was
+            and general.clicks.held.back == nil,
+            "a drop down's arrows step to the choice after and back, its menu never shown; one of menus has none")
+        local hadPad = F.PadInUse
+        F.PadInUse = function() return true end
+        NS.ProfileUI.panel:Hide()
+        NS.ProfileUI.panel:Show()
+        local off = not key:IsMouseEnabled() and not general.clicks.held:IsMouseEnabled() and key.forward:IsMouseEnabled()
+        F.PadInUse = hadPad
+        NS.ProfileUI.panel:Hide()
+        NS.ProfileUI.panel:Show()
+        check(off and key:IsMouseEnabled(), "under the controller the drop downs take no press, their arrows do; with "
+            .. "the mouse they do as ever")
+    end
     -- the slider under "Close a flyout left open" and its value at the longest end within the first column
     local slider = general.close
     check(slider.point[4] + slider:GetWidth() + general.closeValueW < general.cellSecond,

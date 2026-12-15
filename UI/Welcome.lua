@@ -366,6 +366,8 @@ local function WindowWords()
     if not named then return TEXT.iconListed, TEXT.eachListed:format(tab) end
     return TEXT.icon:format(named), TEXT.each:format(doing, tab)
 end
+-- (the settings' home page says the same of a flyout's window)
+W.WindowWords = WindowWords
 function W.Sync()
     if not frame then return end
     local F = ns.Flyouts

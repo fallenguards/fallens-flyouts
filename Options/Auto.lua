@@ -279,6 +279,8 @@ function UI.Build()
     drop:SetWidth(DROP_W)
     if drop.SetDefaultText then drop:SetDefaultText(TEXT.kinds) end
     drop:SetupMenu(UI.Fill)
+    -- kinds to tick: no one choice before or after (ns.OptionsSteps)
+    ns.OptionsSteps(drop, true)
     panel.drop = drop
     local create = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
     create:SetText(TEXT.create)

@@ -522,7 +522,7 @@ end
 function L.Build(content, above)
     page = { content = content, slots = {} }
     local drop = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
-    drop:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -GAP * 2)
+    drop:SetPoint("TOPLEFT", above, "BOTTOMLEFT", ns.OPTIONS_STEP_ROOM, -GAP * 2)
     drop:SetWidth(DROP_W)
     drop:SetupMenu(function(_, root)
         for _, key in ipairs(VIEWS) do
@@ -535,9 +535,10 @@ function L.Build(content, above)
                 end, key)
         end
     end)
+    ns.OptionsSteps(drop)
     page.drop = drop
     page.none = content:CreateFontString(nil, "ARTWORK", "GameFontDisable")
-    page.none:SetPoint("TOPLEFT", drop, "BOTTOMLEFT", 0, -GAP * 2)
+    page.none:SetPoint("TOPLEFT", drop, "BOTTOMLEFT", -ns.OPTIONS_STEP_ROOM, -GAP * 2)
     page.none:SetText(TEXT.none)
     page.foot = CreateFrame("Frame", nil, content)
     page.foot:SetSize(1, 1)
@@ -554,6 +555,8 @@ function L.Build(content, above)
     local include = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
     include:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -GAP * 2)
     include:SetWidth(DROP_W)
+    -- boxes to tick: no one choice before or after (ns.OptionsSteps)
+    ns.OptionsSteps(include, true)
     if include.SetDefaultText then include:SetDefaultText(TEXT.include) end
     -- One summary text: SetSelectionTranslator output is joined once per ticked box.
     if include.SetSelectionText then include:SetSelectionText(function() return IncludeText() end) end

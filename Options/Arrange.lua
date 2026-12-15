@@ -1086,8 +1086,10 @@ function A.BuildClicks(page, scrolled)
     for i, key in ipairs(rows) do
         local drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
         drop:SetWidth(CLICK_W)
-        drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2, -GAP - (i - 1) * CLICK_STEP)
-        part.labels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2), 0)
+        -- (room at its left for the game's step arrow: ns.OptionsSteps)
+        drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM,
+            -GAP - (i - 1) * CLICK_STEP)
+        part.labels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM), 0)
         drop.tipKey = key
         drop:HookScript("OnEnter", ShowTip)
         drop:HookScript("OnLeave", HideTip)
@@ -1099,9 +1101,11 @@ function A.BuildClicks(page, scrolled)
             drop:SetupMenu(A.FillClick(key))
         end
         part.clicks[key] = drop
+        -- its step arrows (a click with a key held is three menus in one: no step, ns.OptionsSteps tells why)
+        ns.OptionsSteps(drop, key == "held")
         -- after it, the button that gives the row back what the addon ships with
         part.resets[key] = A.ResetButton(on, key)
-        part.resets[key]:SetPoint("LEFT", drop, "RIGHT", GAP, 0)
+        part.resets[key]:SetPoint("LEFT", drop.forward or drop, "RIGHT", GAP, 0)
     end
     ns.Log("general: its rows' reset buttons wear " .. tostring(part.resets.keyShown.shows))
     part.foot = CreateFrame("Frame", nil, on)
@@ -1200,11 +1204,12 @@ function A.Build(page, above, scrolled)
         label:SetPoint("LEFT", row, "LEFT", 0, 0)
         local drop = CreateFrame("DropdownButton", nil, holder, "WowStyle1DropdownTemplate")
         drop:SetWidth(CHOICE_W)
-        drop:SetPoint("LEFT", label, "RIGHT", GAP, 0)
+        drop:SetPoint("LEFT", label, "RIGHT", GAP + ns.OPTIONS_STEP_ROOM, 0)
         drop.label, drop.tip, drop.row = label, tip, row
         drop:HookScript("OnEnter", ShowTip)
         drop:HookScript("OnLeave", HideTip)
         drop:SetupMenu(fill)
+        ns.OptionsSteps(drop)
         row:SetSize(FOOT, math.max(line, drop:GetHeight() or 0))
         return drop
     end
@@ -1284,12 +1289,13 @@ function A.BuildPad(page, scrolled)
     crossLabel:SetPoint("TOPLEFT", p.plate, "BOTTOMLEFT", 0, -GAP)
     crossLabel:SetText(TEXT.faces)
     p.faces = CreateFrame("DropdownButton", nil, padHolder, "WowStyle1DropdownTemplate")
-    p.faces:SetPoint("TOPLEFT", crossLabel, "BOTTOMLEFT", 0, -GAP / 2)
+    p.faces:SetPoint("TOPLEFT", crossLabel, "BOTTOMLEFT", ns.OPTIONS_STEP_ROOM, -GAP / 2)
     p.faces:SetWidth(260)
     p.faces.tip = TEXT.facesTip
     p.faces:HookScript("OnEnter", ShowTip)
     p.faces:HookScript("OnLeave", HideTip)
     p.faces:SetupMenu(A.FillCross)
+    ns.OptionsSteps(p.faces)
     local head = Head(padHolder, TEXT.head, p.faces, -GAP * 3)
     p.status = padHolder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     p.status:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -GAP)

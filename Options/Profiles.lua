@@ -3,6 +3,7 @@ local _, ns = ...
 -- luacheck: globals FallensFlyouts_OnAddonCompartmentClick
 -- luacheck: read globals CreateFrame Settings MenuUtil StaticPopup_Show InCombatLockdown C_Timer
 -- luacheck: read globals OKAY CANCEL YES NO GameTooltip SettingsPanel SmartNavigation
+-- luacheck: read globals MenuInputContext hooksecurefunc
 -- luacheck: read globals SmartNavigation_MarkFrameIgnored SmartNavigation_ClearIgnoreStatus ScrollUtil
 -- luacheck: read globals GetBuildInfo GetLocale GetPhysicalScreenSize UnitClass UnitLevel C_GamePad C_AddOns
 -- luacheck: read globals date UIParent CLOSE
@@ -357,6 +358,65 @@ function ns.OptionsRule(head)
     head.rule = rule
     return head
 end
+-- Drop downs get step arrows: the game refuses addon menus gamepad focus (SetPreferredGamepadInteractTarget).
+-- Under the controller the cursor goes to the arrows (`menuOnly` ones are skipped); room per arrow:
+ns.OPTIONS_STEP_ROOM = 15
+local STEP_GAP = 4
+local stepped = {}
+function ns.OptionsTurn(drop, way)
+    if not (drop and drop:IsEnabled()) then return end
+    if drop.GenerateMenu then drop:GenerateMenu() end
+    local menu = drop.GetMenuDescription and drop:GetMenuDescription()
+    if not (menu and menu.EnumerateElementDescriptions) then return end
+    local radios, at = {}, nil
+    for _, choice in menu:EnumerateElementDescriptions() do
+        if choice.IsRadio and choice:IsRadio() and choice:CanSelect() then
+            radios[#radios + 1] = choice
+            if not at and choice:IsSelected() then at = #radios end
+        end
+    end
+    if #radios == 0 then return end
+    local to = at and ((at - 1 + way) % #radios + 1) or (way > 0 and 1 or #radios)
+    drop:Pick(radios[to], MenuInputContext and MenuInputContext.MouseWheel or nil)
+end
+function ns.OptionsSteps(drop, menuOnly)
+    stepped[#stepped + 1] = drop
+    if menuOnly then
+        drop.menuOnly = true
+        return drop
+    end
+    local parent = drop:GetParent()
+    local function Arrow(atlas, w, h, way)
+        local arrow = CreateFrame("Button", nil, parent)
+        arrow:SetSize(w, h)
+        arrow:EnableMouse(true)
+        local art = arrow:CreateTexture(nil, "BACKGROUND")
+        art:SetAllPoints()
+        if ns.Art.Known(atlas) then art:SetAtlas(atlas) end
+        arrow.art = art
+        arrow:SetScript("OnClick", function() ns.OptionsTurn(drop, way) end)
+        return arrow
+    end
+    drop.back = Arrow("Minimal_SliderBar_Button_Left", 11, 19, -1)
+    drop.back:SetPoint("RIGHT", drop, "LEFT", -STEP_GAP, 0)
+    drop.forward = Arrow("Minimal_SliderBar_Button_Right", 9, 18, 1)
+    drop.forward:SetPoint("LEFT", drop, "RIGHT", STEP_GAP, 0)
+    -- out of use, its arrows too
+    hooksecurefunc(drop, "SetEnabled", function(_, on)
+        drop.back:SetEnabled(on)
+        drop.forward:SetEnabled(on)
+        drop.back:SetAlpha(on and 1 or 0.5)
+        drop.forward:SetAlpha(on and 1 or 0.5)
+    end)
+    return drop
+end
+-- under the controller the drop downs take no press (their arrows do); with the mouse they do as ever
+function ns.OptionsPadDrops()
+    local F = ns.Flyouts
+    local pad = F and F.PadInUse and F.PadInUse() and true or false
+    for _, drop in ipairs(stepped) do drop:EnableMouse(not pad) end
+end
+
 -- a check box's words in white, at their own size
 function ns.OptionsWhite(label)
     if label and label.SetFontObject then label:SetFontObject("GameFontHighlightSmall") end
@@ -425,9 +485,10 @@ function UI.BuildProfiles()
     profiles.measure:Hide()
 
     local dropdown = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
-    dropdown:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -GAP * 2)
+    dropdown:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", ns.OPTIONS_STEP_ROOM, -GAP * 2)
     dropdown:SetWidth(DropWidth())
     dropdown:SetupMenu(UI.Fill)
+    ns.OptionsSteps(dropdown)
     profiles.dropdown = dropdown
 
     local users = content:CreateFontString(nil, "ARTWORK", "GameFontDisable")
@@ -560,6 +621,7 @@ panel.name = TEXT.general
 -- A page of ours came up: the controller's cursor read the window before
 -- the page's buttons were built, so it is asked again. Any page of the addon's.
 function ns.OptionsPageShown(page)
+    ns.OptionsPadDrops()
     C_Timer.After(0, function()
         if not page:IsVisible() then return end
         Hush(true)
@@ -605,6 +667,14 @@ end
 home = CreateFrame("Frame")
 home:Hide()
 home.name = TITLE
+-- The first-install line naming the click that opens a flyout's window, filled in as set now.
+local function HomeIcon()
+    local get = ns.Welcome and ns.Welcome.WindowWords
+    local ok, icon = false, nil
+    if get then ok, icon = pcall(get) end
+    if ok and type(icon) == "string" then return icon end
+    return ""
+end
 local function BuildHome()
     if home.built then return end
     home.built = true
@@ -631,11 +701,13 @@ local function BuildHome()
     home.version = Line(ns.Welcome and ns.Welcome.Version and ns.Welcome.Version() or "", "GameFontDisable", GAP / 2)
     home.make = Line(pad and words.makePad or words.make, "GameFontHighlight", GAP * 2)
     home.turn = Line(pad and words.turnPad or words.turn, "GameFontHighlight", GAP)
-    home.icon = Line(words.icon, "GameFontHighlight", GAP)
+    home.icon = Line(HomeIcon(), "GameFontHighlight", GAP)
     home.intro = Line(TEXT.homeIntro, "GameFontHighlight", GAP * 2)
 end
 home:SetScript("OnShow", function()
     BuildHome()
+    -- the click as it is set now
+    home.icon:SetText(HomeIcon())
     C_Timer.After(0, function() Fit(home, home.intro) end)
     ns.OptionsPageShown(home)
 end)
@@ -647,6 +719,9 @@ if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOn
     Settings.RegisterAddOnCategory(category)
     -- for the pages under this one: General first
     ns.OptionsCategory = category
+    -- Subpages are listed expanded at build: the game refuses addon changes to the built list.
+    -- Such a change spoils the list for the session; expanded, a controller's cursor reaches the pages.
+    if category.SetExpanded then category:SetExpanded(true) end
     if Settings.RegisterCanvasLayoutSubcategory then
         UI.generalCategory = Settings.RegisterCanvasLayoutSubcategory(category, panel, TEXT.general)
     end
