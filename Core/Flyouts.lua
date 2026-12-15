@@ -5599,6 +5599,30 @@ function F.Of(main)
     return asleep
 end
 
+-- The flyout an action leads on the named button, laid out there or waiting for its ability.
+-- Never one from another button: the same ability elsewhere is that button's own.
+function F.OnButton(main, name)
+    if not (main and name) then return nil end
+    local flyout = F.At(name)
+    if flyout and Same(flyout.main, main) then return flyout end
+    for _, one in ipairs(list or {}) do
+        if one.host == name and Same(one.main, main) then return one end
+    end
+    return nil
+end
+
+function F.OnSlot(main, slot)
+    if not (main and slot) then return nil end
+    for _, one in ipairs(list or {}) do
+        if Same(one.main, main) then
+            local host = Bars.Named(one.host)
+            if host and (Bars.Slot(host) == slot or (Bars.Pad(host) and host:GetID() == slot)) then return one end
+            if (one.at or one.slot) == slot then return one end
+        end
+    end
+    return nil
+end
+
 local function Has(flyout, entry)
     for _, other in ipairs(Full(flyout)) do
         if Same(other, entry) then return true end
@@ -5645,11 +5669,10 @@ function F.Stack(button, entry)
     if not flyout then
         main = Bars.Action(button)
         if not main then return nil, TEXT.noLead end
-        flyout = F.Of(main)
+        -- the one led by the same ability on this slot; one on another slot stays that slot's: a new one is made here
+        flyout = F.OnSlot(main, Bars.Slot(button))
         -- one asleep on another page of the bar is that page's: this page gets one of its own
         if flyout and F.Sleeps(flyout) then flyout = nil end
-        -- one led by the same ability that waits on another slot stays that slot's: a new one is made here
-        if flyout and (flyout.at or flyout.slot) ~= Bars.Slot(button) then flyout = nil end
     end
     if flyout then
         if flyout.auto then return nil, TEXT.auto end
@@ -5679,8 +5702,10 @@ function F.StackLed(main, entry, button)
     if not (list and main and entry) then return nil end
     if Same(main, entry) then return nil, TEXT.twice end
     local name = button and button:GetName()
-    local flyout = name and F.At(name)
-    if not (flyout and Same(flyout.main, main)) then flyout = F.Of(main) end
+    -- on a button named, that button's own flyout or a new one there (F.OnButton); with none named, the one the
+    -- action leads wherever it is
+    local flyout
+    if name then flyout = F.OnButton(main, name) else flyout = F.Of(main) end
     -- one asleep on another page of the bar is that page's: a button in view gets one of its own
     if flyout and name and F.Sleeps(flyout) then flyout = nil end
     if flyout and flyout.auto then return nil, TEXT.auto end

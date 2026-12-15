@@ -176,10 +176,10 @@ local function Live(slot)
     return hidden
 end
 
--- the flyout the old one leads, on that button or wherever it is
+-- The flyout the old ability leads on that button, else a new one there; never one from another button.
+-- With no button known, the one it leads anywhere.
 local function Led(button, old)
-    local flyout = button and F.At(button:GetName())
-    if flyout and Same(flyout.main, old) then return flyout end
+    if button then return F.OnButton(old, button:GetName()) end
     return F.Of(old)
 end
 
@@ -1353,7 +1353,8 @@ local function Picked(frame, slot, possess)
     if possess or InCombatLockdown() or type(slot) ~= "number" then return end
     local fn, params = frame.pickupFunc, frame.pickupParams
     local lead = Entry(fn, params)
-    local flyout = lead and F.Of(lead)
+    -- the flyout on the button picked up, not another the same ability leads (F.OnSlot)
+    local flyout = lead and F.OnSlot(lead, slot)
     if not flyout or flyout.auto then return end
     local host = Bars.Named(flyout.host)
     if not host or not (Bars.Slot(host) == slot or (Bars.Pad(host) and host:GetID() == slot)) then return end
@@ -1416,13 +1417,15 @@ local function LayMarks()
     local seen, n = Bars.Copies(true), 0
     for slot, copy in pairs(seen) do
         local lead = Bars.ActionAt(slot)
-        local flyout = lead and F.Of(lead)
+        local flyout = lead and F.OnSlot(lead, slot)
         -- the same ability on two buttons: the flyout is on the one it was last on, where that still holds it
         local home = flyout and Bars.Named(flyout.host)
         local homeSlot = home and Bars.Pad(home) and home:GetID() or nil
         if homeSlot and homeSlot ~= slot and seen[homeSlot] and F.Same(Bars.ActionAt(homeSlot), lead) then
             flyout = nil
         end
+        -- only on the copy of its own button: the same ability on another button has no flyout by that (F.OnButton)
+        if flyout and not (home and (Bars.Slot(home) == slot or homeSlot == slot)) then flyout = nil end
         if flyout then
             n = n + 1
             local mark = marks.pool[n]

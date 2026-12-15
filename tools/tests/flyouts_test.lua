@@ -3938,6 +3938,25 @@ do
     check(order() == "101 501 502 704" and NS.Flyouts.At("ActionButton1") ~= nil and W.placed[1] == 101,
         "onto a button that has a flyout: the new one joins it, and the lead is on its button again")
     dialog:ExitBindingMode()
+    -- The same ability on another button makes a new flyout there; the one on ActionButton1 stays.
+    W.placed[4] = 101
+    fire("ACTIONBAR_SLOT_CHANGED", 4)
+    flushAll()
+    local mainBar = NS.Flyouts.At("ActionButton1")
+    bind(707, 4)
+    local offered4 = Pad.Offer()
+    press("PAD1")
+    flushAll()
+    dialog:ExitBindingMode()
+    flushAll()
+    local own = NS.Flyouts.At("ActionButton4")
+    check(offered4 ~= nil and own ~= nil and own ~= mainBar and #own.entries == 2 and own.entries[1].id == 101
+        and own.entries[2].id == 707 and NS.Flyouts.At("ActionButton1") == mainBar and order() == "101 501 502 704",
+        "the same ability on another button: a flyout of its own is made there, and the other flyout is left as it is")
+    NS.Flyouts.Delete(own)
+    W.placed[4] = nil
+    fire("ACTIONBAR_SLOT_CHANGED", 4)
+    flushAll()
     bind(705, 3)
     local before = Pad.Offer()
     -- A with a trigger held is a bind onto that group's A button, not our hint
@@ -3968,6 +3987,12 @@ do
     -- The dialog places its held ability at every D-pad press, and no addon may take those presses.
     do
         local Edit = NS.PadEdit
+        -- Two flyouts led by one ability: the picked button's is offered, and its copy wears its dots.
+        W.placed[8] = 771
+        fire("ACTIONBAR_SLOT_CHANGED", 8)
+        flushAll()
+        stack("ActionButton8", 779)
+        local decoy = NS.Flyouts.At("ActionButton8")
         -- a flyout of its own for this, of three, on a button of its own
         W.placed[7] = 771
         fire("ACTIONBAR_SLOT_CHANGED", 7)
@@ -4036,6 +4061,8 @@ do
         check(Pad.Picked() ~= nil and up() and prompts.add.label == "Edit Flyout" and prompts.add.shown and prompts.back.label == "Cancel"
             and prompts.left.shown and not prompts.edit.shown and GetActionInfo(7) == nil,
             "a flyout's button picked up: its ability is off the button and held, and A offers Edit Flyout")
+        check(decoy ~= nil and decoy ~= target and Pad.Picked().flyout == target,
+            "and the flyout offered is the one on that button, not another the same ability leads")
         check(Pad.View():IsShown() and Pad.View().count == 3 and Pad.View().around == W.frames.GamepadActionBarEditFrameTestActionButton7,
             "the flyout is pictured in place: around the dialog's own copy of that button")
         check(box.BindInstructionText.alpha == 1 and (Pad.Panel() == nil or not Pad.Panel():IsShown()),
@@ -4712,6 +4739,8 @@ do
     check(order() == "101 501 502" and NS.Flyouts.At("ActionButton2") == nil and NS.Flyouts.At("ActionButton3") == nil
         and opener("1") == one, "the bars are as before")
 
+    -- Added at one of two buttons holding the old ability: the flyout is on that one.
+    -- The other button, added at, gets a flyout of its own, and the first keeps its own.
     local function onCopies()
         for _, flyout in ipairs(NS.Flyouts.List()) do
             if flyout.host:find("^GamepadActionBarEditFrame") then return true end
@@ -4739,8 +4768,9 @@ do
     dialog:ExitBindingMode()
     flushAll()
     local onSecond, secondUnit = NS.Flyouts.At("ActionButton7")
-    check(onSecond ~= nil and onSecond == onFirst and #onSecond.entries == 3 and NS.Flyouts.At("ActionButton6") == nil,
-        "another added at the second button: the flyout is on that button, where it was added")
+    check(onSecond ~= nil and onSecond ~= onFirst and #onSecond.entries == 2 and onSecond.entries[2].id == 803
+        and NS.Flyouts.At("ActionButton6") == onFirst and #onFirst.entries == 2,
+        "another added at the second button: a flyout of its own there, and the first button keeps its own")
     local castCount = #W.casts
     mouse(W.frames.ActionButton7)
     check(secondUnit ~= nil and secondUnit.menu:IsShown() and #W.casts == castCount,
@@ -4758,12 +4788,13 @@ do
     flushAll()
     dialog:ExitBindingMode()
     flushAll()
-    check(NS.Flyouts.At("ActionButton7") == onFirst and NS.Flyouts.At("AaSideButton1") == nil,
-        "with the ability on another bar in view too, the flyout still stays where it was added")
+    check(NS.Flyouts.At("ActionButton7") == onSecond and NS.Flyouts.At("ActionButton6") == onFirst
+        and NS.Flyouts.At("AaSideButton1") == nil,
+        "with the ability on another bar in view too, each flyout still stays where it was added")
     sideBar:Hide()
     local kept = NS.Flyouts.Of({ kind = "spell", id = 801 })
     while kept and #kept.entries > 1 do
-        NS.Flyouts.Remove(kept, 2)
+        NS.Flyouts.Remove(kept, #kept.entries)
         kept = NS.Flyouts.Of({ kind = "spell", id = 801 })
     end
     W.placed = nil
