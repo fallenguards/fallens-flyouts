@@ -674,6 +674,18 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.9.2", date = "2026-12-15", parts = {
+        { name = "Added", items = {
+            "A \"Backups\" page, also opened with \"/ff backups\", brings back flyouts deleted in the last 30 " ..
+                "days, and your flyouts as they were on recent days.",
+            "\"Open a flyout on mouseover\" has a new \"Only while holding\" option for Alt, Ctrl, or Shift.",
+            "\"Keep a flyout open after casting from it\" can let a right-click or a left-click close the " ..
+                "flyout.",
+        } },
+        { name = "Fixed", items = {
+            "Flyouts on the gamepad bar's top row can no longer open behind its trigger buttons.",
+        } },
+    } },
     { version = "1.9.1", date = "2026-12-14", parts = {
         { name = "Changed", items = {
             "A flyout whose ability is taken off the bars waits on its button again, as it did before 1.9.0.",

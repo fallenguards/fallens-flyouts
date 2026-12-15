@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.9.2] - 2026-12-15
+
+### Added
+- A "Backups" page, also opened with "/ff backups", brings back flyouts deleted in the last 30 days, and your flyouts as they were on recent days.
+- "Open a flyout on mouseover" has a new "Only while holding" option for Alt, Ctrl, or Shift.
+- "Keep a flyout open after casting from it" can let a right-click or a left-click close the flyout.
+
+### Fixed
+- Flyouts on the gamepad bar's top row can no longer open behind its trigger buttons.
+
 ## [1.9.1] - 2026-12-14
 
 ### Changed
