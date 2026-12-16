@@ -137,6 +137,12 @@ local TEXT = {
             .. "key.",
     },
     ringShutAt = "\"On key release\"",
+    -- a ring's center icon (F.Hub): not for a ring around its button with nothing over it (the button is its middle)
+    hub = "Center icon:",
+    hubName = "Center icon",
+    hubs = { icons = "Same size as its icons", button = "Bar button size", hidden = "Hidden" },
+    hubTip = "The flyout's own icon at the middle of its ring.",
+    hubAt = "\"Center icon\"",
     -- the marks on a flyout's button: where a ring's dots stand, or none; the arrow shown or not
     ringMark = "Ring mark:",
     ringMarkName = "Ring mark",
@@ -779,6 +785,7 @@ function I.ActionTip(key, flyout)
     if key == "ring" then return { TEXT.ringFor, TEXT.ringTips[F.Ring(flyout)] } end
     if key == "ringShut" then return { TEXT.ringShutTips[F.RingShut(flyout)] } end
     if key == "ringMark" then return { TEXT.ringMarkTip } end
+    if key == "hub" then return { TEXT.hubTip } end
     if key == "arrow" then return { TEXT.arrowTip } end
     if key == "wheel" then return { F.Wheel(flyout) and TEXT.wheelOnTip or TEXT.wheelOffTip } end
     if key == "held" then
@@ -863,6 +870,8 @@ local SET_SPECS = {
     { key = "ringShut", part = 3, row = 11, words = TEXT.ringShut, name = TEXT.ringShutName, action = true,
         at = TEXT.ringShutAt, choices = OfList({ true, false }, TEXT.ringShuts),
         every = function() return F.RingShut() end },
+    { key = "hub", part = 3, row = 14, words = TEXT.hub, name = TEXT.hubName, action = true, at = TEXT.hubAt,
+        choices = OfList(F.HUBS, TEXT.hubs), every = function() return F.Hub() end },
     { key = "ringMark", part = 3, row = 12, words = TEXT.ringMark, name = TEXT.ringMarkName, action = true,
         at = TEXT.ringMarkAt, choices = I.MarkChoices(), every = function() return F.RingMark() end },
     { key = "arrow", part = 3, row = 13, words = TEXT.arrow, name = TEXT.arrowName, action = true,
@@ -1704,6 +1713,13 @@ local function BuildParts(content)
     Set("other")
     Set("close")
     Set("keep")
+    -- what letting go of its key does: a ring of a Radial style only (the gamepad bars' dials pick by the pad)
+    Set("ringShut", function()
+        if target == nil or target.kindId then return false end
+        local unit = F.UnitOf(target)
+        if unit then return unit.circle ~= nil end
+        return F.Style(target) ~= "standard"
+    end)
 
     -- its icons: the way it opens, size, background, keys on them, items of none, ranks, and a controller's cross
     advanced.iconsHead = Head(TEXT.iconsHead)
@@ -1719,12 +1735,12 @@ local function BuildParts(content)
         return target ~= nil and not target.kindId and not (unit and unit.pad)
     end)
     Set("ring", function() return target ~= nil and not target.kindId and Ringed() end)
-    -- what letting go of its key does: a ring of a Radial style only (the gamepad bars' dials pick by the pad)
-    Set("ringShut", function()
+    -- its center icon: a ring of its style whose middle is not its bar button
+    Set("hub", function()
         if target == nil or target.kindId then return false end
         local unit = F.UnitOf(target)
-        if unit then return unit.circle ~= nil end
-        return F.Style(target) ~= "standard"
+        local circled = (unit and unit.circle ~= nil) or (not unit and F.Style(target) ~= "standard")
+        return circled and not F.HubIsButton(target)
     end)
     -- the marks on its button: a ring's dots, or the arrow of one that opens in a row
     Set("ringMark", function() return target ~= nil and not target.kindId and Ringed() end)

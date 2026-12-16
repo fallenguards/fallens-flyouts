@@ -2661,7 +2661,14 @@ function F.RingReach(flyout) return Art.BUTTON / 2 / F.Size(flyout) + RING_GAP +
 -- ring's gap between each two and never nearer than the first ring around a button; and where icon i stands, the
 -- first at the top and the rest on clockwise, in the flyout's order.
 function F.CircleReach(flyout, count)
-    local least = F.RingReach(flyout)
+    -- clear of what stands at its middle: the bar button where the ring is around it with nothing over it, else its
+    -- center icon as large as that is set (F.Hub), or nothing
+    local inner = Art.BUTTON / 2 / F.Size(flyout)
+    if not F.HubIsButton(flyout) then
+        local hub = F.Hub(flyout)
+        inner = (hub == "button" and inner) or (hub == "icons" and Art.ICON / 2) or 0
+    end
+    local least = inner + RING_GAP + Art.ICON / 2
     if count < 2 then return least end
     return math.max(least, (Art.ICON + RING_GAP) / (2 * math.sin(math.pi / count)))
 end
@@ -3376,9 +3383,12 @@ local function Lay(unit)
         -- (a ring in a circle: in the gamepad look, a wheel of as many sections as it has icons, its spokes from the
         -- button's icon at its middle)
         Art.LayDisc(unit.plate, menu, unit.look ~= "none" and plate or nil, unit.look, unit.reach,
-            unit.circle and #flyout.entries or nil, unit.circle and Art.BUTTON / F.Size(flyout) / 2 or nil)
-        unit.hub:SetShown(unit.plate.radius ~= nil or (unit.circle ~= nil and unit.circle ~= "button"))
-        unit.hub:SetScale(Art.BUTTON / F.Size(flyout) / Art.ICON)
+            unit.circle and #flyout.entries or nil, unit.circle and F.HubReach(flyout) or nil)
+        -- the center icon of a ring of its style as set (F.Hub); a gamepad bar's dial keeps the button's size
+        local hub = unit.circle and F.Hub(flyout) or "button"
+        local away = unit.circle ~= nil and unit.circle ~= "button"
+        unit.hub:SetShown(hub ~= "hidden" and (unit.plate.radius ~= nil or away))
+        unit.hub:SetScale(hub == "icons" and 1 or Art.BUTTON / F.Size(flyout) / Art.ICON)
         unit.hub.icon:SetTexture(flyout.icon or (flyout.main and F.Icon(flyout.main)) or nil)
     elseif sideName == runName or centered then
         -- straight out, or lying along the side with its middle at the button's middle
@@ -5028,10 +5038,10 @@ function F.Wrapped(name) return wrapped[name] == true end
 -- On or off: hover, twice, away, other, keys, hide, ranks, keep, bind; close seconds (0 never), size, back.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickLeft",
     "clickRight", "clickMiddle", "clickCtrl", "clickAlt", "clickShift", "wheel", "keyShown", "keep", "bind", "style",
-    "ring", "ringShut", "ringMark", "arrow" }
+    "ring", "ringShut", "ringMark", "arrow", "hub" }
 -- (keyShown: its keys are bound afresh, to the button that casts or to its arrow; bind: its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
-    ring = true, ringMark = true, arrow = true }
+    ring = true, ringMark = true, arrow = true, hub = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
 -- this flyout's own word on a setting, or nil
@@ -5334,6 +5344,34 @@ function F.SetRingShut(on)
     if on then data.ringOpen = nil else data.ringOpen = true end
     F.TellSets()
     return true
+end
+-- A ring's center icon: "icons" (the size of its icons, as shipped), "button" (the bar button's size) or "hidden";
+-- its own word, else the profile's
+F.HUBS = { "icons", "button", "hidden" }
+function F.Hub(flyout)
+    local own = F.Own(flyout, "hub")
+    if own ~= nil then return own end
+    local data = P.Data()
+    return data and data.hub or "icons"
+end
+function F.SetHub(value)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    if value == "icons" then data.hub = nil else data.hub = value end
+    F.Apply()
+    return true
+end
+-- Whether a ring's middle is its bar button itself: around its button with nothing over it (no plate, no wheel)
+function F.HubIsButton(flyout)
+    return F.Style(flyout) == "button" and F.Ring(flyout) == "none"
+end
+-- how far from its middle the center icon reaches (where a gamepad-look wheel's spokes start)
+function F.HubReach(flyout)
+    if F.HubIsButton(flyout) then return Art.BUTTON / 2 / F.Size(flyout) end
+    local hub = F.Hub(flyout)
+    if hub == "button" then return Art.BUTTON / 2 / F.Size(flyout) end
+    return Art.ICON / 2
 end
 -- Where a ring flyout's button wears its mark (Art.MARK_ORDER), or "hidden": its own word, else the profile's
 function F.RingMark(flyout)

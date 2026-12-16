@@ -36,11 +36,10 @@ local TEXT = {
     keysPage = "Keybindings",
     clicksHead = "Keybind and clicks on a flyout's button",
     styleHead = "Flyout style",
-    -- why "Ring style" is there while "Flyout style" is Standard (A.RingWhy)
-    ringOne = "Shown because %s has a Radial style of its own.",
-    ringSome = "Shown because %d flyouts have a Radial style of their own.",
-    ringPad = "Shown because flyouts on the gamepad bars open around their button.",
-    aFlyout = "a flyout",
+    -- a ring opened by its key closes as the key is let go (F.RingShut); every flyout's style a Radial one only
+    ringShut = "Close a ring when its key is let go",
+    ringShutTip = "A ring opened by holding its key closes as the key is let go, casting the icon the mouse points "
+        .. "at. A ring opened by a click stays open.",
     -- General page heading, in the red of "For this flyout only...": each flyout can have its own settings.
     -- %s names the click set to open a flyout's window (I.WinClick), else the Your Flyouts right-click.
     each = "These settings are for every flyout. You can change them for individual flyouts by %s their flyout "
@@ -589,6 +588,7 @@ function A.Boxes()
     w.away:SetChecked(F.Away())
     w.other:SetChecked(F.Other())
     w.hover:SetChecked(F.Hover() and true or false)
+    w.ringShut:SetChecked(F.RingShut())
     if w.hoverWith then
         w.hoverWith:SetShown(F.Hover() and true or false)
         w.hoverWith.label:SetShown(F.Hover() and true or false)
@@ -731,8 +731,6 @@ function A.At() return at end
 
 -- the game's red for a warning
 local WARN_R, WARN_G, WARN_B = 1, 0.125, 0.125
--- the gray of a tooltip's note on why a row is there, as a flyout's window has it
-local WHY_GRAY = 0.6
 local function ShowTip(self)
     -- a row of what a flyout's keybind or a click does: what its choice does now (UI/Icon.lua, I.ActionTip)
     local lines = self.tipKey and ns.Icon.ActionTip(self.tipKey, nil) or { self.tip }
@@ -746,8 +744,6 @@ local function ShowTip(self)
         GameTooltip:SetText(lines[1], 1, 1, 1, 1, true)
         for i = 2, #lines do GameTooltip:AddLine(lines[i], 1, 1, 1, true) end
     end
-    local why = (self.tipKey == "ring" or self.tipKey == "ringShut") and A.RingWhy and A.RingWhy()
-    if why then GameTooltip:AddLine(why, WHY_GRAY, WHY_GRAY, WHY_GRAY, true) end
     if self.warn then GameTooltip:AddLine(self.warn, WARN_R, WARN_G, WARN_B, true) end
     GameTooltip:Show()
 end
@@ -964,6 +960,12 @@ function A.Other(on)
 end
 
 -- the mouse moved onto a flyout's bar button opens the flyout, or only a click and its key do
+-- a ring opened by its key closes as the key is let go, or stays open
+function A.RingShut(on)
+    local ok, why = F.SetRingShut(on and true or false)
+    if not ok and why then ns.Warn(why) end
+    A.Boxes()
+end
 function A.Hover(on)
     local ok, why = F.SetHover(on)
     if not ok and why then ns.Warn(why) end
@@ -1128,65 +1130,22 @@ local function Watch()
     end)
 end
 
--- Flyout style, under the keybind and clicks: how a flyout opens off the gamepad bars (F.Style) and how a ring
--- looks (F.Ring). Each row only where it has a use: the style off gamepad mode, the look while some flyout is a ring;
--- with neither, no heading.
-local STYLE_ROWS = { "style", "ring", "ringShut", "ringMark", "arrow" }
+-- Flyout style: how a flyout opens off the gamepad bars (F.Style) and how a ring looks, by every flyout's style
+-- alone (a flyout's own Radial style has its ring's rows in its window). Each row only where it has a use; with
+-- none, no heading.
+local STYLE_ROWS = { "style", "ring", "hub", "ringMark", "arrow" }
 local stylePage
--- whether any flyout on the bars stands in a ring (`circle`: one of a Radial style)
-function A.AnyRing(circle)
-    local units, used = F.Units()
-    for f = 1, used do
-        if (circle and units[f].circle) or (not circle and units[f].radial) then return true end
-    end
-    return false
-end
--- Whether any flyout opens in a row: one on the bars that is no ring, else every flyout's style and the pad
-function A.AnyStrip(pad)
-    local units, used = F.Units()
-    local any = false
-    for f = 1, used do
-        if units[f].flyout then
-            any = true
-            if not units[f].radial then return true end
-        end
-    end
-    if any then return false end
-    return F.Style() == "standard" and not (pad and F.Around())
-end
--- Why the ring look is there while every flyout's style is Standard: a flyout's own Radial style (named, where one),
--- or the gamepad bars' flyouts around their button. Nothing to say while it is there for the style picked here.
-function A.RingWhy()
-    local pad = ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true
-    if pad or F.Style() ~= "standard" then return nil end
-    local units, used = F.Units()
-    local own, first, around = 0, nil, false
-    for f = 1, used do
-        local unit = units[f]
-        if unit.circle and unit.flyout then
-            own = own + 1
-            first = first or unit.flyout
-        elseif unit.radial then
-            around = true
-        end
-    end
-    local name = first and select(2, Face(first)) or ""
-    if own == 1 then return TEXT.ringOne:format(name ~= "" and name or TEXT.aFlyout) end
-    if own > 1 then return TEXT.ringSome:format(own) end
-    if around then return TEXT.ringPad end
-    return nil
-end
 function A.FillStyle(key)
     return function(_, root)
         local IT = ns.Icon.TEXT
         local keys, words, now, set = F.STYLES, IT.styles, F.Style, F.SetStyle
         if key == "ring" then keys, words, now, set = F.RINGS, IT.rings, F.Ring, F.SetRing end
-        if key == "ringShut" then keys, words, now, set = { true, false }, IT.ringShuts, F.RingShut, F.SetRingShut end
         if key == "ringMark" then
             keys, words, now, set = {}, IT.ringMarks, F.RingMark, F.SetRingMark
             for _, choice in ipairs(ns.Icon.MarkChoices()) do keys[#keys + 1] = choice[1] end
         end
         if key == "arrow" then keys, words, now, set = { true, false }, IT.arrows, F.ArrowShown, F.SetArrow end
+        if key == "hub" then keys, words, now, set = F.HUBS, IT.hubs, F.Hub, F.SetHub end
         for _, choice in ipairs(keys) do
             root:CreateRadio(words[choice], function(value) return now() == value end, function(value)
                 local ok, why = set(value)
@@ -1244,12 +1203,12 @@ function A.StyleRefresh()
     local pad = ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true
     local shows = {
         style = not pad,
-        ring = (not pad and F.Style() ~= "standard") or (pad and F.Around()) or A.AnyRing(),
-        -- (a ring of a Radial style only: the gamepad bars' dials pick by the pad)
-        ringShut = not pad and (F.Style() ~= "standard" or A.AnyRing(true)),
-        -- (a ring's dots wherever a ring is; the arrow wherever a flyout opens in a row)
-        ringMark = (not pad and F.Style() ~= "standard") or (pad and F.Around()) or A.AnyRing(),
-        arrow = A.AnyStrip(pad),
+        ring = (not pad and F.Style() ~= "standard") or (pad and F.Around()),
+        -- (not where a ring's middle is its bar button: around it with nothing over it)
+        hub = not pad and F.Style() ~= "standard" and not F.HubIsButton(),
+        -- (a ring's dots where flyouts are rings; the arrow where they open in a row)
+        ringMark = (not pad and F.Style() ~= "standard") or (pad and F.Around()),
+        arrow = (not pad and F.Style() == "standard") or (pad and not F.Around()),
     }
     local n = 0
     for _, key in ipairs(STYLE_ROWS) do
@@ -1354,7 +1313,9 @@ function A.Build(page, above, scrolled)
         } },
         { text = TEXT.closing, rows = {
             -- what opens a flyout first, then what shuts it
-            { { "hover", TEXT.hover, TEXT.hoverTip, A.Hover } },
+            -- (beside it, a ring's closing as its key is let go: there with a Radial style only)
+            { { "hover", TEXT.hover, TEXT.hoverTip, A.Hover },
+                { "ringShut", TEXT.ringShut, TEXT.ringShutTip, A.RingShut } },
             { { "away", TEXT.away, TEXT.awayTip, A.Away }, { "other", TEXT.other, TEXT.otherTip, A.Other } },
             -- the box for a flyout left open, its slider under it (further down); beside it, a flyout kept open
             { { "closeOn", TEXT.close, TEXT.closeTip, A.CloseOn }, { "keep", TEXT.keep, TEXT.keepTip, A.Keep } },
@@ -1362,7 +1323,10 @@ function A.Build(page, above, scrolled)
     }
     local cells, widest = {}, 0
     -- a box only some clients have a use for: there only on those (A.LayGeneral)
-    local only = { ranks = F.HasRanks }
+    local only = { ranks = F.HasRanks, ringShut = function()
+        local pad = ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true
+        return not pad and F.Style() ~= "standard"
+    end }
     for g, group in ipairs(groups) do
         for r, row in ipairs(group.rows) do
             for c, spec in ipairs(row) do

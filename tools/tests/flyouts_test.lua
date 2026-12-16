@@ -15085,7 +15085,7 @@ do
         .. "Items I have none of: | Spell ranks: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | Ctrl-click action: | "
         .. "Alt-click action: | Shift-click action: | Mouse wheel action: | Flyout style: | Ring style: | "
-        .. "On key release: | Ring mark: | Flyout arrow:",
+        .. "On key release: | Center icon: | Ring mark: | Flyout arrow:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
     local atOnce = F.Own(F.At("ActionButton9"), "away") == false
@@ -16971,13 +16971,14 @@ do
         and adv.sets.ring:IsShown() and not adv.opens:IsShown()
     W.frames.FallensFlyoutsIconPopup:OkayButton_OnClick()
     NS.Arrange.Refresh()
-    local offered = part.rows.ring.drop:IsShown()
+    -- (the General page goes by every flyout's style alone: its ring rows stay away for one flyout's own)
+    local offered = not part.rows.ring.drop:IsShown() and part.rows.arrow.drop:IsShown()
     F.SetSets(flyout, { style = F.DEFAULT })
     NS.Arrange.Refresh()
     flyout, unit = F.At("ActionButton9")
     check(ringRows and stripRows and own and offered and not unit.radial and not part.rows.ring.drop:IsShown(),
         "in a flyout's window: its style, and its ring's look only while it is a ring, Direction only while not; "
-        .. "this flyout alone a ring, the General page offers the ring's look while it is one")
+        .. "this flyout alone a ring, its ring rows are its window's, the General page keeping to Standard")
     -- Gamepad mode: its bars open around their buttons whatever the style, so the style is not offered there; the
     -- ring's look is, while flyouts open so; with neither, nor the heading
     local padBar = W.frames.GamepadMainActionBarFrame or CreateFrame("Frame", "GamepadMainActionBarFrame", UIParent)
@@ -17037,74 +17038,67 @@ do
         .. "sets the look")
 end
 
-print("the ring look's tooltip says which flyouts it is for, and why it is there while every flyout is standard")
-do
-    local F, IT, AT = NS.Flyouts, NS.Icon.TEXT, NS.Arrange.TEXT
-    local flyout = KEEP_BIND.Start()
-    NS.ProfileUI.Build()
-    F.SetStyle("standard")
-    NS.Arrange.Refresh()
-    local ring = NS.ProfileUI.panel.stylePart.rows.ring
-    local hidden = not ring.drop:IsShown() and not ring.over:IsShown() and not ring.drop.forward:IsShown()
-    local function tip(frame)
-        W.tipLines = nil
-        frame.scripts.OnEnter(frame)
-        local out = {}
-        for i, line in ipairs(W.tipLines or {}) do out[i] = tostring(line[1]) end
-        return out, W.tipLines or {}
-    end
-    -- this flyout alone opens as a ring, by a style of its own: the row is there for it, and says so
-    F.SetSets(flyout, { style = "mouse" })
-    for _ = 1, 4 do flushAll() end
-    NS.Arrange.Refresh()
-    flyout = F.At("ActionButton9")
-    local lead = flyout.main or flyout.entries[1]
-    local name = flyout.name or F.Name(lead)
-    local byDrop, colors = tip(ring.drop)
-    local byWords = tip(ring.over)
-    local why = AT.ringOne:format(name)
-    local own = ring.drop:IsShown() and ring.over:IsShown() and ring.drop.forward:IsShown()
-        and ring.drop.back:IsShown() and byDrop[1] == "Ring style" and byDrop[2] == IT.ringFor
-        and byDrop[3] == IT.ringTips[F.Ring()] and byDrop[4] == why and colors[4] and colors[4][2] == 0.6
-        and table.concat(byWords, "|") == table.concat(byDrop, "|")
-    -- the style for every flyout a ring: the row is there for that, nothing more to say
-    F.SetStyle("button")
-    for _ = 1, 4 do flushAll() end
-    NS.Arrange.Refresh()
-    local plain = tip(ring.drop)
-    local styled = #plain == 3 and plain[2] == IT.ringFor
-    -- the style's own row has its title too
-    local style = tip(NS.ProfileUI.panel.stylePart.rows.style.over)
-    F.SetStyle("standard")
-    F.SetSets(F.At("ActionButton9"), { style = F.DEFAULT })
-    for _ = 1, 4 do flushAll() end
-    NS.Arrange.Refresh()
-    check(hidden and own and styled and style[1] == "Flyout style" and style[2] == IT.styleTips.button,
-        ("Ring style: its tip, on its drop down and on its words, says it is only for flyouts that open as a ring and "
-        .. "what the look is; while every flyout is Standard, in gray, which flyout has it shown; step arrows go with "
-        .. "it (%s %s %s; %s)"):format(tostring(hidden), tostring(own), tostring(styled), table.concat(byDrop, " / ")))
-end
-
-print("On key release: a row only where a flyout is a ring of a Radial style, here and in its window")
+print("the ring look's tooltip says which flyouts it is for; under Standard the General page shows no ring rows")
 do
     local F, IT = NS.Flyouts, NS.Icon.TEXT
     local flyout = KEEP_BIND.Start()
     NS.ProfileUI.Build()
     F.SetStyle("standard")
     NS.Arrange.Refresh()
-    local row = NS.ProfileUI.panel.stylePart.rows.ringShut
-    local hidden = not row.drop:IsShown() and not row.over:IsShown()
+    local ring = NS.ProfileUI.panel.stylePart.rows.ring
+    local function tip(frame)
+        W.tipLines = nil
+        frame.scripts.OnEnter(frame)
+        local out = {}
+        for i, line in ipairs(W.tipLines or {}) do out[i] = tostring(line[1]) end
+        return out
+    end
+    -- this flyout alone a ring by its own style: the General page keeps to Standard
+    F.SetSets(flyout, { style = "mouse" })
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    local hidden = not ring.drop:IsShown() and not ring.over:IsShown() and not ring.drop.forward:IsShown()
+    F.SetSets(F.At("ActionButton9"), { style = F.DEFAULT })
+    -- every flyout a ring: the row, its tip on its drop down and on its words, its step arrows with it
+    F.SetStyle("button")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    local byDrop, byWords = tip(ring.drop), tip(ring.over)
+    local shown = ring.drop:IsShown() and ring.over:IsShown() and ring.drop.forward:IsShown()
+        and byDrop[1] == "Ring style" and byDrop[2] == IT.ringFor and byDrop[3] == IT.ringTips[F.Ring()]
+        and #byDrop == 3 and table.concat(byWords, "|") == table.concat(byDrop, "|")
+    local style = tip(NS.ProfileUI.panel.stylePart.rows.style.over)
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    check(hidden and shown and style[1] == "Flyout style" and style[2] == IT.styleTips.button,
+        ("Ring style: not on the General page for one flyout's own ring; with every flyout a ring, its tip on its drop "
+        .. "down and its words says it is only for flyouts that open as a ring and what the look is (%s %s; %s)")
+        :format(tostring(hidden), tostring(shown), table.concat(byDrop, " / ")))
+end
+
+print("Close a ring when its key is let go: a box with the opening and closing ones for a Radial style; a row in a ring's window")
+do
+    local F, IT = NS.Flyouts, NS.Icon.TEXT
+    local flyout = KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    F.SetStyle("standard")
+    NS.Arrange.Refresh()
+    local box = NS.ProfileUI.panel.arrange.ringShut
+    local hidden = not box:IsShown()
     F.SetStyle("button")
     for _ = 1, 4 do flushAll() end
     NS.Arrange.Refresh()
     flyout = F.At("ActionButton9")
     local unit = F.UnitOf(flyout)
-    local shown = row.drop:IsShown() and row.drop.Text.text == IT.ringShuts[true] and F.RingShut() == true
-        and root().attrs["ringshut" .. unit.index] == true
-    -- picked to keep rings open: every ring's word, told to the secure code
-    row.drop.rows[2].pick()
+    local shown = box:IsShown() and box:GetChecked() and F.RingShut() == true
+        and root().attrs["ringshut" .. unit.index] == true and box.point[2] == NS.ProfileUI.panel.arrange.hover.point[2]
+    -- unticked: every ring kept open, told to the secure code
+    box.checked = false
+    box.scripts.OnClick(box)
     local off = F.RingShut() == false and NS.Profiles.Data().ringOpen == true and root().attrs["ringshut" .. unit.index] == nil
-    row.drop.rows[1].pick()
+    box.checked = true
+    box.scripts.OnClick(box)
     local back = F.RingShut() == true and NS.Profiles.Data().ringOpen == nil
     -- the flyout's window has the row while it is a ring
     NS.Icon.Open(flyout)
@@ -17118,9 +17112,10 @@ do
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local notInWindow = not NS.Icon.advanced.sets.ringShut:IsShown()
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
-    check(hidden and shown and off and back and inWindow and notInWindow and not row.drop:IsShown(),
-        ("On key release: not there for Standard; there for a Radial style, Close the ring as shipped; its pick told at "
-        .. "once; in a ring's own window, not in a strip's (%s %s %s %s %s %s)"):format(tostring(hidden), tostring(shown),
+    check(hidden and shown and off and back and inWindow and notInWindow and not box:IsShown(),
+        ("Close a ring when its key is let go: not there for Standard; beside the mouseover box for a Radial style, "
+        .. "ticked as shipped; told at once; in a ring's own window, not in a strip's (%s %s %s %s %s %s)"):format(
+        tostring(hidden), tostring(shown),
         tostring(off), tostring(back), tostring(inWindow), tostring(notInWindow)))
 end
 
@@ -17387,6 +17382,51 @@ do
         .. "turn, its key pressed again and the wheel are out of use, saying why; a flyout in turn by that alone still "
         .. "offers help or harm; by its own word the box is out of use, saying how to get it (%s %s %s %s)"):format(
         tostring(twiceOut), tostring(wheelOut), tostring(offered), tostring(ownOut)))
+end
+
+print("a ring's center icon: the size of its icons as shipped, the bar button's, or none; the ring closer in to match")
+do
+    local F = NS.Flyouts
+    KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    F.SetStyle("center")
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton9")
+    local unit = F.UnitOf(flyout)
+    NS.Arrange.Refresh()
+    local row = NS.ProfileUI.panel.stylePart.rows.hub
+    local icons = unit.hub.shown and unit.hub:GetScale() == 1 and row.drop:IsShown()
+        and row.drop.Text.text == "Same size as its icons"
+    local nearIcons = unit.reach
+    F.SetHub("button")
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local big = unit.hub.shown and unit.hub:GetScale() > 1 and unit.reach > nearIcons
+    F.SetHub("hidden")
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local none = not unit.hub.shown and unit.reach <= nearIcons
+    -- its own word over the setting for every flyout
+    F.SetSets(flyout, { hub = "icons" })
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local own = unit.hub.shown and unit.hub:GetScale() == 1
+    F.SetSets(flyout, { hub = F.DEFAULT })
+    F.SetHub("icons")
+    -- around its button with nothing over it, its middle is the button: no row for it
+    F.SetStyle("button")
+    F.SetRing("none")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    local noRow = not row.drop:IsShown()
+    F.SetRing("forever")
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    check(icons and big and none and own and noRow, ("Center icon: the size of its icons as shipped, the bar button's "
+        .. "with the ring further out, none with it closer in; a flyout's own word over that; no row where the button is "
+        .. "its middle (%s %s %s %s %s)"):format(tostring(icons), tostring(big), tostring(none), tostring(own),
+        tostring(noRow)))
 end
 
 for _, file in ipairs(tocFiles()) do
