@@ -408,6 +408,16 @@ function ns.OptionsSteps(drop, menuOnly)
         drop.back:SetAlpha(on and 1 or 0.5)
         drop.forward:SetAlpha(on and 1 or 0.5)
     end)
+    -- hidden with it: the arrows sit on its parent, so a drop down hidden while its option is off would leave them
+    local function Follow()
+        local shown = drop:IsShown()
+        drop.back:SetShown(shown)
+        drop.forward:SetShown(shown)
+    end
+    hooksecurefunc(drop, "SetShown", Follow)
+    hooksecurefunc(drop, "Show", Follow)
+    hooksecurefunc(drop, "Hide", Follow)
+    Follow()
     return drop
 end
 -- under the controller the drop downs take no press (their arrows do); with the mouse they do as ever

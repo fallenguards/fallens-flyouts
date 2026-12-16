@@ -11777,9 +11777,12 @@ do
     general.hover.checked = false
     general.hover.scripts.OnClick(general.hover)
     local gone = not with:IsShown() and not F.Hover()
+    local arrowsGone = not with.back:IsShown() and not with.forward:IsShown()
     local raised = general.away.point[5]
     general.hover.checked = true
     general.hover.scripts.OnClick(general.hover)
+    check(arrowsGone and with.back:IsShown() and with.forward:IsShown(),
+        "its step arrows go and come back with it, none left on the page while it is hidden")
     check(raised - lowered == with.row:GetHeight() and general.away.point[5] == lowered,
         ("the boxes under it stand lower by its line while it is shown, and close up while not (%s, %s)")
             :format(tostring(lowered), tostring(raised)))
@@ -15885,8 +15888,9 @@ do
     F.SetSets(flyout, { keep = F.DEFAULT })
     w.keep.checked = false
     w.keep.scripts.OnClick(w.keep)
-    check(not F.Keep() and root().attrs["keep" .. unit.index] == nil and not w.keepExcept:IsShown(),
-        "unticked, it is off again, and the click that shuts it is not shown")
+    check(not F.Keep() and root().attrs["keep" .. unit.index] == nil and not w.keepExcept:IsShown()
+        and not w.keepExcept.back:IsShown() and not w.keepExcept.forward:IsShown(),
+        "unticked, it is off again, and the click that shuts it is not shown, nor its step arrows")
 end
 
 print("with \"Automatically keybind flyouts\" off, an open flyout's icons take no keys, a controller's buttons still "
