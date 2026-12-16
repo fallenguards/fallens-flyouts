@@ -220,6 +220,36 @@ function B.Named(name)
     return frame
 end
 
+-- A bar addon's button that turns its own pages (Bartender4's and ConsolePort's buttons, of LibActionButton; any
+-- whose own secure code sets its "type" and "action" as a held modifier, a form or a page changes): by its name,
+-- whatever its page in view holds now, an empty one too (its "type" is then another than "action", and it is no bar
+-- button to IsButton). Never a button of the game's own bars, nor of gamepad mode's: those are turned by the game.
+local function PagedAsked(frame)
+    if frame:IsForbidden() or not FrameIsType(frame, "CheckButton") then return false end
+    local name = FrameName(frame)
+    if type(name) ~= "string" or name:find(DIALOG_COPIES) or name:find(PAD_BARS) then return false end
+    for _, bar in ipairs(CLIENT_BARS) do
+        if name:match("^" .. bar[1] .. "%d+$") then return false end
+    end
+    -- protected of itself, as a button made from a secure template is: the game runs a wrap of its code only so
+    local _, explicit = frame:IsProtected()
+    return explicit == true and type(frame:GetAttribute("type")) == "string"
+end
+function B.SelfPaged(name)
+    local frame = type(name) == "string" and _G[name]
+    if type(frame) ~= "table" or type(frame.IsObjectType) ~= "function" then return nil end
+    local ok, yes = pcall(PagedAsked, frame)
+    return (ok and yes) and frame or nil
+end
+
+-- the slot a button shows now: none where its page in view holds no ability (a bar addon's button keeps the "action"
+-- of the page before it then, and says "empty" or "custom" in its "type")
+function B.Shown(button)
+    local kind = button and button:GetAttribute("type")
+    if kind ~= nil and kind ~= "action" then return nil end
+    return button and B.Slot(button)
+end
+
 -- a key may click the button itself or a helper child of it
 local function Within(frame, host)
     for _ = 1, 3 do

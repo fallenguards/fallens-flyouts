@@ -455,6 +455,30 @@ local HOME = [[
             end
             owner:SetAttribute("okeys" .. mine, keys)
 ]]
+-- The flyout `mine`, hung by a drop or a click in a fight (DROP_AFTER, CLICK_AFTER) on button `name` showing `slot`,
+-- which holds `kind`/`id`: on a bar addon's button that turns its own pages (F.SPAGE) it is kept to that slot, as one
+-- laid there is; and its old page's place no longer hangs it back on the button it left.
+-- (On F: this file has no room for a local.)
+F.SPMOVE = [[
+            -- (its old place only while it is still its own: two traded in a fight, the other holds it now)
+            local kept = owner:GetAttribute("spkey" .. mine)
+            if kept and owner:GetAttribute(kept) == mine then owner:SetAttribute(kept, nil) end
+            if slot and owner:GetAttribute("spwrap-" .. name) then
+                kept = "spage-" .. name .. "_" .. slot
+                owner:SetAttribute(kept, mine)
+                owner:SetAttribute("spkey" .. mine, kept)
+                owner:SetAttribute("pslot" .. mine, slot)
+                owner:SetAttribute("pkind" .. mine, kind)
+                if kind and id then
+                    owner:SetAttribute("plead" .. mine, kind .. ":" .. tostring(id))
+                else
+                    owner:SetAttribute("plead" .. mine, nil)
+                end
+                owner:SetAttribute("spaging-" .. name, true)
+            else
+                owner:SetAttribute("spkey" .. mine, nil)
+            end
+]]
 local DROP_AFTER = [[
     if not PlayerInCombat() then return end
     lifted = nil
@@ -485,7 +509,7 @@ local DROP_AFTER = [[
             still = k == kind and i == id
         end
         if not still then
-]] .. HOME .. [[
+]] .. HOME .. F.SPMOVE .. [[
         end
     end
     if not (off or on) then return end
@@ -510,7 +534,7 @@ local CLICK_AFTER = [[
     local mine = kind and id and owner:GetAttribute("main-" .. kind .. ":" .. tostring(id))
     if not mine or owner:GetAttribute("hostof" .. mine) then return end
     local on, was
-]] .. HOME .. [[
+]] .. HOME .. F.SPMOVE .. [[
     armed, held, picked, own = nil, nil, nil, nil
 ]] .. SHUT .. BIND .. [[
     owner:CallMethod("Rehomed", on, name, 0)
@@ -705,6 +729,65 @@ F.PAGE = [[
 ]] .. BIND .. [[
     owner:CallMethod("Paged")
 ]]
+-- Bartender4 and ConsolePort page turns: rehang flyouts after the button's own "type"/"action" set.
+-- Those bars page in their own secure code and tell addon code nothing; Wrapped_Attribute runs in a fight.
+F.SPAGE_PRE = [[
+    if (name == "type" or name == "action") and owner:GetAttribute("spwrap-" .. self:GetName()) then
+        return nil, true
+    end
+]]
+F.SPAGE = [[
+    local name = self:GetName()
+    local slot
+    if self:GetAttribute("type") == "action" then slot = tonumber(self:GetAttribute("action")) end
+    owner:SetAttribute("slot-" .. name, slot)
+    local kind, id
+    if slot then kind, id = GetActionInfo(slot) end
+    local now
+    if kind and id then now = kind .. ":" .. tostring(id) end
+    local key = slot and ("spage-" .. name .. "_" .. slot)
+    local mine = key and owner:GetAttribute(key)
+    -- a place no longer the flyout's own (moved in a fight since, or a number laid out for another): nothing hung
+    if mine and owner:GetAttribute("spkey" .. mine) ~= key then mine = nil end
+    -- hung on another button since (a drop in a fight): it stays there
+    local away = mine and owner:GetAttribute("hostof" .. mine)
+    if away and away ~= name then mine = nil end
+    -- its slot holds its ability still, as far as secure code is told: the kind always, the number not of a mount, a
+    -- pet or a gear set
+    local expect = mine and owner:GetAttribute("plead" .. mine)
+    local expectKind = mine and owner:GetAttribute("pkind" .. mine)
+    if mine and (not kind or (expectKind and kind ~= expectKind) or (expect and now and now ~= expect)) then
+        mine = nil
+    end
+    local had = owner:GetAttribute("host-" .. name)
+    local lead = had and owner:GetAttribute("lead" .. had)
+    local changed, shut
+    if had and had ~= mine and (owner:GetAttribute("pslot" .. had) or not kind or (lead and now and lead ~= now)) then
+        owner:SetAttribute("host-" .. name, nil)
+        owner:SetAttribute("hostof" .. had, nil)
+        owner:SetAttribute("okeys" .. had, 0)
+        owner:GetFrameRef("grip" .. had):Hide()
+        if lead and owner:GetAttribute("main-" .. lead) == had then owner:SetAttribute("main-" .. lead, nil) end
+        if owner:GetAttribute("open") == had then shut = true end
+        changed = true
+    end
+    if mine and owner:GetAttribute("host-" .. name) ~= mine then
+        local was, on = nil, nil
+]] .. HOME .. [[
+        if now then
+            owner:SetAttribute("main-" .. now, mine)
+            owner:SetAttribute("lead" .. mine, now)
+        end
+        changed = true
+    end
+    if not changed then return end
+    if shut then
+        armed, held, picked, own = nil, nil, nil, nil
+]] .. SHUT .. [[
+    end
+]] .. BIND .. [[
+    owner:CallMethod("Paged")
+]]
 
 -- Moves icon `mover` of flyout `f` from spot `from` to `to`; those between shift one spot.
 -- Secure code, for moves in a fight: addon code may not touch an icon then.
@@ -782,6 +865,23 @@ local KEYS_OF = [[
                 end
             end
         end
+        -- each spot's pad button under each modifier a button of the pad holds (Rebind, F.PadMods)
+        for m = 1, owner:GetAttribute("pmods" .. f) or 0 do
+            local mod = owner:GetAttribute("pmod" .. f .. "_" .. m)
+            for spot = 1, count do
+                local name = owner:GetAttribute("at" .. f .. "_" .. spot)
+                local icon = name and owner:GetFrameRef(name)
+                local pad = icon and icon:GetAttribute("ffpad") or owner:GetAttribute("xpad" .. f .. "_" .. spot)
+                local under = pad and mod .. pad
+                if under and not strfind(pad, "-", 1, true) and not strfind(seen, ";" .. under .. ";", 1, true) then
+                    seen = seen .. under .. ";"
+                    listed = listed + 1
+                    owner:SetAttribute("pkey" .. f .. "_" .. listed, under)
+                    owner:SetAttribute("pentry" .. f .. "_" .. listed, name)
+                    owner:SetAttribute("pspot" .. f .. "_" .. listed, spot)
+                end
+            end
+        end
         for k = listed + 1, owner:GetAttribute("pkeys" .. f) or 0 do
             owner:SetAttribute("pkey" .. f .. "_" .. k, nil)
             owner:SetAttribute("pentry" .. f .. "_" .. k, nil)
@@ -833,6 +933,9 @@ local LIFT = [[
             owner:SetAttribute("hostof" .. f, nil)
             owner:SetAttribute("okeys" .. f, 0)
             if lead then owner:SetAttribute("main-" .. lead, nil) end
+            -- nor does a bar addon's page hang it back on its button at the next turn (F.SPAGE)
+            local paged = owner:GetAttribute("spkey" .. f)
+            if paged and owner:GetAttribute(paged) == f then owner:SetAttribute(paged, nil) end
             owner:GetFrameRef("grip" .. f):Hide()
             if owner:GetAttribute("open") == f then
 ]] .. SHUT .. [[
@@ -2712,9 +2815,21 @@ function F.Lead(flyout, entry)
         if state.unit then Face(state.unit) end
         return true
     end
-    local host = Bars.Named(flyout.host)
-    local slot = host and Bars.Slot(host)
+    -- One kept to a page of its button (Action Bar 1's, or a bar addon's that turns its own pages) has the ability put
+    -- on that page's slot, whichever page is in view: put on the slot in view, it took the place of an ability of
+    -- another page, the flyout's own left as it was.
+    -- And nothing is put over a slot that holds another ability than the flyout's own:
+    -- the picture chosen stays a picture (F.Settle).
+    local slot
+    local own = F.PageSlots(flyout)
+    if own then
+        slot = own[1]
+    else
+        local host = Bars.Named(flyout.host)
+        slot = host and Bars.Slot(host)
+    end
     if not slot then return false end
+    if flyout.main and not Bars.HoldsAt(slot, flyout.main) then return false end
     flyout.icon = nil
     local was = flyout.main
     if was and Same(was, entry) then
@@ -3208,6 +3323,9 @@ local function Reach()
                     F.HOST_LIFT)
             end
             HostWrap(button, name)
+            -- a bar addon's button that turns its own pages: its turns followed (F.SPAGE), its slot known from page
+            -- to page for a flyout dropped on it in a fight
+            F.SelfPageWrap(name)
         end
     end
 end
@@ -3241,11 +3359,23 @@ local function Rebind()
             end
         end
         unit.keys = OpenKeys(unit)
+        -- Asleep on a page of its button out of view, it has no key of its own now. The secure code that wakes it
+        -- gives it its button's keys (HOME reads them; F.SPAGE wakes one on a bar addon's button whose page in view
+        -- may hold nothing, and so is no bar button to Reach), and its picks are listed under their modifiers here
+        -- as for one awake.
+        local wake = unit.asleep and unit.home and OpenKeys({ host = unit.home }) or nil
+        if wake then
+            local home = unit.home:GetName()
+            for i, key in ipairs(wake) do root:SetAttribute("bkey-" .. home .. "_" .. i, key) end
+            root:SetAttribute("bkeys-" .. home, #wake)
+        end
+        -- how many, so that keys given to its button later are seen (Rekey)
+        unit.wakeKeys = wake and #wake or nil
         -- An opener key with a modifier: while the modifier is held, a plain pick key arrives
         -- under it, so the picks are bound under it too. That goes for the opener's own key:
         -- pressed again with the flyout open it picks its spot, as a plain key does (a shoulder
         -- and D-pad down opens, the same again picks the spot D-pad down stands for).
-        for _, key in ipairs(unit.keys) do
+        for _, key in ipairs(wake or unit.keys) do
             local mod = key:match("^(.*%-).")
             if mod then mods[mod] = true end
         end
@@ -3260,6 +3390,20 @@ local function Rebind()
                 end
             end
         end
+        -- Pad modifiers (GamePadEmulateShift, Ctrl, Alt: ConsolePort's L2 or R2) held while open:
+        -- an icon's pad button arrives with the modifier and is still bound to that icon.
+        local padMods = F.PadMods()
+        for _, mod in ipairs(padMods) do
+            for i, pick in ipairs(unit.picks) do
+                local under = pick.pad and mod .. pick.pad
+                if under and not pick.pad:find("-", 1, true) and not plain[under] then
+                    List(under, i)
+                    plain[under] = true
+                end
+            end
+        end
+        for j, mod in ipairs(padMods) do root:SetAttribute("pmod" .. f .. "_" .. j, mod) end
+        root:SetAttribute("pmods" .. f, #padMods)
         -- For the secure code, which writes the pick keys afresh when an icon is taken off, put back or
         -- added in a fight: each spot's key and pad button (those it has when its icon has none of its
         -- own), each icon's own, and the modifiers of the flyout's own keys.
@@ -3315,7 +3459,10 @@ local function Rekey()
     Bars.KeyMap(true)
     local grown = false
     for f = 1, used do
-        if #OpenKeys(units[f]) ~= #units[f].keys then grown = true end
+        local unit = units[f]
+        if #OpenKeys(unit) ~= #unit.keys then grown = true end
+        -- Asleep: a change in its button's key count since it was laid (given at wake) means re-lay.
+        if unit.asleep and unit.home and #OpenKeys({ host = unit.home }) ~= (unit.wakeKeys or 0) then grown = true end
     end
     -- a key set or taken off in the game's key menu counts at once
     if Binds.State() ~= menuKeys then grown = true end
@@ -3477,6 +3624,15 @@ function F.Apply()
     -- no key counts as held or pressed across a layout
     root:Execute("armed, held, picked = nil, nil, nil")
     local taken, leads, pages, sleeping = {}, {}, {}, {}
+    -- the flyout of each page of a bar addon's button by button and slot, and the buttons that have one (F.SPAGE)
+    local spages, spaging = {}, {}
+    -- Each number's page place from the last layout, or one the secure code gave it in a fight since (F.SPMOVE), goes
+    -- before the numbers are given out again.
+    for f = 1, #units do
+        local key = root:GetAttribute("spkey" .. f)
+        if key and root:GetAttribute(key) == f then root:SetAttribute(key, nil) end
+        root:SetAttribute("spkey" .. f, nil)
+    end
     used = 0
     -- the bars' layers are read once for every flyout laid here (Layer)
     F.tops = {}
@@ -3504,25 +3660,56 @@ function F.Apply()
         -- On a button of Action Bar 1 that the bar turns by its page, its ability on one of the button's
         -- pages: laid on its button whichever page is in view, asleep while its own is not (no arrow, no
         -- key, a click there for the bar), for the secure code to wake the moment the bar turns to its
-        -- page (F.PAGE).
+        -- page (F.PAGE). On a bar addon's button that turns its own pages the same, woken by F.SPAGE: the button
+        -- is wrapped for that here, the first time a flyout is laid on it.
+        local selfPaged = F.SelfPageWrap(name) and F.SelfPages(name)
         local slots, sleeps = F.PageSlots(flyout), false
         if slots and #slots > 0 then
-            host = Bars.Named(name)
-            sleeps = host ~= nil and Bars.Slot(host) ~= slots[1]
+            host = Bars.Named(name) or (selfPaged and Bars.SelfPaged(name)) or nil
+            sleeps = host ~= nil and Bars.Shown(host) ~= slots[1]
             state.lost = nil
+        elseif slots and selfPaged then
+            -- kept to a slot of a bar addon's button that no longer holds its ability: it waits for it there, and is
+            -- not laid on another page that holds the same
+            host = nil
+            -- for the dev log, once as it starts to wait: what its slot and its button hold
+            if state.pageWait ~= flyout.slot then
+                state.pageWait = flyout.slot
+                local button = Bars.SelfPaged(name)
+                local shown = button and Bars.Shown(button)
+                local a, b = Bars.ActionAt(flyout.slot), Bars.ActionAt(shown)
+                ns.Log(("%s waits for its own slot %s on %s, which holds %s; the button shows slot %s (%s)"):format(
+                    Name(flyout.main), tostring(flyout.slot), tostring(name),
+                    a and (a.kind .. ":" .. tostring(a.id)) or "nothing readable", tostring(shown),
+                    b and (b.kind .. ":" .. tostring(b.id)) or "nothing readable"))
+            end
         end
+        if slots and #slots > 0 then state.pageWait = nil end
         if host and #flyout.entries > 0 and (sleeps or not taken[name]) then
             used = used + 1
             local unit = Unit(used)
             unit.flyout, unit.host, unit.asleep = flyout, host, nil
+            -- the button it is laid on, awake or asleep (Rebind reads the keys of one asleep off it)
+            unit.home = host
             state.unit = unit
             Lay(unit)
             -- its click opens the flyout (wrapped already, with every bar button's, once the bars settled)
             HostWrap(host, name)
             local last = F.LastIcon(unit)
             root:SetAttribute("last" .. used, last and last:GetName() or nil)
-            for _, slot in ipairs(slots or {}) do pages[slot] = used end
+            for _, slot in ipairs(slots or {}) do
+                if selfPaged then spages[name .. "_" .. slot] = used else pages[slot] = used end
+            end
             root:SetAttribute("pslot" .. used, slots and slots[1] or nil)
+            -- for F.SPAGE: where its page's flyout is kept, and the ability its page's slot holds, as secure code is
+            -- told it
+            local pageSlot = selfPaged and slots and slots[1]
+            root:SetAttribute("spkey" .. used, pageSlot and ("spage-" .. name .. "_" .. pageSlot) or nil)
+            root:SetAttribute("plead" .. used, pageSlot and F.SecureLead(pageSlot) or nil)
+            local pageKind = pageSlot and GetActionInfo(pageSlot)
+            if issecretvalue and issecretvalue(pageKind) then pageKind = nil end
+            root:SetAttribute("pkind" .. used, type(pageKind) == "string" and pageKind or nil)
+            if selfPaged then spaging[name] = true end
             if sleeps then
                 unit.asleep, unit.host = true, nil
                 unit.opener:Hide()
@@ -3557,6 +3744,11 @@ function F.Apply()
     for name in pairs(hosted) do
         if not taken[name] then root:SetAttribute("host-" .. name, nil) end
     end
+    -- And the buttons flyouts were asleep on: one woken by the secure code since is laid afresh above, or gone.
+    for name in pairs(F.slept or {}) do
+        if not taken[name] then root:SetAttribute("host-" .. name, nil) end
+    end
+    F.slept = sleeping
     hosted = taken
     -- each slot of Action Bar 1's pages that leads a flyout there, for F.PAGE
     for slot in pairs(F.pages or {}) do
@@ -3564,6 +3756,22 @@ function F.Apply()
     end
     for slot, f in pairs(pages) do root:SetAttribute("page-" .. slot, f) end
     F.pages = pages
+    -- each page of a bar addon's button that leads a flyout there, and the buttons that have one, for F.SPAGE; with
+    -- the slot each such button shows now, which the secure code keeps from here on
+    for key in pairs(F.spages or {}) do
+        if not spages[key] then root:SetAttribute("spage-" .. key, nil) end
+    end
+    for key, f in pairs(spages) do root:SetAttribute("spage-" .. key, f) end
+    F.spages = spages
+    for name in pairs(F.spaging or {}) do
+        if not spaging[name] then root:SetAttribute("spaging-" .. name, nil) end
+    end
+    for name in pairs(spaging) do
+        root:SetAttribute("spaging-" .. name, true)
+        local button = Bars.SelfPaged(name)
+        root:SetAttribute("slot-" .. name, button and Bars.Shown(button) or nil)
+    end
+    F.spaging = spaging
     for i = 1, Bars.MAIN_COUNT do
         local button = _G[Bars.MAIN_BUTTON .. i]
         local name = button and Bars.MainIndex(Bars.MAIN_BUTTON .. i) and Bars.MAIN_BUTTON .. i
@@ -3590,7 +3798,7 @@ function F.Apply()
         local unit = units[f]
         unit.opener:SetParent(UIParent)
         unit.opener:Hide()
-        unit.flyout, unit.host, unit.placed, unit.keys = nil, nil, nil, {}
+        unit.flyout, unit.host, unit.placed, unit.keys, unit.home = nil, nil, nil, {}, nil
         Face(unit)
         unit.face:SetParent(unit.opener)
         Named(unit)
@@ -3601,6 +3809,8 @@ function F.Apply()
         root:SetAttribute("hostof" .. f, nil)
         root:SetAttribute("lead" .. f, nil)
         root:SetAttribute("pslot" .. f, nil)
+        root:SetAttribute("plead" .. f, nil)
+        root:SetAttribute("pkind" .. f, nil)
         root:SetAttribute("last" .. f, nil)
         if unit.wheel then unit.wheel:Hide() end
         unit.asleep = nil
@@ -3714,7 +3924,11 @@ function F.Follow()
             if on and state.lost then state.lost, change = nil, true end
         else
             state.sought, state.apart = nil, nil
-            local at = held and Bars.Slot(held)
+            -- the slot its button stands for, while it is on it; not the slot of another page while it sleeps, nor
+            -- while it waits for its own page's slot to hold its ability again
+            local pages = main and F.PageSlots(flyout)
+            local at = held and not asleep and Bars.Shown(held)
+            if at and pages and pages[1] ~= at then at = nil end
             if at and flyout.at ~= at then flyout.at = at end
             if state.lost then
                 state.lost, change = nil, true
@@ -3723,6 +3937,9 @@ function F.Follow()
             elseif state.unit and (state.unit.asleep == true) ~= asleep then
                 -- awake on a page out of view, or asleep on the one in view: the secure code missed a
                 -- turn of the bar
+                change = true
+            elseif not state.unit and pages and #pages > 0 and #flyout.entries > 0 and F.SelfPages(flyout.host) then
+                -- kept to a page of a bar addon's button, waiting there (F.Apply): its slot holds its ability again
                 change = true
             end
         end
@@ -3777,9 +3994,31 @@ Rehomed = function(f, name, off)
     Tell("moved", unit)
 end
 
+-- The paged Action Bar 1 slot a flyout is kept to, as a one-item list (empty once gone); nil off it.
+-- Each page is its own bar; bar addons' own pages (F.SPAGE) are kept the same way.
 function F.PageSlots(flyout)
-    local i = flyout and flyout.main and Bars.MainIndex(flyout.host)
-    if not i then return nil end
+    if not (flyout and flyout.main) then return nil end
+    local i = Bars.MainIndex(flyout.host)
+    if not i then
+        if not F.SelfPages(flyout.host) then return nil end
+        local own = flyout.slot
+        if type(own) ~= "number" then
+            -- saved before a slot was kept for such a button: the slot it was last laid on, else the one its button
+            -- shows now, where that holds its ability; with neither it goes as before until one does
+            local seen = Bars.SelfPaged(flyout.host)
+            local shown = seen and Bars.Shown(seen)
+            if type(flyout.at) == "number" and Bars.HoldsAt(flyout.at, flyout.main) then
+                own = flyout.at
+            elseif type(shown) == "number" and Bars.HoldsAt(shown, flyout.main) then
+                own = shown
+            else
+                return nil
+            end
+            flyout.slot = own
+        end
+        if not Bars.HoldsAt(own, flyout.main) then return {} end
+        return { own }
+    end
     local slot = flyout.slot
     if type(slot) ~= "number" or (slot - 1) % Bars.MAIN_COUNT + 1 ~= i then
         slot = Bars.PageSlots(i, flyout.main)[1]
@@ -3790,20 +4029,73 @@ function F.PageSlots(flyout)
     return { slot }
 end
 
--- the slot a button of Action Bar 1 stands for now, kept with a flyout hung on it; nil for any other button
+-- the slot a button of Action Bar 1, or a bar addon's button that turns its own pages, stands for now, kept with a
+-- flyout hung on it; nil for any other button
 function F.SlotOn(button)
     local name = button and button:GetName()
-    if not (name and Bars.MainIndex(name)) then return nil end
-    return Bars.Slot(button)
+    if not name then return nil end
+    if Bars.MainIndex(name) then return Bars.Slot(button) end
+    if Bars.SelfPaged(name) then return Bars.Shown(button) end
+    return nil
 end
 
--- asleep: on its button of Action Bar 1, its slot on a page of the button out of view (the page in view
--- may hold the same ability: that is another bar's)
+-- asleep: on its button, its slot on a page of the button out of view (the page in view may hold the same ability:
+-- that is another bar's). A bar addon's button whose page in view holds nothing is no bar button just then, and is
+-- the flyout's still.
 function F.Sleeps(flyout)
     local slots = F.PageSlots(flyout)
     if not (slots and #slots > 0) then return false end
     local held = Bars.Named(flyout.host)
-    return held ~= nil and Bars.Slot(held) ~= slots[1]
+    if not held and not Bars.MainIndex(flyout.host) then held = Bars.SelfPaged(flyout.host) end
+    return held ~= nil and Bars.Shown(held) ~= slots[1]
+end
+
+-- A bar addon's button that turns its own pages has its changes of "type" and "action" followed by F.SPAGE: wrapped
+-- once, out of a fight, the first time a flyout is laid on it. A button no flyout is on any more is let alone by the
+-- snippet itself (`spaging-<name>`), and never unwrapped: the game's unwrap takes off the newest wrap of the
+-- button's code, whosever it is (SecureHandlers.lua, RemoveWrapper). (On F: this file
+-- has no room for a local.)
+F.pagedWrap = {}
+function F.SelfPageWrap(name)
+    local done = F.pagedWrap[name]
+    if done ~= nil then return done end
+    if InCombatLockdown() or not root or type(name) ~= "string" or Bars.MainIndex(name) then return false end
+    local button = Bars.SelfPaged(name)
+    if not button then return false end
+    done = pcall(root.WrapScript, root, button, "OnAttributeChanged", F.SPAGE_PRE, F.SPAGE)
+    F.pagedWrap[name] = done
+    if done then
+        root:SetAttribute("spwrap-" .. name, true)
+        root:SetAttribute("slot-" .. name, Bars.Shown(button))
+    end
+    return done
+end
+-- The modifiers the game makes of buttons of the pad (its GamePadEmulateShift, Ctrl and Alt: each names a pad button,
+-- or "none"), as key prefixes; for Rebind.
+F.PAD_MODS = { { "GamePadEmulateShift", "SHIFT-" }, { "GamePadEmulateCtrl", "CTRL-" }, { "GamePadEmulateAlt", "ALT-" } }
+function F.PadMods()
+    local out = {}
+    local get = C_CVar and C_CVar.GetCVar
+    for _, pair in ipairs(F.PAD_MODS) do
+        local pad = get and get(pair[1])
+        if type(pad) == "string" and pad:find("^PAD") then out[#out + 1] = pair[2] end
+    end
+    return out
+end
+-- whether a flyout's button is such a button, its turns followed
+function F.SelfPages(name)
+    return F.pagedWrap[name] == true and not Bars.MainIndex(name) and Bars.SelfPaged(name) ~= nil
+end
+-- What secure code is told a slot holds, as "kind:id"; nothing where it is not told the number (the client's
+-- RestrictedEnvironment.lua, scrubActionInfo: the number only of a spell, a companion, an item, a macro, a flyout and
+-- an outfit, and of a spell of the game's suggested rotation another number than addon code is told).
+F.TOLD = { spell = true, companion = true, item = true, macro = true, flyout = true, outfit = true }
+function F.SecureLead(slot)
+    local kind, id, sub = GetActionInfo(slot)
+    if issecretvalue and (issecretvalue(kind) or issecretvalue(id) or issecretvalue(sub)) then return nil end
+    if type(kind) ~= "string" or not F.TOLD[kind] or sub == "assistedcombat" then return nil end
+    if type(id) ~= "number" and type(id) ~= "string" then return nil end
+    return kind .. ":" .. tostring(id)
 end
 
 -- The bar's turns are followed by F.PAGE, run by a state driver of the addon's own on the conditions the
@@ -4347,10 +4639,12 @@ function F.Settle(later)
     end
     for _, flyout in ipairs(list or {}) do
         local held, state = Bars.Named(flyout.host), Run(flyout)
-        local on = flyout.main == nil or (held ~= nil and Bars.Holds(held, flyout.main)) or F.Sleeps(flyout)
+        local asleep = F.Sleeps(flyout)
+        local on = flyout.main == nil or asleep or (held ~= nil and Bars.Holds(held, flyout.main))
         state.lost, state.sought = not on or nil, nil
-        -- off its button, or on a hidden one: the bars are searched
-        if flyout.main and not (on and held:IsVisible()) then moved = true end
+        -- off its button, or on a hidden one: the bars are searched (not for one asleep, whose button may be a bar
+        -- addon's whose page in view holds nothing, and so no bar button just then)
+        if flyout.main and not asleep and not (on and held and held:IsVisible()) then moved = true end
     end
     -- one of its icons chosen for its button in the fight (F.Lead): the button holds it now. Where it cannot (the
     -- flyout is off the bars, or holds it no more) the picture chosen stays as a picture.
@@ -5628,13 +5922,21 @@ function F.OnButton(main, name)
     return nil
 end
 
+-- The flyout an action leads on a slot: its button's (bar slot or pad button id), or laid on it.
+-- One kept to a page answers for that page's slot alone.
 function F.OnSlot(main, slot)
     if not (main and slot) then return nil end
     for _, one in ipairs(list or {}) do
         if Same(one.main, main) then
-            local host = Bars.Named(one.host)
-            if host and (Bars.Slot(host) == slot or (Bars.Pad(host) and host:GetID() == slot)) then return one end
-            if (one.at or one.slot) == slot then return one end
+            local pages = F.PageSlots(one)
+            if pages then
+                -- (its own slot also while it holds the ability no more: lifted onto the cursor, say)
+                if (pages[1] or one.slot) == slot then return one end
+            else
+                local host = Bars.Named(one.host)
+                if host and (Bars.Slot(host) == slot or (Bars.Pad(host) and host:GetID() == slot)) then return one end
+                if (one.at or one.slot) == slot then return one end
+            end
         end
     end
     return nil

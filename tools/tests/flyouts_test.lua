@@ -2969,7 +2969,7 @@ do
     for _, id in ipairs({ 601, 602, 603 }) do stackItem("ActionButton8", id) end
     local own = NS.Flyouts.At("ActionButton8")
     check(own ~= nil and ids(own) == "9101 601 602 603", "a flyout of a spell and three items, made by hand")
-    -- Hide items of none is off by default: a lacking item stays in a hand-made flyout.
+    -- With hiding off, an item of none stays in a hand-made flyout.
     check(not NS.Flyouts.Hiding() and NS.Profiles.Data().hideLacking == nil, "the setting is off as shipped")
     bags({ 601, 603 })
     check(ids(own) == "9101 601 602 603", "off, an item the player has none of stays in the flyout")
@@ -8787,7 +8787,7 @@ do
     check(up.auto.text:find("Each one keeps itself filled with what you have of that kind", 1, true) == 1
         and up.auto.text:find("These fill themselves", 1, true) == nil,
         "what the preset flyouts are, in words that cannot be read as part of that line: " .. tostring(up.auto.text))
-    -- Optional setup: the presets and the cooldown setting only; the rest is in the settings.
+    -- Optional setup starts collapsed: presets and the cooldown setting, with a pointer to /ff.
     local closed = up.h
     check(up.setup.label.text == "Optional setup" and not up.view:IsShown()
         and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-closed"
@@ -9190,6 +9190,12 @@ do
     flushAll()
     check(F11.At("ActionButton1") == bear and F11.At("ActionButton2") == nil and F11.Sleeps(caster),
         "the once-a-second pass leaves them as they are")
+    -- An icon of the flyout asleep made its button's ability: it goes on its own page's slot, never on the form's
+    check(F11.Lead(caster, { kind = "spell", id = 501 }) and select(2, GetActionInfo(2)) == 501
+        and select(2, GetActionInfo(98)) == 6795 and F11.Sleeps(caster),
+        "in the form, an icon of the flyout out of form made its button's: on slot 2, Growl on the form's slot left")
+    F11.Lead(caster, { kind = "spell", id = 102 })
+    check(select(2, GetActionInfo(2)) == 102 and caster.main.id == 102, "and its own back the same way")
 
     -- The ability of the flyout asleep, carried from the spellbook and let go of: that flyout stays (its
     -- ability is on its page still). A flyout taken off by a drag that ends nowhere is for one whose
@@ -9249,6 +9255,500 @@ do
     flushAll()
     check(not opens("1") and not opens("Q") and r.attrs["page-1"] == nil and r.attrs["page-2"] == nil
         and r.attrs["page-97"] == nil, "none left behind for what follows")
+end
+
+print("a bar addon's button turned to another page by a held modifier: its flyout follows at once, in a fight too")
+do
+    -- Bartender4 paging (Bar 1 to page 15 with Shift, the pad's L2): checked the moment the bar turns.
+    barWorld = function() return "lab" end
+    login("Player-1-0000000L", "DRUID")
+    local F14 = NS.Flyouts
+    local r = root()
+    local errors = #W.caught
+    W.placed = W.placed or {}
+    -- Button 8 holds Tiger's Fury on page 1 and Bear Form on page 15, the page Shift turns to.
+    W.placed[8], W.placed[176] = 5217, 5487
+    labPage(1)
+    rebound()
+    flushAll()
+    -- Shift held: the bar turns button 8 to page 15, and a flyout is made there with Cat Form
+    labPage(15)
+    stack("LabButton8", 768)
+    rebound()
+    flushAll()
+    local bear, bu = F14.At("LabButton8")
+    check(bear ~= nil and bear.main.id == 5487 and bear.slot == 176 and opener("SHIFT-PAD4") == bu.index
+        and r.attrs["spage-LabButton8_176"] == bu.index and r.attrs["spaging-LabButton8"] == true,
+        "on page 15: a flyout led by Bear Form, kept to slot 176 of button 8, Shift-Y opens it")
+
+    -- Shift let go: at once it is asleep, and button 8 is the bar's
+    labPage(1)
+    local casts = #W.casts
+    check(r.attrs["host-LabButton8"] == nil and not opens("SHIFT-PAD4") and F14.At("LabButton8") == nil
+        and F14.Sleeps(bear) and r.attrs["slot-LabButton8"] == 8, "Shift let go: at once it is asleep, its key the bar's")
+    tap("8")
+    check(#W.casts == casts + 1 and W.casts[#W.casts] == "bar:LabButton8" and not bu.menu:IsShown(),
+        "and button 8's key casts Tiger's Fury")
+
+    -- Shift held again: at once it is back, and Y opens it, casting nothing
+    labPage(15)
+    casts = #W.casts
+    check(r.attrs["host-LabButton8"] == bu.index and opener("SHIFT-PAD4") == bu.index and F14.At("LabButton8") == bear
+        and bu.opener:IsShown(), "Shift held again: at once the flyout is back on button 8, its arrow and its key")
+    press("SHIFT-PAD4")
+    check(bu.menu:IsShown() and #W.casts == casts, "Shift-Y the same moment opens it and casts nothing")
+    release("SHIFT-PAD4")
+    -- let go of Shift with it open: it shuts as it goes to sleep
+    labPage(1)
+    check(not bu.menu:IsShown() and r.attrs.open == nil and r.attrs["host-LabButton8"] == nil,
+        "Shift let go with it open: it shuts and is asleep")
+
+    -- a bar that sets the action before the type turns it the same
+    labPage(15, true)
+    check(r.attrs["host-LabButton8"] == bu.index and opener("SHIFT-PAD4") == bu.index,
+        "a bar that sets a button's action before its type: the flyout follows at once too")
+    labPage(1, true)
+    check(r.attrs["host-LabButton8"] == nil and not opens("SHIFT-PAD4"), "and goes to sleep at once")
+
+    -- A page whose slot for button 8 holds nothing. Bartender4's: the button stands for that slot, empty. The flyout is
+    -- not hung there, and comes back with its own page.
+    labPage(15)
+    labPage(14)
+    check(r.attrs["host-LabButton8"] == nil and not opens("SHIFT-PAD4") and r.attrs["slot-LabButton8"] == 164
+        and F14.Sleeps(bear), "Bartender4's page with nothing on button 8's slot: the flyout is not there")
+    labPage(15)
+    check(r.attrs["host-LabButton8"] == bu.index and opener("SHIFT-PAD4") == bu.index,
+        "and back on its own page it is there at once")
+    -- ConsolePort's state with nothing bound: the bar says "empty" and leaves the action of the page before
+    -- (LibActionButton's UpdateState)
+    labPage(14, nil, nil, true)
+    check(r.attrs["host-LabButton8"] == nil and not opens("SHIFT-PAD4") and r.attrs["slot-LabButton8"] == nil
+        and F14.Sleeps(bear), "a state with nothing bound, the action of the page before left: the flyout is not there")
+    labPage(15)
+    check(r.attrs["host-LabButton8"] == bu.index and opener("SHIFT-PAD4") == bu.index,
+        "and back on its own page it is there at once")
+    labPage(1)
+
+    -- in a fight: the same, by the secure code alone
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    labPage(15)
+    casts = #W.casts
+    local keyOpens = opener("SHIFT-PAD4") == bu.index
+    press("SHIFT-PAD4")
+    check(r.attrs["host-LabButton8"] == bu.index and keyOpens and bu.menu:IsShown() and #W.casts == casts,
+        "in a fight, Shift held: at once Shift-Y opens the flyout and casts nothing")
+    release("SHIFT-PAD4")
+    labPage(1)
+    casts = #W.casts
+    tap("8")
+    check(r.attrs["host-LabButton8"] == nil and not bu.menu:IsShown() and #W.casts == casts + 1
+        and W.casts[#W.casts] == "bar:LabButton8", "in a fight, Shift let go: at once button 8 casts Tiger's Fury")
+    labPage(15)
+    check(r.attrs["host-LabButton8"] == bu.index and opener("SHIFT-PAD4") == bu.index,
+        "in a fight, Shift held again: at once it is back")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    bear, bu = F14.At("LabButton8")
+    local bears = 0
+    for _, one in ipairs(F14.List()) do
+        if one.main and one.main.id == 5487 then bears = bears + 1 end
+    end
+    check(bear ~= nil and bear.main.id == 5487 and opener("SHIFT-PAD4") == bu.index and bears == 1,
+        "the fight over, Shift held: all as the secure code left it, one Bear Form flyout")
+
+    -- the addon's own pass, as the seconds go by, changes nothing, with Shift held and let go
+    for _ = 1, 3 do rebound() end
+    flushAll()
+    check(F14.At("LabButton8") == bear and bear.slot == 176 and bear.at == 176, "the once-a-second pass leaves it, Shift held")
+    labPage(1)
+    for _ = 1, 3 do rebound() end
+    flushAll()
+    check(F14.At("LabButton8") == nil and F14.Sleeps(bear) and bear.slot == 176 and bear.at == 176
+        and not opens("SHIFT-PAD4"), "and Shift let go: asleep still, its slot kept, not the page in view")
+
+    -- For players who hold no modifier. A flyout saved before a slot was kept for a bar addon's button takes the slot
+    -- it was last laid on, where that holds its ability still.
+    bear.slot = nil
+    F14.Apply()
+    flushAll()
+    check(bear.slot == 176 and F14.Sleeps(bear) and not opens("SHIFT-PAD4"),
+        "one saved with no slot of its own takes the one it was last laid on, asleep with Shift let go")
+    -- one saved with neither: the slot its
+    -- button shows, where that holds its ability
+    bear.slot, bear.at = nil, nil
+    labPage(15)
+    F14.Apply()
+    flushAll()
+    check(bear.slot == 176 and F14.At("LabButton8") == bear, "one saved with no slot and no last slot takes the one in view")
+    labPage(1)
+    check(F14.Sleeps(bear) and r.attrs["host-LabButton8"] == nil, "and goes to sleep at the next turn")
+    labPage(15)
+    check(r.attrs["host-LabButton8"] ~= nil and opens("SHIFT-PAD4"), "and wakes at the one after")
+    labPage(1)
+    -- Its own slot emptied, with Bear Form on page 1's slot of the button too: it waits for its own slot, and is not
+    -- laid on page 1
+    W.placed[8], W.placed[176] = 5487, false
+    fire("ACTIONBAR_SLOT_CHANGED", 8)
+    fire("ACTIONBAR_SLOT_CHANGED", 176)
+    rebound()
+    flushAll()
+    check(F14.At("LabButton8") == nil and not F14.Sleeps(bear) and bear.slot == 176 and r.attrs["host-LabButton8"] == nil
+        and r.attrs["spage-LabButton8_176"] == nil, "its own slot emptied: not laid on page 1, which holds Bear Form too")
+    W.placed[176] = 5487
+    fire("ACTIONBAR_SLOT_CHANGED", 176)
+    rebound()
+    flushAll()
+    check(F14.Sleeps(bear) and r.attrs["spage-LabButton8_176"] ~= nil and F14.At("LabButton8") == nil,
+        "Bear Form back on its slot: kept to it again, asleep")
+    labPage(15)
+    check(r.attrs["host-LabButton8"] ~= nil and opens("SHIFT-PAD4"), "and Shift wakes it")
+    labPage(1)
+    W.placed[8] = 5217
+    fire("ACTIONBAR_SLOT_CHANGED", 8)
+    rebound()
+    flushAll()
+    -- The same ability on button 8's own page too: each page of Action Bar 1 is its own bar.
+    W.placed[8] = 5487
+    labPage(1)
+    fire("ACTIONBAR_SLOT_CHANGED", 8)
+    rebound()
+    flushAll()
+    casts = #W.casts
+    tap("8")
+    check(F14.At("LabButton8") == nil and F14.Sleeps(bear) and #W.casts == casts + 1 and not bu.menu:IsShown(),
+        "Bear Form on button 8's own page too: there it is a plain button, the flyout stays Shift's page's")
+    W.placed[8] = 5217
+    fire("ACTIONBAR_SLOT_CHANGED", 8)
+    rebound()
+    flushAll()
+    -- every bar addon's button is wrapped once the bars have settled: one no flyout is on hangs nothing at its turns,
+    -- and the secure code knows the slot it shows, for a flyout dropped on it in a fight
+    labPage(15, nil, 5)
+    check(r.attrs["slot-LabButton5"] == 173 and r.attrs["host-LabButton5"] == nil and r.attrs["spwrap-LabButton5"],
+        "a button no flyout is on: the slot it shows known from page to page, nothing hung on it")
+    labPage(1, nil, 5)
+    check(r.attrs["slot-LabButton5"] == 5, "and back")
+
+    -- Two flyouts on one button, led by one ability on two pages: each is its own page's, for the controller's Edit
+    -- Action Bar too (F.OnSlot)
+    W.placed[164] = 5217
+    labPage(14)
+    fire("ACTIONBAR_SLOT_CHANGED", 164)
+    stack("LabButton8", 1822)
+    labPage(1)
+    stack("LabButton8", 1079)
+    rebound()
+    flushAll()
+    local mine14, mine8
+    for _, one in ipairs(F14.List()) do
+        if one.main and one.main.id == 5217 and one.slot == 164 then mine14 = one end
+        if one.main and one.main.id == 5217 and one.slot == 8 then mine8 = one end
+    end
+    labPage(14)
+    check(mine14 ~= nil and mine8 ~= nil and F14.OnSlot({ kind = "spell", id = 5217 }, 164) == mine14
+        and F14.OnSlot({ kind = "spell", id = 5217 }, 8) == mine8 and F14.At("LabButton8") == mine14,
+        "Tiger's Fury on button 8's pages 1 and 14, a flyout on each: each slot is its own flyout's")
+    labPage(1)
+    check(F14.At("LabButton8") == mine8 and F14.OnSlot({ kind = "spell", id = 5217 }, 8) == mine8,
+        "and on page 1 the page 1 one")
+    local list14 = F14.List()
+    for i = #list14, 1, -1 do
+        if list14[i] == mine14 or list14[i] == mine8 then offBars(list14, i) end
+    end
+    W.placed[164] = nil
+    F14.Apply()
+    rebound()
+    flushAll()
+
+    -- In a fight, a mount set down on its page's slot while the page is out of view: the flyout is not woken over it.
+    -- Of a mount secure code is told the kind and no number.
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    W.placed[176] = { "summonmount", 4242 }
+    labPage(15)
+    check(r.attrs["host-LabButton8"] == nil and not opens("SHIFT-PAD4"),
+        "in a fight, a mount on slot 176 now: Shift held, the Bear Form flyout is not woken over it")
+    labPage(1)
+    W.placed[176] = 5487
+    labPage(15)
+    check(r.attrs["host-LabButton8"] ~= nil and opens("SHIFT-PAD4"), "and Bear Form back there: woken again")
+    labPage(1)
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    bear, bu = F14.Of({ kind = "spell", id = 5487 }), nil
+
+    -- An icon made its button's ability (its window's pick, or one picked in a fight for after it) goes on the
+    -- flyout's own page's slot, whichever page is in view; never over another page's ability.
+    local function at(slot) return select(2, GetActionInfo(slot)) end
+    check(F14.Lead(bear, { kind = "spell", id = 768 }) and at(176) == 768 and at(8) == 5217 and bear.main.id == 768
+        and F14.Sleeps(bear), "asleep, Cat Form made its button's: it goes on slot 176, Tiger's Fury on slot 8 left")
+    F14.Lead(bear, { kind = "spell", id = 5487 })
+    check(at(176) == 5487 and bear.main.id == 5487, "and Bear Form back the same way")
+    labPage(15)
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    F14.Lead(bear, { kind = "spell", id = 768 })
+    labPage(1)
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    check(at(176) == 768 and at(8) == 5217 and bear.main.id == 768,
+        "picked in a fight, the fight over with Shift let go: on slot 176, Tiger's Fury on slot 8 left")
+    F14.Lead(bear, { kind = "spell", id = 5487 })
+    check(at(176) == 5487 and at(8) == 5217, "and back")
+
+    -- Laid out anew while asleep, woken by the secure code, then gone (a profile with none of it): the button is the
+    -- bar's again, opening nothing
+    F14.Apply()
+    flushAll()
+    labPage(15)
+    local woke = r.attrs["host-LabButton8"]
+    check(woke ~= nil and r.attrs["hostof" .. woke] == "LabButton8", "laid out asleep, then woken by the bar's turn")
+    offBars(F14.List())
+    F14.Apply()
+    rebound()
+    flushAll()
+    check(r.attrs["host-LabButton8"] == nil and r.attrs["spage-LabButton8_176"] == nil
+        and r.attrs["spaging-LabButton8"] == nil and not opens("SHIFT-PAD4"),
+        "then gone: nothing of it is left on button 8")
+    casts = #W.casts
+    tap("SHIFT-PAD4")
+    check(#W.casts == casts + 1 and W.casts[#W.casts] == "bar:LabButton8", "and Shift-Y casts Bear Form")
+
+    -- In a fight, a flyout's button dragged onto another bar addon's button: there it is kept to the slot it was set
+    -- down on, going and coming with that button's page, and its old button's page no longer hangs it back on.
+    W.placed[9] = 1126
+    labPage(1)
+    labPage(15)
+    stack("LabButton8", 768)
+    rebound()
+    flushAll()
+    local moved, mu = F14.At("LabButton8")
+    local mf = mu and mu.index
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    PickupAction(176)
+    flushAll()
+    DropOn(W.frames.LabButton9)
+    flushAll()
+    check(moved ~= nil and r.attrs["host-LabButton9"] == mf and r.attrs["host-LabButton8"] == nil
+        and r.attrs["spage-LabButton9_177"] == mf and r.attrs["spage-LabButton8_176"] == nil,
+        "in a fight, Shift held, its button dragged onto button 9: on button 9, kept to that page's slot")
+    labPage(1)
+    check(r.attrs["host-LabButton9"] == nil and r.attrs["host-LabButton8"] == nil and not opens("9"),
+        "Shift let go: on neither button")
+    labPage(15)
+    check(r.attrs["host-LabButton9"] == mf and r.attrs["host-LabButton8"] == nil and opener("9") == mf,
+        "Shift held again: back on button 9 at once, its key opens it, and not on button 8")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    check(F14.At("LabButton9") == moved and moved.host == "LabButton9" and moved.slot == 177,
+        "the fight over: saved on button 9, kept to slot 177")
+    labPage(1)
+    offBars(F14.List())
+    F14.Apply()
+    rebound()
+    flushAll()
+
+    -- Two flyout buttons traded in a fight: each is kept to its new button's page, and the second move takes nothing
+    -- from the first
+    local b8, b9 = W.frames.LabButton8, W.frames.LabButton9
+    local function both()
+        local a8, a9
+        for _, one in ipairs(F14.List()) do
+            if one.main and one.main.id == 5217 then a8 = one end
+            if one.main and one.main.id == 9009 then a9 = one end
+        end
+        return a8, a9
+    end
+    W.placed[8], W.placed[9] = 5217, 9009
+    labPage(1)
+    fire("ACTIONBAR_SLOT_CHANGED", 8)
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    stack("LabButton8", 1079)
+    stack("LabButton9", 1080)
+    rebound()
+    flushAll()
+    local fa, fb = both()
+    local ua, ub = F14.UnitOf(fa), F14.UnitOf(fb)
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    DragOff(b8)
+    flushAll()
+    DropOn(b9)
+    flushAll()
+    DropOn(b8)
+    flushAll()
+    check(r.attrs["host-LabButton9"] == ua.index and r.attrs["host-LabButton8"] == ub.index,
+        "in a fight, buttons 8 and 9 traded: each flyout on the other's button")
+    labPage(15)
+    labPage(1)
+    check(r.attrs["host-LabButton9"] == ua.index and r.attrs["host-LabButton8"] == ub.index,
+        "Shift held and let go: each back on its new button at once, neither lost")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    offBars(F14.List())
+    F14.Apply()
+    rebound()
+    flushAll()
+
+    -- A flyout's button lifted and let go of in a fight after a move: the place the move gave it goes with the fight,
+    -- and wakes no flyout laid under that number afterwards
+    W.placed[8], W.placed[9], W.placed[176] = 5217, false, 5487
+    labPage(1)
+    fire("ACTIONBAR_SLOT_CHANGED", 8)
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    stack("LabButton8", 1079)
+    labPage(15)
+    stack("LabButton8", 768)
+    labPage(1)
+    rebound()
+    flushAll()
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    DragOff(b8)
+    flushAll()
+    DropOn(b9)
+    flushAll()
+    ClearCursor()
+    DragOff(b9)
+    flushAll()
+    ClearCursor()
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    W.placed[9] = 5487
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    rebound()
+    flushAll()
+    labPage(15, nil, 9)
+    labPage(1, nil, 9)
+    check(F14.At("LabButton9") == nil and r.attrs["host-LabButton9"] == nil,
+        "the fight over, Bear Form put on button 9 and its page turned: no flyout of another button is woken there")
+    offBars(F14.List())
+    F14.Apply()
+    rebound()
+    flushAll()
+    check(#W.caught == errors, "and nothing raised an error: " .. tostring(W.caught[#W.caught]))
+    W.placed[8], W.placed[176], W.placed[9], W.placed[177] = nil, nil, nil, nil
+    barWorld = function() return "game" end
+end
+
+print("a flyout opened with a pad trigger held: its icons' pad buttons, the trigger still held, cast them")
+do
+    -- ConsolePort: a flyout opened with L2 and D-pad up; D-pad up with L2 still held picks its icon.
+    barWorld = function() return "lab" end
+    login("Player-1-0000000U", "MAGE")
+    local F16 = NS.Flyouts
+    local r = root()
+    local errors = #W.caught
+    W.cvars = W.cvars or {}
+    -- the pad's left trigger is the game's Shift, as ConsolePort sets it
+    W.cvars.GamePadEmulateShift = "PADLTRIGGER"
+    W.placed = W.placed or {}
+    W.placed[8], W.placed[176] = 5217, 5487
+    -- a cluster with no key while the trigger is held (the lab bar's L2 with Y taken away)
+    W.overrides[W.frames.LabBar1]["SHIFT-PAD4"] = nil
+    labPage(1)
+    rebound()
+    flushAll()
+    labPage(15)
+    stack("LabButton8", 768)
+    rebound()
+    flushAll()
+    -- The trigger let go: asleep. Then ConsolePort binds its cluster to L2 with D-pad up by its own override.
+    labPage(1)
+    setOverride(W.frames.LabBar1, false, "SHIFT-PADDUP", "CLICK LabButton8:Keybind")
+    -- the trigger held again: woken
+    labPage(15)
+    local flyout, unit = F16.At("LabButton8")
+    local f = unit and unit.index
+    -- the icon each D-pad direction picks, by the flyout's own plain pad keys
+    local function icon(pad)
+        for i = 1, r.attrs["pkeys" .. f] or 0 do
+            if r.attrs["pkey" .. f .. "_" .. i] == pad then return W.frames[r.attrs["pentry" .. f .. "_" .. i]] end
+        end
+    end
+    local up, down = icon("PADDUP"), icon("PADDDOWN")
+    check(flyout ~= nil and up ~= nil and down ~= nil, "its two icons are picked by D-pad up and down")
+    -- opened by L2 with D-pad up, the cluster's own key
+    local function opened() press("SHIFT-PADDUP"); release("SHIFT-PADDUP") end
+    opened()
+    check(unit.menu:IsShown() and GetBindingAction("SHIFT-PADDUP", true) == "CLICK " .. up.name .. ":Key"
+        and GetBindingAction("SHIFT-PADDDOWN", true) == "CLICK " .. down.name .. ":Key",
+        "opened with L2 held: L2 with D-pad up and down are its icons' keys while it is open")
+    local casts = #W.casts
+    tap("SHIFT-PADDUP")
+    check(#W.casts == casts + 1 and W.casts[#W.casts] == "spell:" .. tostring(up.attrs.spell)
+        and not unit.menu:IsShown(), "L2 still held, D-pad up casts its D-pad up icon and the flyout shuts")
+    opened()
+    casts = #W.casts
+    tap("SHIFT-PADDDOWN")
+    check(#W.casts == casts + 1 and W.casts[#W.casts] == "spell:" .. tostring(down.attrs.spell)
+        and not unit.menu:IsShown(), "and D-pad down its D-pad down icon")
+    -- Once the game says the keys changed, the button's new key is the flyout's own too, while it sleeps: woken, Shift
+    -- with D-pad up opens it on the press, as its button's keys do
+    labPage(1)
+    -- the game's word that keys changed, and the addon's next pass a second on (not the minutes its own refresh of
+    -- keys can wait, Rekey's patience)
+    W.clock = W.clock + 1
+    fire("UPDATE_BINDINGS")
+    W.ticker()
+    flushAll()
+    local known = false
+    for i = 1, r.attrs["bkeys-LabButton8"] or 0 do
+        if r.attrs["bkey-LabButton8_" .. i] == "SHIFT-PADDUP" then known = true end
+    end
+    labPage(15)
+    check(known and opener("SHIFT-PADDUP") == f,
+        "the keys said to have changed while it sleeps: its button's new key is known, and woken it opens the flyout")
+    -- in a fight, by the secure code alone
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    labPage(1)
+    labPage(15)
+    opened()
+    casts = #W.casts
+    tap("SHIFT-PADDUP")
+    check(#W.casts == casts + 1 and W.casts[#W.casts] == "spell:" .. tostring(up.attrs.spell)
+        and not unit.menu:IsShown(), "in a fight: the same, D-pad up with L2 held casts its D-pad up icon")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    check(#W.caught == errors, "and nothing raised an error: " .. tostring(W.caught[#W.caught]))
+    labPage(1)
+    offBars(F16.List())
+    F16.Apply()
+    rebound()
+    flushAll()
+    W.placed[8], W.placed[176], W.cvars.GamePadEmulateShift = nil, nil, nil
+    barWorld = function() return "game" end
 end
 
 print("a flyout on a mount's button of Action Bar 1 follows the bar's turns, one after another")
@@ -11424,7 +11924,7 @@ do
         fire("ACTIONBAR_HIDEGRID")
         flushAll()
     end
-    -- Hide items of none is off by default: a lacking item stays in a hand-made flyout.
+    -- With hiding off, an item of none stays in a hand-made flyout.
     F.SetHiding(false)
     W.bags = { 703 }
     W.placed[11] = { "item", 701 }

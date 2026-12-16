@@ -463,7 +463,9 @@ function Frame:IsObjectType(t)
     end
     return self.otype == t
 end
-function Frame:IsProtected() return self.protected or false end
+-- as the client: whether it is protected, and whether of itself (made from a secure template) rather than only
+-- through a protected child
+function Frame:IsProtected() return self.protected or false, self.protected or false end
 function Frame:GetWidth() return self.w or 100 end
 function Frame:GetHeight() return self.h or 40 end
 function Frame:GetCenter() return self.cx or 500, self.cy or 30 end
@@ -2097,6 +2099,20 @@ local function boot(alone)
             setOverride(bar, false, tostring(i), "CLICK OwnBarButton" .. i .. ":Keybind")
         end
     end
+    -- A bar addon's LibActionButton bar (Bartender4 Bar 1, ConsolePort clusters), paged by its own secure code
+    -- (labPage). Keys: each button's number clicks it; Shift with PAD4 clicks button 8.
+    if kind == "lab" then
+        local bar = CreateFrame("Frame", "LabBar1", UIParent)
+        bar.w, bar.h = 540, 45
+        for i = 1, 12 do
+            local b = actionButton("LabButton" .. i, i, bar)
+            -- no button of the game's: the bar addon's own template
+            b.template = "ActionButtonTemplate, SecureActionButtonTemplate"
+            b.cx, b.cy = 600 + i * 45, 120
+            setOverride(bar, false, tostring(i), "CLICK LabButton" .. i .. ":Keybind")
+        end
+        setOverride(bar, false, "SHIFT-PAD4", "CLICK LabButton8:Keybind")
+    end
     -- one snippet world per session, as the client keeps per header
     -- what the game lets a secure snippet ask: the unit under the mouse (W.mouseover: "friend", "foe" or
     -- "other"), whether the player can help or attack it, and whether a modified click's key is held
@@ -2234,9 +2250,18 @@ function wheelTurn(frame, delta)
     if frame.scripts.OnMouseWheel then frame.scripts.OnMouseWheel(frame, delta) end
     return true
 end
+-- OnAttributeChanged wrap: runs only for a frame protected itself (GetFrameHandle(frame, true)),
+-- then as Wrapped_Attribute: body before, the frame's handler unless false, body after on a message.
 function RunAttributeWrap(frame, wrapped, name, value)
     if not frame.protected then return end
-    secureRun(frame, wrapped.before, "self, name, value, owner", frame, name, value, wrapped.header)
+    local allow, message = secureRun(frame, wrapped.before, "self, name, value, owner", frame, name, value,
+        wrapped.header)
+    if allow == false then return end
+    if frame.scripts.OnAttributeChanged then frame.scripts.OnAttributeChanged(frame, name, value) end
+    if wrapped.after and message ~= nil then
+        secureRun(frame, wrapped.after, "self, message, name, value, owner", frame, message, name, value,
+            wrapped.header)
+    end
 end
 -- a state handler's snippet for one of its states (the client's SecureHandler_StateOnAttributeChanged)
 function RunStateSnippet(frame, body, stateid, value)
@@ -2311,6 +2336,35 @@ function ResolveDrivers()
             W.secure = true
             driver.frame:SetAttribute("state-" .. driver.id, value)
             W.secure = was
+        end
+    end
+end
+-- A bar addon's bar turned to page `page` (buttons LabButton1 to 12, the "lab" bar world), as LibActionButton's secure
+-- UpdateState does it for each button, in a fight too: its "type", then its "action"; and only after the secure code,
+-- its own field (UpdateAction, which the bar runs by a method call after). No event is sent: the game tells addon code
+-- nothing of it. As Bartender4 sets its pages, every page is of type "action", an empty slot too. `emptyType`: as
+-- ConsolePort's state with nothing bound, a slot that holds nothing is of type "empty", and the button keeps the action
+-- of the page before. `actionFirst`: the action set before the type, as a bar of another make may. `only`: that
+-- button alone.
+function labPage(page, actionFirst, only, emptyType)
+    local was = W.secure
+    W.secure = true
+    for i = 1, 12 do
+        local b = W.frames["LabButton" .. i]
+        if b and (only == nil or only == i) then
+            local slot = (page - 1) * 12 + i
+            local kind = (emptyType and not HasAction(slot)) and "empty" or "action"
+            if actionFirst and kind == "action" then b:SetAttribute("action", slot) end
+            b:SetAttribute("type", kind)
+            if not actionFirst and kind == "action" then b:SetAttribute("action", slot) end
+        end
+    end
+    W.secure = was
+    for i = 1, 12 do
+        local b = W.frames["LabButton" .. i]
+        if b and (only == nil or only == i) then
+            local slot = (page - 1) * 12 + i
+            b.action = (emptyType and not HasAction(slot)) and 0 or slot
         end
     end
 end
