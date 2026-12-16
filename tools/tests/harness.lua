@@ -2493,7 +2493,8 @@ local function click(frame, down, button)
         -- a macro whose text is the game's /click of a button by its name (SlashCommands.lua): that button, clicked
         -- with the left button, as a release
         if attribute("type") == "macro" then
-            local named = type(attribute("macrotext")) == "string" and attribute("macrotext"):match("^/click (%S+)$")
+            local text = attribute("macrotext")
+            local named = type(text) == "string" and text:match("^/click (%S+)$")
             local delegate = named and W.frames[named]
             if delegate then return true, delegate, "macrotext" end
             return nil
@@ -2523,7 +2524,16 @@ local function click(frame, down, button)
             if where ~= "macrotext" and frame.handles and frame.handles[where] then
                 error("SecureTemplates.lua: attempt to call method 'HasAccessConstraints' (a nil value)", 0)
             end
-            if down then click(delegate, false, where == "macrotext" and "LeftButton" or button) end
+            if down then
+                -- (a /click run as a macro: what the button it names runs is run from within that macro)
+                local outer = W.inMacro
+                W.inMacro = where == "macrotext" or outer
+                click(delegate, false, where == "macrotext" and "LeftButton" or button)
+                W.inMacro = outer
+            end
+        elseif attribute("type") == "macro" and (attribute("macro") or attribute("macrotext")) then
+            -- a macro run by the button's own click (SecureTemplates.lua, SECURE_ACTIONS.macro): by name, else its text
+            if down then W.casts[#W.casts + 1] = "macro:" .. tostring(attribute("macro") or attribute("macrotext")) end
         elseif down then
             W.casts[#W.casts + 1] = "bar:" .. frame.name
         end
@@ -2584,7 +2594,12 @@ local function click(frame, down, button)
         local delegate = type(text) == "string" and W.frames[text:match("^/click (%S+)$") or ""]
         local onPress = frame.attrs.useOnKeyDown
         if onPress == nil then onPress = not W.keyUp end
-        if delegate and down == onPress then click(delegate, false, "LeftButton") end
+        if delegate and down == onPress then
+            local outer = W.inMacro
+            W.inMacro = true
+            click(delegate, false, "LeftButton")
+            W.inMacro = outer
+        end
         if frame.scripts.PostClick then frame.scripts.PostClick(frame, named, down) end
         return
     end
@@ -2608,6 +2623,12 @@ local function click(frame, down, button)
         return
     end
     local cast = verdict ~= false and frame.attrs.type and down == onPress
+    -- A macro run from within a macro (the /click of this button run as one) runs nothing, as on the client: a flyout's
+    -- right-click handing a macro on to its clicker casts nothing there, by name or by text.
+    if cast and W.inMacro and frame.attrs.type == "macro" then
+        cast = false
+        W.macroWithin = (W.macroWithin or 0) + 1
+    end
     local pet
     if cast then
         -- as the game's secure button picks its unit: the one it was told, else the focus when that key is held

@@ -5700,8 +5700,9 @@ do
     fire("PLAYER_REGEN_ENABLED")
     for _ = 1, 4 do flushAll() end
     F.SetInOrder(F.At("ActionButton1"), false)
-    check(turnCast ~= nil and turnCast:find("^spell:") ~= nil and turnFight == "macro:nil"
-        and type(sequence) == "string" and sequence:find("^/castsequence") ~= nil,
+    -- (the /castsequence run by the click itself: run from within the /click of the caster, it ran nothing)
+    check(turnCast ~= nil and turnCast:find("^spell:") ~= nil and type(sequence) == "string"
+        and sequence:find("^/castsequence") ~= nil and turnFight == "macro:" .. sequence,
         ("casting its icons in turn: a cast click casts the next in turn (%s), in a fight its /castsequence (%s)")
         :format(tostring(turnCast), tostring(sequence)))
     -- Mouse wheel on a show-last button: an addon frame takes the wheel; down next, up back, wrapping.
@@ -17210,6 +17211,95 @@ do
         .. "as shipped, at the spot picked, gone while hidden (no arrow in their place), at a flyout's own spot; each "
         .. "row only where it has a use (%s %s %s %s %s %s %s)"):format(tostring(arrowAsShipped), tostring(arrowOff),
         tostring(ownArrow), tostring(marked), tostring(moved), tostring(hidden), tostring(own)))
+end
+
+print("the number of an item shown on its button hangs where the button's own does, sized by its own text")
+do
+    local F = NS.Flyouts
+    KEEP_BIND.Start()
+    W.bags, W.stacks, W.counts = { 7301 }, { [7301] = 20 }, { [7301] = 12 }
+    local host = W.frames.ActionButton9
+    F.Stack(host, { kind = "item", id = 7301 })
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton9")
+    flyout.showLast = true
+    flyout.last = { kind = "item", id = 7301 }
+    -- the button's own number, as the game's template has it: one point, no size of its own (its slot a spell)
+    local own = host.Count
+    if own then
+        own:ClearAllPoints()
+        own:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -2, 2)
+        own:SetText("")
+    end
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    local unit = F.UnitOf(flyout)
+    local count = unit.lastCount
+    local hung = own ~= nil and count.allOf == nil and count.point ~= nil and count.point[1] == "BOTTOMRIGHT"
+        and count.point[2] == host and count.point[4] == -2 and count.point[5] == 2
+    local said = count:IsShown() and count.text == "12"
+    flyout.showLast, flyout.last = nil, nil
+    F.Remove(flyout, #flyout.entries)
+    W.bags, W.stacks, W.counts = nil, nil, nil
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    check(hung and said, ("an item's number on a button showing it hangs from the point of the button's own, not over "
+        .. "that number's box, which has no size while the slot holds a spell (%s %s)"):format(tostring(hung),
+        tostring(said)))
+end
+
+print("a right-click set to cast the ability shown runs a macro shown from its own click")
+do
+    local F = NS.Flyouts
+    KEEP_BIND.Start()
+    local body = "/cast Spell 9802"
+    CreateMacro("TEST rclick", 134400, body)
+    fire("UPDATE_MACROS")
+    flushAll()
+    local entry = NS.Macros.Entry(GetMacroIndexByName("TEST rclick"))
+    local host = W.frames.ActionButton9
+    F.Stack(host, entry)
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton9")
+    flyout.showLast = true
+    flyout.last = { kind = "macro", id = entry.id, text = entry.text }
+    F.SetSets(flyout, { clickRight = "cast" })
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton9")
+    local unit = F.UnitOf(flyout)
+    local icon
+    for _, frame in ipairs(unit.entries) do
+        if frame.entry and frame.entry.kind == "macro" then icon = frame end
+    end
+    if icon then root():SetAttribute("last" .. unit.index, icon:GetName()) end
+    local casts, within = #W.casts, W.macroWithin or 0
+    rightClick(host)
+    flushAll()
+    local ran = W.casts[casts + 1]
+    -- run by the bar button's own click, by its name, as the icon's own click runs it: no macro within a macro
+    local byText = icon ~= nil and ran ~= nil and ran == "macro:" .. tostring(icon.attrs.macro)
+        and host.attrs["*macro-ffcast"] == icon.attrs.macro and (W.macroWithin or 0) == within
+    -- and a spell shown after it is the clicker's again, by the /click
+    local spellIcon
+    for _, frame in ipairs(unit.entries) do
+        if frame.entry and frame.entry.kind == "spell" then spellIcon = spellIcon or frame end
+    end
+    if spellIcon then root():SetAttribute("last" .. unit.index, spellIcon:GetName()) end
+    casts = #W.casts
+    rightClick(host)
+    flushAll()
+    local ownIcon = spellIcon ~= nil and W.casts[casts + 1] ~= nil and W.casts[casts + 1]:find("^spell:") ~= nil
+        and host.attrs["*macro-ffcast"] == nil and host.attrs["*macrotext-ffcast"] == "/click " .. unit.clicker:GetName()
+    F.SetSets(flyout, { clickRight = F.DEFAULT })
+    flyout.showLast, flyout.last = nil, nil
+    F.Remove(flyout, #flyout.entries)
+    DeleteMacro("TEST rclick")
+    fire("UPDATE_MACROS")
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+    check(byText and ownIcon, ("a right-click casting the macro its button shows runs it from the click itself, by "
+        .. "its name, never from within the /click of the clicker; a spell shown after it goes by the clicker again "
+        .. "(%s %s; ran %s)"):format(tostring(byText), tostring(ownIcon), tostring(ran)))
 end
 
 for _, file in ipairs(tocFiles()) do

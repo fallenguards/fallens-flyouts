@@ -117,6 +117,22 @@ F.ARM = [[
             by:SetAttribute("outfit-index", icon:GetAttribute("outfit-index"))
             by:SetAttribute("action", icon:GetAttribute("action"))
 ]]
+-- What a click (`self`) handed on as `how` ("ffcast", "ffaim") runs for the clicker (`by`, by its `name`): a macro it
+-- runs itself, by name or by text, as the clicker would; anything else by the game's /click of the clicker. A macro
+-- run from within that /click runs nothing. On F: this file has no room for a local.
+function F.HAND(how)
+    return ([[
+            if by:GetAttribute("type") == "macro" then
+                self:SetAttribute("*type-HOW", "macro")
+                self:SetAttribute("*macro-HOW", by:GetAttribute("macro"))
+                self:SetAttribute("*macrotext-HOW", by:GetAttribute("macrotext"))
+            else
+                self:SetAttribute("*type-HOW", "macro")
+                self:SetAttribute("*macro-HOW", nil)
+                self:SetAttribute("*macrotext-HOW", "/click " .. name)
+            end
+]]):gsub("HOW", how)
+end
 -- Ring gesture: a ring (radial flyout off the gamepad bars, F.Style) opened by its key and held. The mouse moved
 -- from where it was at the press points at the icon that way (first at the top, then clockwise: F.CircleSpot); letting
 -- go casts it and shuts the ring. Moved less than the dead zone, or after a number pick, it acts as before: open after
@@ -162,12 +178,7 @@ F.AIM = [[
                 local name = owner:GetAttribute("clickname" .. mine)
                 if by and name then
                     local icon = aimed
-]] .. F.ARM .. [[
-                    local text = "/click " .. name
-                    if self:GetAttribute("*macrotext-ffaim") ~= text then
-                        self:SetAttribute("*type-ffaim", "macro")
-                        self:SetAttribute("*macrotext-ffaim", text)
-                    end
+]] .. F.ARM .. F.HAND("ffaim") .. [[
                     -- the one used last, as a pick of it is (ENTRY_WRAP); and the ring shut, unless it is kept open
                     -- after a cast (F.Keep)
                     owner:SetAttribute("last" .. mine, aimed:GetName())
@@ -443,7 +454,8 @@ local HOST_WRAP = [[
             or (IsShiftKeyDown() and owner:GetAttribute("clkshift" .. mine))
         if over then does = over end
     end
-    -- Cast: /click the flyout's clicker (O.Clicker) through "ffcast", for any modifier ("*").
+    -- Cast, through "ffcast" for any modifier ("*"): a macro run by this click, else the /click of the flyout's
+    -- clicker (O.Clicker, F.HAND).
     -- Set here, never by addon code: ActionButton's OnAttributeChanged would then run tainted.
     if does == "cast" then
         local by = owner:GetFrameRef("clicker" .. mine)
@@ -457,11 +469,7 @@ local HOST_WRAP = [[
             if not icon then return end
 ]] .. F.ARM .. [[
         end
-        local text = "/click " .. name
-        if self:GetAttribute("*macrotext-ffcast") ~= text then
-            self:SetAttribute("*type-ffcast", "macro")
-            self:SetAttribute("*macrotext-ffcast", text)
-        end
+]] .. F.HAND("ffcast") .. [[
         return "ffcast", "ffcast"
     end
     if does ~= "open" then return false end
@@ -6093,8 +6101,12 @@ do
             cool:ClearAllPoints()
             cool:SetAllPoints(unit.face)
             count:ClearAllPoints()
-            if mark then
-                count:SetAllPoints(mark)
+            -- Hung from the point the button's own number hangs from, sized by its own text. Laid over that number's
+            -- box it drew nothing: the box has no size while the slot holds no stack (a spell under an item shown).
+            local point, to, toPoint, x, y
+            if mark then point, to, toPoint, x, y = mark:GetPoint(1) end
+            if point then
+                count:SetPoint(point, to, toPoint, x, y)
             else
                 count:SetPoint("BOTTOMRIGHT", unit.face, "BOTTOMRIGHT", -2, 2)
             end
