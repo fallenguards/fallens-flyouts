@@ -529,7 +529,9 @@ function Frame:SetFrameRef(label, frame) self.attrs["frameref-" .. label] = fram
 -- Where the mouse is on a frame, as the client tells secure code (RestrictedFrames.lua, GetMousePosition): how far
 -- across and how far up it, each 0 to 1 from the frame's bottom left; none while the mouse is not on it.
 -- A test's to set (frame.mouseAt = { across, up }); with none set there is no reading.
+-- As the client: a secure handle's call alone (RestrictedFrames.lua); a frame has none for addon code.
 function Frame:GetMousePosition()
+    if not W.secure then error("attempt to call a nil value (method 'GetMousePosition')", 2) end
     if self.mouseAt then return self.mouseAt[1], self.mouseAt[2] end
     return nil
 end

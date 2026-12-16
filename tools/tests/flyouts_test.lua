@@ -16708,8 +16708,8 @@ do
         if not (p and p[1] == "CENTER" and p[2] == unit.menu) then return "not centered" end
         return math.floor(p[4] + 0.5) .. "," .. math.floor(p[5] + 0.5)
     end
-    local function spot(i, reach)
-        local x, y = F.CircleSpot(i, count, reach)
+    local function spot(i, reach, axis)
+        local x, y = F.CircleSpot(i, count, reach, axis)
         return math.floor(x + 0.5) .. "," .. math.floor(y + 0.5)
     end
     check(F.Style() == "standard" and not unit.radial and part.rows.style.drop:IsShown()
@@ -16718,10 +16718,10 @@ do
     -- around its button: the icons on a ring, the first at the top and on clockwise, the ring's look offered
     part.rows.style.drop.rows[2].pick()
     flyout, unit = F.At("ActionButton9")
-    local reach = F.CircleReach(flyout, count)
+    local reach, axis = F.CircleReach(flyout, count)
     check(F.Style() == "button" and unit.radial == true and unit.circle == "button" and unit.menu.point[2] == unit.host
-        and at(1) == spot(1, reach) and at(1) == "0," .. math.floor(reach + 0.5) and at(2) == spot(2, reach)
-        and at(3) == spot(3, reach) and part.rows.ring.drop:IsShown() and part.rows.ring.drop.Text.text == "Forever"
+        and at(1) == spot(1, reach, axis) and at(1) == "0," .. math.floor(reach + 0.5) and at(2) == spot(2, reach, axis)
+        and at(3) == spot(3, reach, axis) and part.rows.ring.drop:IsShown() and part.rows.ring.drop.Text.text == "Forever"
         and unit.plate.rim.shown and unit.plate.fill.shown and unit.hub.shown and unit.dots.shown
         and root().attrs["still" .. unit.index] == true and root().attrs["atmouse" .. unit.index] == nil,
         ("Radial at its button: a ring around its button, the first icon at the top (%s), on the round plate, the "
@@ -16932,7 +16932,8 @@ do
         W.mouseX, W.mouseY = wasX, wasY
         aimer.rect, aimer.mouseAt = nil, nil
     end
-    -- a ring around its button or in the middle of the screen: the way is from where the mouse was as the key went down
+    -- a ring around its button or in the middle of the screen: its own middle the start, the mouse pointing its way
+    -- from anywhere on the screen
     do
         local aimer = unit.aimer
         local span = NS.Flyouts.AIM_SPAN
@@ -16941,13 +16942,23 @@ do
         aimer = unit.aimer
         aimer.mouseAt = { 0.2, 0.7 }
         press("9")
-        local from = root().attrs.aimx == 0.2 and root().attrs.aimy == 0.7
-        local x, y = F.CircleSpot(2, count, unit.reach)
-        aimer.mouseAt = { 0.2 + x / span, 0.7 + y / span }
+        local from = root().attrs.aimx == 0.5 and root().attrs.aimy == 0.5
+        local x, y = F.CircleSpot(2, count, unit.reach, unit.axis)
+        aimer.mouseAt = { 0.5 + x / span, 0.5 + y / span }
+        local casts = #W.casts
         release("9")
-        check(from and W.casts[#W.casts] == "spell:" .. tostring(entry(unit.index, 2).attrs.spell)
-            and not unit.menu:IsShown(), "Radial at screen center: the way is read from where the mouse was as the key "
-            .. "went down, wherever that is")
+        local onIt = #W.casts == casts + 1 and W.casts[#W.casts] == "spell:" .. tostring(entry(unit.index, 2).attrs.spell)
+            and not unit.menu:IsShown()
+        -- the mouse far off the ring that way: the second icon all the same
+        press("9")
+        aimer.mouseAt = { 0.5 + 12 * x / span, 0.5 + 12 * y / span }
+        casts = #W.casts
+        release("9")
+        local farOff = #W.casts == casts + 1
+            and W.casts[#W.casts] == "spell:" .. tostring(entry(unit.index, 2).attrs.spell)
+        check(from and onIt and farOff, ("Radial at screen center: its own middle the start; the mouse its way on the "
+            .. "ring or far off it on the screen picks the same icon (%s %s %s)"):format(tostring(from), tostring(onIt),
+            tostring(farOff)))
         aimer.mouseAt = nil
         part.rows.style.drop.rows[3].pick()
         flyout, unit = F.At("ActionButton9")
@@ -17144,10 +17155,10 @@ do
     -- and for any count of icons, by the same measure the layout takes
     local every = true
     for n = 1, 12 do
-        local reach = F.CircleReach(flyout, n)
-        local plate = F.CirclePlate(n, reach)
+        local reach, axis = F.CircleReach(flyout, n)
+        local plate = F.CirclePlate(n, reach, axis)
         for i = 1, n do
-            local x, y = F.CircleSpot(i, n, reach)
+            local x, y = F.CircleSpot(i, n, reach, axis)
             if math.sqrt((math.abs(x) + half) ^ 2 + (math.abs(y) + half) ^ 2) > plate - Art.RIM_W then every = false end
         end
     end
@@ -17458,6 +17469,77 @@ do
     check(asShipped and ownOff and ownOn and everyOff, ("its own Hidden takes its hints away with them on for every "
         .. "flyout, its own Shown gives them with them off, Default follows the setting (%s %s %s %s)"):format(
         tostring(asShipped), tostring(ownOff), tostring(ownOn), tostring(everyOff)))
+end
+
+print("every icon of a ring keeps the same gap from its center icon, those at a slant too")
+do
+    local F, Art = NS.Flyouts, NS.Art
+    local flyout = KEEP_BIND.Start()
+    -- the gap between a square icon and the square center icon: along the side nearest it
+    local function gap(x, y) return math.max(math.abs(x), math.abs(y)) - Art.ICON end
+    local even, least = true, math.huge
+    for n = 1, 6 do
+        local reach, axis = F.CircleReach(flyout, n)
+        local gaps = {}
+        for i = 1, n do
+            local x, y = F.CircleSpot(i, n, reach, axis)
+            gaps[i] = gap(x, y)
+            least = math.min(least, gaps[i])
+        end
+        for i = 2, n do
+            if math.abs(gaps[i] - gaps[1]) > 0.5 then even = false end
+        end
+    end
+    -- as laid out: a ring of three at the screen's center, its center icon the size of its icons
+    F.SetStyle("center")
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton9")
+    local unit = F.UnitOf(flyout)
+    local laid = {}
+    for i = 1, #flyout.entries do
+        local p = entry(unit.index, i).point
+        laid[i] = p and gap(p[4], p[5]) or -1
+    end
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    local sameLaid = true
+    for i = 2, #laid do
+        if math.abs(laid[i] - laid[1]) > 0.5 then sameLaid = false end
+    end
+    check(even and least >= NS.Flyouts.RING_GAP - 0.01 and sameLaid and laid[1] >= NS.Flyouts.RING_GAP - 0.01,
+        ("each icon of a ring of up to six the same gap from the center icon, none nearer than the ring's gap; laid "
+        .. "out so (%s %.1f %s %s)"):format(tostring(even), least, tostring(sameLaid), table.concat(laid, ",")))
+end
+
+print("a ring picks within the mouse's quarter around its middle: an icon below it only with the mouse below")
+do
+    local F = NS.Flyouts
+    KEEP_BIND.Start()
+    F.SetStyle("button")
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton9")
+    local unit = F.UnitOf(flyout)
+    local span = F.AIM_SPAN
+    local function casts(i) return "spell:" .. tostring(entry(unit.index, i).attrs.spell) end
+    -- the mouse at dx, dy from the ring's middle as the key is let go: the icon cast, and the one lit while held
+    local function pick(dx, dy)
+        press("9")
+        unit.aimer.mouseAt = { 0.5 + dx / span, 0.5 + dy / span }
+        local lit = F.Aimed and F.Aimed(unit)
+        local before = #W.casts
+        release("9")
+        return #W.casts == before + 1 and W.casts[#W.casts] or "none", lit
+    end
+    -- three icons: the top one, the lower right, the lower left
+    local upLeft = pick(-88, 43)
+    local upRight = pick(88, 43)
+    local downLeft = pick(-88, -43)
+    local downRight = pick(88, -43)
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    check(upLeft == casts(1) and upRight == casts(1) and downLeft == casts(3) and downRight == casts(2),
+        ("up and to the left or right of the ring's middle the top icon; below, the lower icon on that side (%s %s %s %s)")
+        :format(upLeft, upRight, downLeft, downRight))
 end
 
 for _, file in ipairs(tocFiles()) do

@@ -142,12 +142,11 @@ end
 F.AIM_SPAN, F.AIM_DEAD = 10000, 0.4
 -- as the key goes down and the ring opens (in SHOW: `mine`)
 F.AIM_START = [[
-    local aimer = owner:GetAttribute("aim" .. mine) and owner:GetFrameRef("aimer" .. mine)
-    if aimer then
-        local x, y = 0.5, 0.5
-        if not owner:GetAttribute("atmouse" .. mine) then x, y = aimer:GetMousePosition() end
-        owner:SetAttribute("aimx", x)
-        owner:SetAttribute("aimy", y)
+    -- (from the ring's own middle: at the mouse that is where the key went down; at its button or at the screen's
+    -- middle, the ring itself, the mouse pointing its way from anywhere on the screen)
+    if owner:GetAttribute("aim" .. mine) then
+        owner:SetAttribute("aimx", 0.5)
+        owner:SetAttribute("aimy", 0.5)
     end
 ]]
 -- as the key is let go (in the opener's wrap: `mine`, `picked`): `aimed`, the icon pointed at
@@ -166,7 +165,23 @@ F.AIM = [[
                             local turn = atan2(1, 0) * 4
                             local way = atan2(dx, dy)
                             if way < 0 then way = way + turn end
-                            local at = floor(way * n / turn + 0.5) % n + 1
+                            -- Within the mouse's quarter of the screen around the ring's middle, the icon nearest its
+                            -- way: one below the middle only with the mouse below it, and so on for each side (an icon
+                            -- level with it or in line with it on either side). None there: the nearest of all.
+                            local sx = (dx > 0 and 1) or (dx < 0 and -1) or 0
+                            local sy = (dy > 0 and 1) or (dy < 0 and -1) or 0
+                            local at, near
+                            for i = 1, n do
+                                local ix = owner:GetAttribute("aimsx" .. mine .. "_" .. i) or 0
+                                local iy = owner:GetAttribute("aimsy" .. mine .. "_" .. i) or 0
+                                if (ix == 0 or ix == sx) and (iy == 0 or iy == sy) then
+                                    local d = way - (i - 1) * turn / n
+                                    if d < 0 then d = -d end
+                                    if d > turn / 2 then d = turn - d end
+                                    if not near or d < near then at, near = i, d end
+                                end
+                            end
+                            at = at or (floor(way * n / turn + 0.5) % n + 1)
                             local icon = owner:GetFrameRef("aimicon" .. mine .. "_" .. at)
                             if icon and icon:IsShown() then aimed = icon end
                         end
@@ -2668,21 +2683,27 @@ function F.CircleReach(flyout, count)
         local hub = F.Hub(flyout)
         inner = (hub == "button" and inner) or (hub == "icons" and Art.ICON / 2) or 0
     end
-    local least = inner + RING_GAP + Art.ICON / 2
-    if count < 2 then return least end
-    return math.max(least, (Art.ICON + RING_GAP) / (2 * math.sin(math.pi / count)))
+    -- `axis`: how far an icon straight out from the middle stands to keep the ring's gap from it (F.CircleSpot)
+    local axis = inner + RING_GAP + Art.ICON / 2
+    if count < 2 then return axis, axis end
+    return math.max(axis, (Art.ICON + RING_GAP) / (2 * math.sin(math.pi / count))), axis
 end
-function F.CircleSpot(i, count, reach)
+-- Where icon i of `count` stands, the first at the top and the rest on clockwise: `reach` out, and further for one at a
+-- slant where `axis` is given, so that each square icon keeps the same gap from the middle's (a square at a slant
+-- comes nearer it by its side: it stands as far out as the side nearest the middle needs).
+function F.CircleSpot(i, count, reach, axis)
     local angle = 2 * math.pi * (i - 1) / math.max(1, count)
-    return reach * math.sin(angle), reach * math.cos(angle)
+    local x, y = math.sin(angle), math.cos(angle)
+    if axis then reach = math.max(reach, axis / math.max(math.abs(x), math.abs(y))) end
+    return reach * x, reach * y
 end
 -- How far a ring's plate reaches: past the farthest corner of any icon's frame on it (an icon at a slant reaches out
 -- by its corner, not its half width), and the plate's margin beyond that.
 F.ICON_EDGE = 3
-function F.CirclePlate(count, reach)
+function F.CirclePlate(count, reach, axis)
     local half, most = Art.ICON / 2 + F.ICON_EDGE, reach
     for i = 1, math.max(1, count) do
-        local x, y = F.CircleSpot(i, count, reach)
+        local x, y = F.CircleSpot(i, count, reach, axis)
         most = math.max(most, math.sqrt((math.abs(x) + half) ^ 2 + (math.abs(y) + half) ^ 2))
     end
     return most + PLATE_PAD
@@ -2704,8 +2725,23 @@ function F.Aimed(unit)
     if dx * dx + dy * dy <= dead * dead then return nil end
     local atan2 = math.atan2 or math.atan
     local way = atan2(dx, dy)
-    if way < 0 then way = way + 2 * math.pi end
-    local icon = unit.entries[math.floor(way * n / (2 * math.pi) + 0.5) % n + 1]
+    local turn = 2 * math.pi
+    if way < 0 then way = way + turn end
+    -- as the secure code picks it (F.AIM): the nearest within the mouse's quarter, else the nearest of all
+    local sx = (dx > 0 and 1) or (dx < 0 and -1) or 0
+    local sy = (dy > 0 and 1) or (dy < 0 and -1) or 0
+    local at, near
+    for i = 1, n do
+        local ix = root:GetAttribute("aimsx" .. f .. "_" .. i) or 0
+        local iy = root:GetAttribute("aimsy" .. f .. "_" .. i) or 0
+        if (ix == 0 or ix == sx) and (iy == 0 or iy == sy) then
+            local d = math.abs(way - (i - 1) * turn / n)
+            if d > turn / 2 then d = turn - d end
+            if not near or d < near then at, near = i, d end
+        end
+    end
+    at = at or (math.floor(way * n / turn + 0.5) % n + 1)
+    local icon = unit.entries[at]
     if icon and icon:IsShown() then return icon end
 end
 -- The light on that icon while the ring's key is held, drawn only (its frames are no secure ones): the bar button's
@@ -3186,7 +3222,7 @@ function F.Seat(unit, frame, i)
     if not unit.radial then return F.Put(unit, frame, F.Slot(i)) end
     frame:ClearAllPoints()
     if unit.circle then
-        frame:SetPoint("CENTER", unit.menu, "CENTER", F.CircleSpot(i, #unit.flyout.entries, unit.reach))
+        frame:SetPoint("CENTER", unit.menu, "CENTER", F.CircleSpot(i, #unit.flyout.entries, unit.reach, unit.axis))
         return
     end
     frame:SetPoint("CENTER", unit.menu, "CENTER", F.RingSpot(unit.spots and unit.spots[i] or i, unit.reach))
@@ -3360,8 +3396,9 @@ local function Lay(unit)
         if unit.circle then
             -- a ring of its icons, as wide as they need, around its button or at the middle of the screen (at the
             -- mouse it is moved there as it opens, F.SHOW)
-            unit.reach, unit.spots = F.CircleReach(flyout, #flyout.entries), nil
-            plate = F.CirclePlate(#flyout.entries, unit.reach)
+            unit.reach, unit.axis = F.CircleReach(flyout, #flyout.entries)
+            unit.spots = nil
+            plate = F.CirclePlate(#flyout.entries, unit.reach, unit.axis)
             -- (as wide as its plate: kept on the screen whole where it opens at the mouse)
             local span = 2 * plate
             menu:SetPoint("CENTER", unit.circle == "center" and UIParent or host, "CENTER")
@@ -3489,6 +3526,13 @@ local function Lay(unit)
     root:SetAttribute("aimcount" .. unit.index, aim and #flyout.entries or nil)
     root:SetAttribute("aimdead" .. unit.index, aim and unit.reach * F.AIM_DEAD or nil)
     for i, frame in ipairs(unit.entries) do root:SetFrameRef("aimicon" .. unit.index .. "_" .. i, frame) end
+    -- each icon's side of the ring's middle, across and up (-1, 0 level or in line, 1), for the quarter it is picked in
+    for i = 1, aim and #flyout.entries or 0 do
+        local x, y = F.CircleSpot(i, #flyout.entries, unit.reach, unit.axis)
+        local function Side(v) return (v > 0.5 and 1) or (v < -0.5 and -1) or 0 end
+        root:SetAttribute("aimsx" .. unit.index .. "_" .. i, Side(x))
+        root:SetAttribute("aimsy" .. unit.index .. "_" .. i, Side(y))
+    end
     -- a flyout whose key casts its icons in turn: its key's button, and what that casts (Core/Order.lua)
     if F.OrderLay then F.OrderLay(unit) end
     F.SetsLay(unit)
