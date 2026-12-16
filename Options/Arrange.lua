@@ -36,6 +36,7 @@ local TEXT = {
     keysPage = "Keybindings",
     clicksHead = "Keybind and clicks on a flyout's button",
     styleHead = "Flyout style",
+    percentOf = "%d%%",
     -- a ring opened by its key closes as the key is let go (F.RingShut); every flyout's style a Radial one only
     ringShut = "Close a ring when its key is let go",
     ringShutTip = "A ring opened by holding its key closes as the key is let go, casting the icon the mouse points "
@@ -251,6 +252,7 @@ local at, held = 1, nil
 function A.ResetWords(key)
     local IT = ns.Icon.TEXT
     if key == "keyShown" then return IT.doesOpen end
+    if key == "spread" then return TEXT.percentOf:format(100) end
     if key == "held" then return IT.none end
     for _, choice in ipairs(ns.Icon.ClickChoices()) do
         if choice[1] == F.CLICK_KEYS[key] then return choice[2] end
@@ -258,6 +260,7 @@ function A.ResetWords(key)
 end
 function A.ResetIs(key)
     if key == "keyShown" then return F.KeyAction() == "open" end
+    if key == "spread" then return F.RingSpread() == 1 end
     if key == "held" then
         for _, one in ipairs(F.HELD) do
             if F.Click(nil, one) ~= "same" then return false end
@@ -268,7 +271,9 @@ function A.ResetIs(key)
 end
 function A.Reset(key)
     local ok, why = true, nil
-    if key == "keyShown" then
+    if key == "spread" then
+        ok, why = F.SetRingSpread(1)
+    elseif key == "keyShown" then
         ok, why = F.SetKeyAction(nil, "open")
     elseif key == "held" then
         for _, one in ipairs(F.HELD) do
@@ -1130,11 +1135,57 @@ local function Watch()
     end)
 end
 
--- Flyout style: how a flyout opens off the gamepad bars (F.Style) and how a ring looks, by every flyout's style
--- alone (a flyout's own Radial style has its ring's rows in its window). Each row only where it has a use; with
--- none, no heading.
-local STYLE_ROWS = { "style", "ring", "hub", "ringMark", "arrow" }
+-- Flyout style, first on the page: how a flyout opens off the gamepad bars (F.Style). Under "Size and background",
+-- how one looks (LOOK_ROWS): a ring's look, radius, center icon and mark, or the arrow of one opening in a row, by
+-- every flyout's style alone (a flyout's own Radial style has its rows in its window). Each row only where it has a
+-- use; the style's heading not with its row away. One live picture stands right of the look rows.
+local STYLE_ROWS, LOOK_ROWS = { "style" }, { "ring", "spread", "hub", "indicator", "ringMark" }
 local stylePage
+-- the picture: a sample bar button; always the bag icon, so only the settings change in it
+local SAMPLE_ICON = "Interface\\Icons\\INV_Misc_Bag_10"
+-- how far right of the indicator's drop down the sample stands: past the radius row's value and its reset
+local SAMPLE_OUT = 96
+-- the radius slider lays the flyouts out this long after it stops (each of its steps at once made the page stutter)
+local SPREAD_WAIT = 0.3
+local spreadAsked = 0
+-- a row's middle, under its top: where a drop down's or a slider's middle stands
+local ROW_MID = 13
+local function SampleIcon(owner, size)
+    local button = CreateFrame("Button", nil, owner)
+    button:SetSize(size, size)
+    button:EnableMouse(false)
+    button.icon = button:CreateTexture(nil, "ARTWORK")
+    button.icon:SetAllPoints()
+    button.icon:SetTexture(SAMPLE_ICON)
+    Art.Dress(button, button.icon)
+    Art.EntryLook(button, false)
+    return button
+end
+-- The picture: a sample bar button by the indicator's row, with the arrow (flyouts in a row) or a ring's dots where
+-- they are set, as the indicator says. As large as a bar button, its arrow and dots drawn at their sizes on one.
+function A.SampleBuild(on)
+    local button = SampleIcon(on, Art.ICON)
+    button:SetScale(Art.BUTTON / Art.ICON)
+    local less = Art.ICON / Art.BUTTON
+    button.arrow = button:CreateTexture(nil, "OVERLAY")
+    Art.Set(button.arrow, Art.NAMES.arrow, Art.TURN.UP.arrow, 18 * less, 7 * less)
+    button.arrow:SetPoint("TOP", button, "TOP", 0, 4 * less)
+    button.dots = Art.Dots(button)
+    button.less = less
+    return button
+end
+-- `by`: the indicator's drop down; the sample stands right of it, past the widest of the rows (a slider's value and
+-- its reset), clear of every row's contents; or `out` from it. `flyout`: as that one is marked (nil: every flyout).
+function A.SampleLay(button, radial, by, flyout, out)
+    button:ClearAllPoints()
+    button:SetShown(by ~= nil)
+    if not by then return end
+    button:SetPoint("LEFT", by.forward or by, "RIGHT", (out or SAMPLE_OUT) / button:GetScale(), 0)
+    -- (shown on mouseover: the sample shows it, as the mouse on its button would)
+    local on = F.Indicator(flyout) ~= "hidden"
+    button.arrow:SetShown(not radial and on)
+    Art.LayDots(button.dots, button, radial and on, button.less, F.RingMark(flyout))
+end
 function A.FillStyle(key)
     return function(_, root)
         local IT = ns.Icon.TEXT
@@ -1144,7 +1195,7 @@ function A.FillStyle(key)
             keys, words, now, set = {}, IT.ringMarks, F.RingMark, F.SetRingMark
             for _, choice in ipairs(ns.Icon.MarkChoices()) do keys[#keys + 1] = choice[1] end
         end
-        if key == "arrow" then keys, words, now, set = { true, false }, IT.arrows, F.ArrowShown, F.SetArrow end
+        if key == "indicator" then keys, words, now, set = F.INDICATORS, IT.indicators, F.Indicator, F.SetIndicator end
         if key == "hub" then keys, words, now, set = F.HUBS, IT.hubs, F.Hub, F.SetHub end
         for _, choice in ipairs(keys) do
             root:CreateRadio(words[choice], function(value) return now() == value end, function(value)
@@ -1155,29 +1206,45 @@ function A.FillStyle(key)
         end
     end
 end
--- Builds the part under `above`; gives back what the next part stands under (a mark under its last row, or where
--- `above` ends while none of it is there).
-function A.BuildStyle(page, scrolled, above)
-    if page.stylePart then return page.stylePart.foot end
-    local on = scrolled or page
+-- The radius slider moved: the picture and the reset at once, the flyouts once it has stopped
+local function SpreadMoved(part, value)
+    if part.syncing then return end
+    local ok, why = F.SetRingSpread((tonumber(value) or 100) / 100, true)
+    if not ok and why then ns.Warn(why) end
+    A.ResetsOf({ spread = part.rows.spread.drop.reset })
+    spreadAsked = spreadAsked + 1
+    local mine = spreadAsked
+    C_Timer.After(SPREAD_WAIT, function()
+        if mine == spreadAsked and not InCombatLockdown() then F.Apply() end
+    end)
+end
+-- the rows of a part (its keys), each its words, its drop down (or slider) and the words' own tip, into `rows`
+local function MakeRows(part, on, keys, rows)
     local IT = ns.Icon.TEXT
-    local part = { above = above, rows = {}, labelW = 0 }
-    part.head = on:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    part.head:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -GAP * 2.5)
-    part.head:SetText(TEXT.styleHead)
-    ns.OptionsRule(part.head)
-    for _, key in ipairs(STYLE_ROWS) do
+    for _, key in ipairs(keys) do
         local label = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         label:SetText(IT[key])
         part.labelW = math.max(part.labelW, label:GetStringWidth() or 0)
-        local drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
-        drop:SetWidth(CLICK_W)
+        local drop
+        if key == "spread" then
+            -- the game's slider with its own steps, in a drop down's place; 100% to 300%; its reset past its value
+            drop = ns.OptionsSlider(on, "", F.SPREAD_LOW * 100, F.SPREAD_HIGH * 100, 10, function(value)
+                SpreadMoved(part, value)
+            end, function(value) return TEXT.percentOf:format(math.floor((tonumber(value) or 100) + 0.5)) end)
+            drop.label:Hide()
+            drop:SetWidth(CLICK_W)
+            drop.reset = A.ResetButton(on, "spread")
+            drop.reset:SetPoint("LEFT", drop.RightText or drop, "RIGHT", GAP, 0)
+        else
+            drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
+            drop:SetWidth(CLICK_W)
+            drop:HookScript("OnEnter", ShowTip)
+            drop:HookScript("OnLeave", HideTip)
+            drop:SetupMenu(A.FillStyle(key))
+            -- its step arrows, and no menu under the pad (ns.OptionsSteps)
+            ns.OptionsSteps(drop)
+        end
         drop.tipKey, drop.tipTitle = key, IT[key .. "Name"]
-        drop:HookScript("OnEnter", ShowTip)
-        drop:HookScript("OnLeave", HideTip)
-        drop:SetupMenu(A.FillStyle(key))
-        -- its step arrows, and no menu under the pad (ns.OptionsSteps)
-        ns.OptionsSteps(drop)
         -- the row's words show its tip too
         local over = CreateFrame("Frame", nil, on)
         over:SetAllPoints(label)
@@ -1185,70 +1252,136 @@ function A.BuildStyle(page, scrolled, above)
         over.tipKey, over.tipTitle = key, drop.tipTitle
         over:SetScript("OnEnter", ShowTip)
         over:SetScript("OnLeave", HideTip)
-        part.rows[key] = { label = label, drop = drop, over = over }
+        rows[key] = { label = label, drop = drop, over = over }
     end
-    for _, key in ipairs(STYLE_ROWS) do
-        local row = part.rows[key]
+    for _, key in ipairs(keys) do
+        local row = rows[key]
         row.label:SetPoint("LEFT", row.drop, "LEFT", -(part.labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM), 0)
     end
     part.foot = CreateFrame("Frame", nil, on)
     part.foot:SetSize(FOOT, FOOT)
-    page.stylePart, stylePage = part, page
-    A.StyleRefresh()
-    return part.foot
 end
-function A.StyleRefresh()
-    local part = stylePage and stylePage.stylePart
-    if not part then return end
-    local pad = ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true
-    local shows = {
-        style = not pad,
-        ring = (not pad and F.Style() ~= "standard") or (pad and F.Around()),
-        -- (not where a ring's middle is its bar button: around it with nothing over it)
-        hub = not pad and F.Style() ~= "standard" and not F.HubIsButton(),
-        -- (a ring's dots where flyouts are rings; the arrow where they open in a row)
-        ringMark = (not pad and F.Style() ~= "standard") or (pad and F.Around()),
-        arrow = (not pad and F.Style() == "standard") or (pad and not F.Around()),
-    }
-    local n = 0
-    for _, key in ipairs(STYLE_ROWS) do
-        local row = part.rows[key]
-        row.drop:SetShown(shows[key])
-        row.label:SetShown(shows[key])
-        row.over:SetShown(shows[key])
-        if shows[key] then
-            row.drop:ClearAllPoints()
-            row.drop:SetPoint("TOPLEFT", part.head, "BOTTOMLEFT", part.labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM,
-                -GAP - n * CLICK_STEP)
-            row.drop:GenerateMenu()
-            n = n + 1
-        end
-    end
-    part.head:SetShown(n > 0)
-    if part.head.rule then part.head.rule:SetShown(n > 0) end
-    part.foot:ClearAllPoints()
-    if n > 0 then
-        part.foot:SetPoint("TOPLEFT", part.head, "BOTTOMLEFT", 0, -(GAP + n * CLICK_STEP))
-    else
-        part.foot:SetPoint("TOPLEFT", part.above, "BOTTOMLEFT", 0, 0)
-    end
-end
-
--- Top of General: Keybind action and the three click actions, drop downs labeled in one column.
--- Returns the anchor the next part of the page stands under.
-function A.BuildClicks(page, scrolled)
-    if page.clicksPart then return page.clicksPart.foot end
+-- The page's first line, as wide as the page: these are every flyout's, and where one flyout's own are set. Gives back
+-- a mark under it for the parts after it.
+function A.BuildEach(page, scrolled)
+    if page.eachMark then return page.eachMark end
     local on = scrolled or page
-    local IT = ns.Icon.TEXT
-    -- first, as wide as the page: these are every flyout's, and where one flyout's own are set
     local each = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     each:SetPoint("TOPLEFT", on, "TOPLEFT", EDGE, -EDGE)
     each:SetPoint("RIGHT", on, "RIGHT", -EDGE, 0)
     each:SetJustifyH("LEFT")
     each:SetTextColor(WARN_R, WARN_G, WARN_B)
     each:SetText(A.EachText())
+    local mark = CreateFrame("Frame", nil, on)
+    mark:SetSize(FOOT, FOOT)
+    mark:SetPoint("TOPLEFT", each, "BOTTOMLEFT", 0, 0)
+    page.eachLine, page.eachMark = each, mark
+    return mark
+end
+-- Flyout style under `above`, with its heading; gives back what the next part stands under
+function A.BuildStyle(page, scrolled, above)
+    if page.stylePart then return page.stylePart.foot end
+    local on = scrolled or page
+    page.styleRows = page.styleRows or {}
+    local part = { above = above, rows = page.styleRows, labelW = 0, keys = STYLE_ROWS, down = GAP * 2 }
+    part.head = on:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    part.head:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -GAP * 2)
+    part.head:SetText(TEXT.styleHead)
+    ns.OptionsRule(part.head)
+    MakeRows(part, on, STYLE_ROWS, part.rows)
+    page.stylePart, stylePage = part, page
+    A.StyleRefresh()
+    return part.foot
+end
+-- The look rows under `above` (the size and background), no heading, the picture right of them
+function A.BuildLooks(page, scrolled, above)
+    if page.lookPart then return page.lookPart.foot end
+    local on = scrolled or page
+    page.styleRows = page.styleRows or {}
+    local part = { above = above, rows = page.styleRows, labelW = 0, keys = LOOK_ROWS, down = GAP }
+    MakeRows(part, on, LOOK_ROWS, part.rows)
+    part.sample = A.SampleBuild(on)
+    page.lookPart, stylePage = part, page
+    A.StyleRefresh()
+    return part.foot
+end
+-- One part's rows laid as the settings are now, each at a row's height under the one before it
+local function LayPart(part, shows)
+    local n = 0
+    local y = part.down
+    local from = part.head or part.above
+    local first
+    for _, key in ipairs(part.keys) do
+        local row = part.rows[key]
+        row.drop:SetShown(shows[key])
+        row.label:SetShown(shows[key])
+        row.over:SetShown(shows[key])
+        if row.drop.reset then row.drop.reset:SetShown(shows[key]) end
+        if shows[key] then
+            -- each row's control on the line's middle, a slider as a drop down (its frame is the taller)
+            row.drop:ClearAllPoints()
+            row.drop:SetPoint("LEFT", from, "BOTTOMLEFT", part.labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM,
+                -(y + ROW_MID))
+            if key == "spread" then
+                part.syncing = true
+                row.drop:SetValue(F.RingSpread() * 100)
+                part.syncing = nil
+                A.ResetsOf({ spread = row.drop.reset })
+            else
+                row.drop:GenerateMenu()
+            end
+            first = first or row.drop
+            n = n + 1
+            y = y + CLICK_STEP
+        end
+    end
+    if part.head then
+        part.head:SetShown(n > 0)
+        if part.head.rule then part.head.rule:SetShown(n > 0) end
+    end
+    part.foot:ClearAllPoints()
+    if n > 0 then
+        part.foot:SetPoint("TOPLEFT", from, "BOTTOMLEFT", 0, -y)
+    else
+        part.foot:SetPoint("TOPLEFT", part.above, "BOTTOMLEFT", 0, 0)
+    end
+    return first, n
+end
+function A.StyleRefresh()
+    local page = stylePage
+    if not page then return end
+    local pad = ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true
+    local radial = (not pad and F.Style() ~= "standard") or (pad and F.Around())
+    local shows = {
+        style = not pad,
+        ring = radial,
+        spread = not pad and F.Style() ~= "standard",
+        -- (not where a ring's middle is its bar button: around it with nothing over it)
+        hub = not pad and F.Style() ~= "standard" and not F.HubIsButton(),
+        -- (what marks a flyout's button, either way; where a ring's dots stand, for rings)
+        indicator = true,
+        ringMark = radial,
+    }
+    if page.stylePart then LayPart(page.stylePart, shows) end
+    local part = page.lookPart
+    if not part then return end
+    local first = LayPart(part, shows)
+    -- the ring right of the look rows, past the widest of them (a slider's value and its reset); the sample button by
+    -- the indicator's row
+    A.SampleLay(part.sample, radial, first and part.rows.indicator.drop or nil)
+end
+
+-- Top of General: Keybind action and the three click actions, drop downs labeled in one column.
+-- Returns the anchor the next part of the page stands under.
+function A.BuildClicks(page, scrolled, above)
+    if page.clicksPart then return page.clicksPart.foot end
+    local on = scrolled or page
+    local IT = ns.Icon.TEXT
+    -- under the page's first line, or under what stands below it (Flyout style)
+    A.BuildEach(page, scrolled)
+    local each = page.eachLine
     local head = on:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    head:SetPoint("TOPLEFT", each, "BOTTOMLEFT", 0, -GAP * 2)
+    head:SetPoint("TOPLEFT", above or each, "BOTTOMLEFT", 0, above and -GAP * 2.5 or -GAP * 2)
     head:SetText(TEXT.clicksHead)
     ns.OptionsRule(head)
     local part = { head = head, each = each, clicks = {}, labels = {}, resets = {} }

@@ -54,7 +54,6 @@ local TEXT = {
     only = "For this flyout only. \"Default\" follows the setting for every flyout: change those on the General "
         .. "page (/ff).",
     default = "Default (%s)",
-    opensHead = "Opening",
     -- One row each for the keybind and each mouse button (F.KeyShown, F.Click), as on Options/Arrange.lua.
     clicksHead = "Keybind and clicks",
     keyShown = "Keybind action:",
@@ -140,6 +139,11 @@ local TEXT = {
             .. "key.",
     },
     ringShutAt = "\"On key release\"",
+    -- how far out a ring's icons stand (F.RingSpread): 100% the tightest fit
+    spread = "Ring radius:",
+    spreadName = "Ring radius",
+    spreadTip = "How far from its middle a ring's icons stand. 100% is as close as they fit.",
+    spreadAt = "\"Ring radius\"",
     -- a ring's center icon (F.Hub): not for a ring around its button with nothing over it (the button is its middle)
     hub = "Center icon:",
     hubName = "Center icon",
@@ -147,18 +151,19 @@ local TEXT = {
     hubTip = "The flyout's own icon at the middle of its ring.",
     hubAt = "\"Center icon\"",
     -- the marks on a flyout's button: where a ring's dots stand, or none; the arrow shown or not
-    ringMark = "Ring mark:",
-    ringMarkName = "Ring mark",
+    ringMark = "Indicator position:",
+    ringMarkName = "Indicator position",
     ringMarks = { TOPLEFT = "Top left", TOP = "Top", TOPRIGHT = "Top right", LEFT = "Left", CENTER = "Middle",
-        RIGHT = "Right", BOTTOMLEFT = "Bottom left", BOTTOM = "Bottom", BOTTOMRIGHT = "Bottom right",
-        hidden = "Hidden" },
-    ringMarkTip = "Where the four dots that mark a ring flyout's button stand on it.",
-    ringMarkAt = "\"Ring mark\"",
-    arrow = "Flyout arrow:",
-    arrowName = "Flyout arrow",
-    arrows = { [true] = "Shown", [false] = "Hidden" },
-    arrowTip = "The arrow on a flyout's button that points the way it opens.",
-    arrowAt = "\"Flyout arrow\"",
+        RIGHT = "Right", BOTTOMLEFT = "Bottom left", BOTTOM = "Bottom", BOTTOMRIGHT = "Bottom right" },
+    ringMarkTip = "Where a ring flyout's four dots stand on its button.",
+    ringMarkAt = "\"Indicator position\"",
+    indicator = "Flyout indicator:",
+    indicatorName = "Flyout indicator",
+    indicators = { shown = "Shown", hover = "On mouseover of its button",
+        anyhover = "On mouseover of any button", hidden = "Hidden" },
+    indicatorTip = "What marks a bar button that has a flyout: the arrow of one that opens in a row, the four dots "
+        .. "of a ring.",
+    indicatorAt = "\"Flyout indicator\"",
     rings = { forever = "Forever", gamepad = "Gamepad", classic = "Classic", none = "No background" },
     ringTips = {
         forever = "A ring of icons stands on a dark round plate with a light rim.",
@@ -177,7 +182,8 @@ local TEXT = {
     opens = "Direction:",
     -- Followed by the grip icon's picture (I.GripMark).
     opensNote = "Or drag the icon that shows past the end of the open flyout.",
-    closingHead = "Closing",
+    closingHead = "Opening and closing",
+    looksHead = "Size and background",
     iconsHead = "Icons",
     on = "On",
     off = "Off",
@@ -287,6 +293,8 @@ local TIP_MODES, TIP_DROP, TIP_BOX_H = { "ability", "name", "text" }, 190, 60
 -- width and height (WowStyle1DropdownTemplate's); the room between a row's words and its drop down.
 local CONTENT_W, HEAD_H, HEAD_ABOVE, ROW_H = TIP_W - 24, 18, 8, 27
 local DROP_W, DROP_H, LABEL_GAP = 240, 24, 8
+-- how far right of the indicator's drop down its sample button stands, and the smallest it is drawn
+local SAMPLE_OUT, SAMPLE_LEAST = 12, 24
 -- the game's red, for the line over the side
 local RED_R, RED_G, RED_B = 1, 0.125, 0.125
 -- Key icons are SelectorButtonTemplate at 36 with 45-wide art: gap and insets give the art room.
@@ -789,7 +797,8 @@ function I.ActionTip(key, flyout)
     if key == "ringShut" then return { TEXT.ringShutTips[F.RingShut(flyout)] } end
     if key == "ringMark" then return { TEXT.ringMarkTip } end
     if key == "hub" then return { TEXT.hubTip } end
-    if key == "arrow" then return { TEXT.arrowTip } end
+    if key == "spread" then return { TEXT.spreadTip } end
+    if key == "indicator" then return { TEXT.indicatorTip } end
     if key == "wheel" then return { F.Wheel(flyout) and TEXT.wheelOnTip or TEXT.wheelOffTip } end
     if key == "held" then
         local out = {}
@@ -817,7 +826,6 @@ end
 function I.MarkChoices()
     local out = {}
     for _, spot in ipairs(ns.Art.MARK_ORDER) do out[#out + 1] = { spot, TEXT.ringMarks[spot] } end
-    out[#out + 1] = { "hidden", TEXT.ringMarks.hidden }
     return out
 end
 local function ClickSpec(key, row, choices)
@@ -873,13 +881,15 @@ local SET_SPECS = {
     { key = "ringShut", part = 3, row = 11, words = TEXT.ringShut, name = TEXT.ringShutName, action = true,
         at = TEXT.ringShutAt, choices = OfList({ true, false }, TEXT.ringShuts),
         every = function() return F.RingShut() end },
+    { key = "spread", part = 3, row = 15, words = TEXT.spread, name = TEXT.spreadName, action = true,
+        at = TEXT.spreadAt, choices = Percents(100, 300, 25), every = function() return F.RingSpread() end },
     { key = "hub", part = 3, row = 14, words = TEXT.hub, name = TEXT.hubName, action = true, at = TEXT.hubAt,
         choices = OfList(F.HUBS, TEXT.hubs), every = function() return F.Hub() end },
     { key = "ringMark", part = 3, row = 12, words = TEXT.ringMark, name = TEXT.ringMarkName, action = true,
         at = TEXT.ringMarkAt, choices = I.MarkChoices(), every = function() return F.RingMark() end },
-    { key = "arrow", part = 3, row = 13, words = TEXT.arrow, name = TEXT.arrowName, action = true,
-        at = TEXT.arrowAt, choices = OfList({ true, false }, TEXT.arrows),
-        every = function() return F.ArrowShown() end },
+    { key = "indicator", part = 3, row = 13, words = TEXT.indicator, name = TEXT.indicatorName, action = true,
+        at = TEXT.indicatorAt, choices = OfList(F.INDICATORS, TEXT.indicators),
+        every = function() return F.Indicator() end },
     -- its tooltip hints (F.HintsOn): the General page's "Show hints in tooltips" is its Default
     { key = "hints", part = 1, row = 2, words = TEXT.hintsRow, page = "hints",
         choices = { { true, TEXT.hintsShown }, { false, TEXT.hintsHidden } },
@@ -927,8 +937,9 @@ local function SetPicked(key, value)
         -- (the box of its in-turn casting under the row is there only while it casts in turn)
         if I.Lay then I.Lay() end
     end
-    -- its style picked: the rows that go by it (its ring's look, the way it opens) there or not at once
-    if key == "style" and I.Lay then I.Lay() end
+    -- its style picked: the rows that go by it (its ring's look, the way it opens) there or not at once; what marks
+    -- its button: the sample by that row
+    if (key == "style" or key == "indicator" or key == "ringMark") and I.Lay then I.Lay() end
     -- its icons given keys or none: their part and the row of keys on them there or not at once
     if key == "bind" and advanced.KeysFill then
         advanced.KeysFill()
@@ -1112,6 +1123,13 @@ local function Lay()
         end
     end
     content:SetHeight(math.max(1, y))
+    -- by the indicator's row, a sample button marked as this flyout's is: a bar button's size, or what there is room
+    -- for
+    local by = advanced.sets.indicator
+    local size = math.min(ns.Art.BUTTON, CONTENT_W - advanced.dropX - DROP_W - SAMPLE_OUT)
+    local fits = by:IsShown() and size >= SAMPLE_LEAST
+    if fits then advanced.sample:SetScale(size / ns.Art.ICON) end
+    ns.Arrange.SampleLay(advanced.sample, advanced.Ringed(), fits and by or nil, target, SAMPLE_OUT)
     local scroll = advanced.view and advanced.view.scroll
     if scroll and scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
 end
@@ -1532,97 +1550,36 @@ local function BuildParts(content)
     -- are there only then.
     local function Keyed() return target ~= nil and (F.Bind(target) or F.PadInUse() == true) end
 
-    -- Your Flyouts: where it is listed, Default (where what it holds puts it) first, and its deletion. Not for a
-    -- kind of the player's own that fills itself, nor for one of the flyouts of that kind.
-    local function Listed() return target ~= nil and not target.kindId and not target.auto end
-    local P = ns.Profiles
-    local function ScopeName(key)
-        if key == "class" then return P.Class() or key end
-        if key == "char" then return P.Me() and P.Me().name or key end
-        return TEXT.general
+    -- The parts stand in the order of the General page's. First how it opens: its style, off the bars of gamepad mode
+    -- (there it opens around its button as those bars say), and the way it opens while it is no ring. (A setting of a
+    -- mode not in use is not shown, nor a heading with no row under it.)
+    local function Ringed()
+        local unit = target and F.UnitOf(target)
+        if unit then return unit.radial == true end
+        return target ~= nil and F.Style(target) ~= "standard"
     end
-    local function PickScope(key)
-        if not target then return end
-        P.SetScope(target, key ~= F.DEFAULT and key or nil)
-        if ns.LibraryUI and ns.LibraryUI.Refresh then ns.LibraryUI.Refresh() end
-        advanced.scope:GenerateMenu()
+    advanced.Ringed = Ringed
+    local function Styled()
+        local unit = target and F.UnitOf(target)
+        return target ~= nil and not target.kindId and not (unit and unit.pad)
     end
-    advanced.listHead = Head(TEXT.listHead)
-    stack[#stack].shown = Listed
-    advanced.listLabel, advanced.scope = Row(TEXT.listed, function(_, root)
-        if not target then return end
-        local by = P.ScopeBy(target)
-        local function IsOn(key)
-            local picked = target.scope
-            if key == F.DEFAULT then return picked == nil or picked == by end
-            return picked == key
-        end
-        root:CreateRadio(TEXT.default:format(ScopeName(by)), IsOn, PickScope, F.DEFAULT)
-        for _, key in ipairs({ "general", "class", "char" }) do
-            if key ~= by then root:CreateRadio(ScopeName(key), IsOn, PickScope, key) end
-        end
-    end, Plain(TEXT.listedTip), Listed)
-    advanced.delete = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
-    advanced.delete:SetText(TEXT.delete)
-    advanced.delete:SetSize(math.max(90, (advanced.delete:GetTextWidth() or 0) + 30), 22)
-    advanced.delete:SetScript("OnClick", function()
-        local flyout = target
-        if not flyout then return end
-        -- asked first in the window Your Flyouts asks with, unless the player said not to (Options/Library.lua)
-        ns.LibraryUI.AskDelete(flyout, function()
-            if popup and popup:IsShown() and target == flyout then
-                picks.was = nil
-                popup:Hide()
-            end
-        end)
-    end)
-    advanced.delete:SetScript("OnEnter", Plain(TEXT.deleteTip))
-    advanced.delete:SetScript("OnLeave", HideTip)
-    stack[#stack + 1] = { frame = advanced.delete, h = ROW_H + 4, down = 2, kind = "button", shown = Listed }
+    advanced.styleHead = Head(ns.Arrange.TEXT.styleHead)
+    stack[#stack].shown = function() return Styled() or not Ringed() end
+    Set("style", Styled)
+    advanced.opensLabel, advanced.opens = Row(TEXT.opens, FillShapes, OpensTip, function() return not Ringed() end)
 
-    -- the tooltip: its drop down, what the pick does beside it, and for words of one's own the box for them under it
-    advanced.head = Head(TEXT.tipHead)
-    advanced.drop = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
-    advanced.drop:SetWidth(TIP_DROP)
-    advanced.drop:SetupMenu(function(_, root)
-        local function IsOn(mode) return tipMode == mode end
-        for _, mode in ipairs(TIP_MODES) do root:CreateRadio(TEXT.tipModes[mode], IsOn, TipMode, mode) end
-    end)
-    stack[#stack + 1] = { frame = advanced.drop, h = ROW_H, kind = "drop" }
-    -- (its hints, under the tooltip's own drop down: shown or not for this flyout)
-    Set("hints")
-    advanced.note = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    advanced.note:SetPoint("LEFT", advanced.drop, "RIGHT", ADV_GAP * 2, 0)
-    advanced.note:SetWidth(CONTENT_W - TIP_DROP - ADV_GAP * 2)
-    advanced.note:SetJustifyH("LEFT")
-    local made, scroll = pcall(CreateFrame, "ScrollFrame", nil, content, "InputScrollFrameTemplate")
-    tipBox = made and scroll and scroll.EditBox or nil
-    local boxH = SEARCH_H
-    if tipBox then
-        -- its border lies 5 outside it
-        scroll:SetSize(CONTENT_W - 10, TIP_BOX_H)
-        tipBox:SetWidth(CONTENT_W - 28)
-        if tipBox.Instructions then
-            tipBox.Instructions:SetWidth(CONTENT_W - 28)
-            tipBox.Instructions:SetText(TEXT.tipNotes.text)
-        end
-        boxH = TIP_BOX_H
-    else
-        tipBox = CreateFrame("EditBox", nil, content, "InputBoxTemplate")
-        tipBox:SetSize(CONTENT_W - 10, SEARCH_H)
-        scroll = tipBox
-    end
-    -- the box as a whole (the game's has a frame of its own around it), there for words of one's own alone
-    advanced.box = scroll
-    tipBox:SetAutoFocus(false)
-    tipBox:SetMaxLetters(F.TIP_LETTERS)
-    stack[#stack + 1] = { frame = scroll, x = 5, down = 5, h = boxH + 16, kind = "box",
-        shown = function() return tipMode == "text" end }
-
-    -- Opening: mouseover and double press; like rows stay grouped (the suite checks).
-    advanced.opensHead = Head(TEXT.opensHead)
-    Set("hover")
-    Set("twice")
+    -- Its bar button, a row for each thing done to it and what that does: its keybind (F.KeyShown), a click of the
+    -- left, the right and the middle mouse button (F.Click), a click with Ctrl, Alt or Shift held (a row for each
+    -- key), and the mouse wheel (F.Wheel).
+    advanced.clicksHead = Head(TEXT.clicksHead)
+    Set("keyShown")
+    Set("clickLeft")
+    Set("clickRight")
+    Set("clickMiddle")
+    Set("clickCtrl")
+    Set("clickAlt")
+    Set("clickShift")
+    Set("wheel")
     -- With all its buffs up, the one ending first: a part of casting in turn.
     local soonest = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
     soonest:SetSize(ORDER_BOX, ORDER_BOX)
@@ -1651,8 +1608,7 @@ local function BuildParts(content)
         if box.label then box.label:SetTextColor(on and 1 or 0.5, on and 1 or 0.5, on and 1 or 0.5) end
     end
     advanced.soonest = soonest
-    -- there only while its key casts its icons in turn (Keybind action, below), which it is a part of; with the
-    -- opening part's other box, as a part keeps each kind of control together
+    -- there only while its key casts its icons in turn (Keybind action), which it is a part of
     stack[#stack + 1] = { frame = soonest, h = ROW_H, kind = "check",
         shown = function() return target ~= nil and F.InOrder(target) end }
     -- Help a friend, harm an enemy: the game's own box, grayed unless the flyout holds exactly a helpful spell and a
@@ -1703,21 +1659,42 @@ local function BuildParts(content)
         advanced.sets.wheel:SetEnabled(target ~= nil and F.ShowsLast(target) and not F.KeyCasts(target))
     end
 
-    -- Its bar button, a row for each thing done to it and what that does: its keybind (F.KeyShown), a click of the
-    -- left, the right and the middle mouse button (F.Click), a click with Ctrl, Alt or Shift held (a row for each
-    -- key), and the mouse wheel (F.Wheel).
-    advanced.clicksHead = Head(TEXT.clicksHead)
-    Set("keyShown")
-    Set("clickLeft")
-    Set("clickRight")
-    Set("clickMiddle")
-    Set("clickCtrl")
-    Set("clickAlt")
-    Set("clickShift")
-    Set("wheel")
+    -- its size and background, then how it looks: a ring's look while it is one, and what marks its button
+    advanced.looksHead = Head(TEXT.looksHead)
+    Set("size")
+    Set("back")
+    Set("ring", function() return target ~= nil and not target.kindId and Ringed() end)
+    -- how far out its icons stand: a ring of its style
+    Set("spread", function()
+        if target == nil or target.kindId then return false end
+        local unit = F.UnitOf(target)
+        if unit then return unit.circle ~= nil end
+        return F.Style(target) ~= "standard"
+    end)
+    -- its center icon: a ring of its style whose middle is not its bar button
+    Set("hub", function()
+        if target == nil or target.kindId then return false end
+        local unit = F.UnitOf(target)
+        local circled = (unit and unit.circle ~= nil) or (not unit and F.Style(target) ~= "standard")
+        return circled and not F.HubIsButton(target)
+    end)
+    -- what marks its button (the arrow, or a ring's dots), and where a ring's dots stand
+    Set("indicator", function() return target ~= nil and not target.kindId end)
+    Set("ringMark", function() return target ~= nil and not target.kindId and Ringed() end)
 
-    -- closing: a click elsewhere, another ability's key, left open
+    -- its icons: ranks, items of none, keys on them, and a controller's cross
+    advanced.iconsHead = Head(TEXT.iconsHead)
+    -- (only where the client's spells have ranks)
+    Set("ranks", F.HasRanks)
+    Set("hide")
+    Set("bind")
+    Set("keys", Keyed)
+    advanced.padLabel, advanced.pad = Row(TEXT.pad, FillFaces, PadTip, Pad)
+
+    -- what opens it, then what shuts it
     advanced.closingHead = Head(TEXT.closingHead)
+    Set("hover")
+    Set("twice")
     Set("away")
     Set("other")
     Set("close")
@@ -1730,40 +1707,44 @@ local function BuildParts(content)
         return F.Style(target) ~= "standard"
     end)
 
-    -- its icons: the way it opens, size, background, keys on them, items of none, ranks, and a controller's cross
-    advanced.iconsHead = Head(TEXT.iconsHead)
-    -- Its style, off the bars of gamepad mode (there it opens around its button as those bars say); its ring's look
-    -- while it is a ring; the way it opens while it is not. (A setting of a mode not in use is not shown.)
-    local function Ringed()
-        local unit = target and F.UnitOf(target)
-        if unit then return unit.radial == true end
-        return target ~= nil and F.Style(target) ~= "standard"
+    -- the tooltip: its drop down, what the pick does beside it, and for words of one's own the box for them under it
+    advanced.head = Head(TEXT.tipHead)
+    advanced.drop = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
+    advanced.drop:SetWidth(TIP_DROP)
+    advanced.drop:SetupMenu(function(_, root)
+        local function IsOn(mode) return tipMode == mode end
+        for _, mode in ipairs(TIP_MODES) do root:CreateRadio(TEXT.tipModes[mode], IsOn, TipMode, mode) end
+    end)
+    stack[#stack + 1] = { frame = advanced.drop, h = ROW_H, kind = "drop" }
+    -- (its hints, under the tooltip's own drop down: shown or not for this flyout)
+    Set("hints")
+    advanced.note = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    advanced.note:SetPoint("LEFT", advanced.drop, "RIGHT", ADV_GAP * 2, 0)
+    advanced.note:SetWidth(CONTENT_W - TIP_DROP - ADV_GAP * 2)
+    advanced.note:SetJustifyH("LEFT")
+    local made, scroll = pcall(CreateFrame, "ScrollFrame", nil, content, "InputScrollFrameTemplate")
+    tipBox = made and scroll and scroll.EditBox or nil
+    local boxH = SEARCH_H
+    if tipBox then
+        -- its border lies 5 outside it
+        scroll:SetSize(CONTENT_W - 10, TIP_BOX_H)
+        tipBox:SetWidth(CONTENT_W - 28)
+        if tipBox.Instructions then
+            tipBox.Instructions:SetWidth(CONTENT_W - 28)
+            tipBox.Instructions:SetText(TEXT.tipNotes.text)
+        end
+        boxH = TIP_BOX_H
+    else
+        tipBox = CreateFrame("EditBox", nil, content, "InputBoxTemplate")
+        tipBox:SetSize(CONTENT_W - 10, SEARCH_H)
+        scroll = tipBox
     end
-    Set("style", function()
-        local unit = target and F.UnitOf(target)
-        return target ~= nil and not target.kindId and not (unit and unit.pad)
-    end)
-    Set("ring", function() return target ~= nil and not target.kindId and Ringed() end)
-    -- its center icon: a ring of its style whose middle is not its bar button
-    Set("hub", function()
-        if target == nil or target.kindId then return false end
-        local unit = F.UnitOf(target)
-        local circled = (unit and unit.circle ~= nil) or (not unit and F.Style(target) ~= "standard")
-        return circled and not F.HubIsButton(target)
-    end)
-    -- the marks on its button: a ring's dots, or the arrow of one that opens in a row
-    Set("ringMark", function() return target ~= nil and not target.kindId and Ringed() end)
-    Set("arrow", function() return target ~= nil and not target.kindId and not Ringed() end)
-    advanced.Ringed = Ringed
-    advanced.opensLabel, advanced.opens = Row(TEXT.opens, FillShapes, OpensTip, function() return not Ringed() end)
-    Set("size")
-    Set("back")
-    Set("bind")
-    Set("keys", Keyed)
-    Set("hide")
-    -- (only where the client's spells have ranks)
-    Set("ranks", F.HasRanks)
-    advanced.padLabel, advanced.pad = Row(TEXT.pad, FillFaces, PadTip, Pad)
+    -- the box as a whole (the game's has a frame of its own around it), there for words of one's own alone
+    advanced.box = scroll
+    tipBox:SetAutoFocus(false)
+    tipBox:SetMaxLetters(F.TIP_LETTERS)
+    stack[#stack + 1] = { frame = scroll, x = 5, down = 5, h = boxH + 16, kind = "box",
+        shown = function() return tipMode == "text" end }
 
     -- the keys: the flyout's icons in a row, each in the game's own icon button with its key in the corner, as a
     -- bar button has its; beside the heading, what is waited for
@@ -1807,6 +1788,55 @@ local function BuildParts(content)
         advanced.keys[i] = button
     end
 
+    -- Your Flyouts: where it is listed, Default (where what it holds puts it) first, and its deletion. Not for a
+    -- kind of the player's own that fills itself, nor for one of the flyouts of that kind.
+    local function Listed() return target ~= nil and not target.kindId and not target.auto end
+    local P = ns.Profiles
+    local function ScopeName(key)
+        if key == "class" then return P.Class() or key end
+        if key == "char" then return P.Me() and P.Me().name or key end
+        return TEXT.general
+    end
+    local function PickScope(key)
+        if not target then return end
+        P.SetScope(target, key ~= F.DEFAULT and key or nil)
+        if ns.LibraryUI and ns.LibraryUI.Refresh then ns.LibraryUI.Refresh() end
+        advanced.scope:GenerateMenu()
+    end
+    advanced.listHead = Head(TEXT.listHead)
+    stack[#stack].shown = Listed
+    advanced.listLabel, advanced.scope = Row(TEXT.listed, function(_, root)
+        if not target then return end
+        local by = P.ScopeBy(target)
+        local function IsOn(key)
+            local picked = target.scope
+            if key == F.DEFAULT then return picked == nil or picked == by end
+            return picked == key
+        end
+        root:CreateRadio(TEXT.default:format(ScopeName(by)), IsOn, PickScope, F.DEFAULT)
+        for _, key in ipairs({ "general", "class", "char" }) do
+            if key ~= by then root:CreateRadio(ScopeName(key), IsOn, PickScope, key) end
+        end
+    end, Plain(TEXT.listedTip), Listed)
+    advanced.delete = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    advanced.delete:SetText(TEXT.delete)
+    advanced.delete:SetSize(math.max(90, (advanced.delete:GetTextWidth() or 0) + 30), 22)
+    advanced.delete:SetScript("OnClick", function()
+        local flyout = target
+        if not flyout then return end
+        -- asked first in the window Your Flyouts asks with, unless the player said not to (Options/Library.lua)
+        ns.LibraryUI.AskDelete(flyout, function()
+            if popup and popup:IsShown() and target == flyout then
+                picks.was = nil
+                popup:Hide()
+            end
+        end)
+    end)
+    advanced.delete:SetScript("OnEnter", Plain(TEXT.deleteTip))
+    advanced.delete:SetScript("OnLeave", HideTip)
+    stack[#stack + 1] = { frame = advanced.delete, h = ROW_H + 4, down = 2, kind = "button", shown = Listed }
+
+    advanced.sample = ns.Arrange.SampleBuild(content)
     -- every drop down past the longest words
     local widest = 0
     for _, label in ipairs(labels) do widest = math.max(widest, label:GetStringWidth() or 0) end

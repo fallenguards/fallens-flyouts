@@ -448,6 +448,13 @@ function A.LayDots(dots, host, on, grown, spot)
         end
     end
 end
+-- the mark faded as a whole, 0 to 1
+function A.FadeDots(dots, alpha)
+    for _, piece in ipairs(dots.pieces) do
+        piece.rim:SetAlpha(alpha)
+        piece.dot:SetAlpha(alpha)
+    end
+end
 
 -- one of a flyout's icons as a picture alone: the icon in the game's small button frame
 function A.Token(owner)

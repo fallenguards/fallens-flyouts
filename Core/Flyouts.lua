@@ -5,6 +5,7 @@ local _, ns = ...
 -- luacheck: read globals C_SpellBook Enum hooksecurefunc IsEquippedAction IsEquippedItem IsEquippableItem
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
 -- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo GetBuildInfo GetCursorPosition
+-- luacheck: read globals GetMouseFoci
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
 -- luacheck: read globals RED_FONT_COLOR RANGE_INDICATOR UnitExists C_ActionBar IsActionInRange IsUsableAction
 -- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal IsControlKeyDown IsAltKeyDown IsShiftKeyDown
@@ -2683,10 +2684,12 @@ function F.CircleReach(flyout, count)
         local hub = F.Hub(flyout)
         inner = (hub == "button" and inner) or (hub == "icons" and Art.ICON / 2) or 0
     end
-    -- `axis`: how far an icon straight out from the middle stands to keep the ring's gap from it (F.CircleSpot)
+    -- `axis`: how far an icon straight out from the middle stands to keep the ring's gap from it (F.CircleSpot);
+    -- both that and the ring's reach as far out again as its radius is set (F.RingSpread: 1, the tightest fit)
+    local spread = F.RingSpread(flyout)
     local axis = inner + RING_GAP + Art.ICON / 2
-    if count < 2 then return axis, axis end
-    return math.max(axis, (Art.ICON + RING_GAP) / (2 * math.sin(math.pi / count))), axis
+    if count < 2 then return axis * spread, axis * spread end
+    return math.max(axis, (Art.ICON + RING_GAP) / (2 * math.sin(math.pi / count))) * spread, axis * spread
 end
 -- Where icon i of `count` stands, the first at the top and the rest on clockwise: `reach` out, and further for one at a
 -- slant where `axis` is given, so that each square icon keeps the same gap from the middle's (a square at a slant
@@ -5082,10 +5085,10 @@ function F.Wrapped(name) return wrapped[name] == true end
 -- On or off: hover, twice, away, other, keys, hide, ranks, keep, bind; close seconds (0 never), size, back.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickLeft",
     "clickRight", "clickMiddle", "clickCtrl", "clickAlt", "clickShift", "wheel", "keyShown", "keep", "bind", "style",
-    "ring", "ringShut", "ringMark", "arrow", "hub", "hints" }
+    "ring", "ringShut", "ringMark", "indicator", "hub", "hints", "spread" }
 -- (keyShown: its keys are bound afresh, to the button that casts or to its arrow; bind: its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
-    ring = true, ringMark = true, arrow = true, hub = true }
+    ring = true, ringMark = true, indicator = true, hub = true, spread = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
 -- this flyout's own word on a setting, or nil
@@ -5395,6 +5398,27 @@ function F.HintsOn(flyout)
     if own ~= nil then return own == true end
     return P.Hints()
 end
+-- How far out a ring's icons stand, as a part of the tightest fit (1, as shipped) up to three times it: its own word,
+-- else the profile's
+F.SPREAD_LOW, F.SPREAD_HIGH = 1, 3
+function F.RingSpread(flyout)
+    local own = F.Own(flyout, "spread")
+    if type(own) == "number" then return math.max(F.SPREAD_LOW, math.min(F.SPREAD_HIGH, own)) end
+    local data = P.Data()
+    local set = data and data.spread
+    if type(set) == "number" then return math.max(F.SPREAD_LOW, math.min(F.SPREAD_HIGH, set)) end
+    return 1
+end
+-- (`later`: kept now and laid out by the caller, as a slider being moved does once it stops)
+function F.SetRingSpread(value, later)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not (data and type(value) == "number") then return false end
+    value = math.max(F.SPREAD_LOW, math.min(F.SPREAD_HIGH, value))
+    if value == 1 then data.spread = nil else data.spread = value end
+    if not later then F.Apply() end
+    return true
+end
 -- A ring's center icon: "icons" (the size of its icons, as shipped), "button" (the bar button's size) or "hidden";
 -- its own word, else the profile's
 F.HUBS = { "icons", "button", "hidden" }
@@ -5423,12 +5447,13 @@ function F.HubReach(flyout)
     if hub == "button" then return Art.BUTTON / 2 / F.Size(flyout) end
     return Art.ICON / 2
 end
--- Where a ring flyout's button wears its mark (Art.MARK_ORDER), or "hidden": its own word, else the profile's
+-- Where a ring flyout's button wears its dots (Art.MARK_ORDER): its own word, else the profile's
 function F.RingMark(flyout)
     local own = F.Own(flyout, "ringMark")
-    if own ~= nil then return own end
+    if Art.MARK_WAYS[own] then return own end
     local data = P.Data()
-    return data and data.ringMark or "TOPRIGHT"
+    if data and Art.MARK_WAYS[data.ringMark] then return data.ringMark end
+    return "TOPRIGHT"
 end
 function F.SetRingMark(spot)
     if InCombatLockdown() then return false, TEXT.fight end
@@ -5438,27 +5463,98 @@ function F.SetRingMark(spot)
     F.Apply()
     return true
 end
--- Whether a flyout's button shows the arrow of the way it opens: its own word, else the profile's (shown)
-function F.ArrowShown(flyout)
-    local own = F.Own(flyout, "arrow")
-    if own ~= nil then return own == true end
+-- A flyout's indicator on its button (the arrow of one opening in a row, a ring's dots): "shown", "hover" (with the
+-- mouse on its button), "anyhover" (with the mouse on any bar button) or "hidden"; its own word, else the profile's
+F.INDICATORS = { "shown", "hover", "anyhover", "hidden" }
+F.INDICATOR_OK = { shown = true, hover = true, anyhover = true, hidden = true }
+function F.Indicator(flyout)
+    local own = F.Own(flyout, "indicator")
+    if F.INDICATOR_OK[own] then return own end
     local data = P.Data()
-    return not (data and data.noArrow == true)
+    if data and F.INDICATOR_OK[data.indicator] then return data.indicator end
+    return "shown"
 end
-function F.SetArrow(on)
+function F.SetIndicator(value)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
-    if not data then return false end
-    if on then data.noArrow = nil else data.noArrow = true end
+    if not (data and F.INDICATOR_OK[value]) then return false end
+    if value == "shown" then data.indicator = nil else data.indicator = value end
     F.Apply()
     return true
 end
 -- The marks on a flyout's button, drawings alone (in a fight too): a ring's dots where its setting puts them, else
--- the arrow, each hidden where its setting says (the arrow stands in for dots a client has no art for)
+-- the arrow (which stands in for dots a client has no art for). Shown at once or hidden by the setting; one shown on
+-- mouseover is as faded as the mouse has it now (unit.markAlpha, F.hoverWatch).
 function F.Marks(unit, host, grown)
-    local spot = F.RingMark(unit.flyout)
-    Art.LayDots(unit.dots, host, unit.radial and spot ~= "hidden", grown, spot)
-    unit.arrow:SetShown((not unit.radial or not unit.dots.known) and F.ArrowShown(unit.flyout))
+    local mode = F.Indicator(unit.flyout)
+    unit.markHover = (mode == "hover" or mode == "anyhover") and mode or nil
+    if not unit.markHover then unit.markAlpha = mode == "shown" and 1 or 0 end
+    local alpha = unit.markAlpha or 0
+    Art.LayDots(unit.dots, host, unit.radial and alpha > 0, grown, F.RingMark(unit.flyout))
+    Art.FadeDots(unit.dots, alpha)
+    unit.arrow:SetShown((not unit.radial or not unit.dots.known) and alpha > 0)
+    unit.arrow:SetAlpha(alpha)
+    if unit.markHover then F.hoverWatch:Show() end
+end
+-- Indicators shown on mouseover, as the game's own hover controls: the mouse has to rest before one fades in, and one
+-- stays a moment after the mouse has left before it fades out, so crossing the gaps of a bar changes nothing. Seconds.
+F.MARK_REST, F.MARK_STAY, F.MARK_IN, F.MARK_OUT = 0.15, 0.35, 0.15, 0.3
+do
+    -- where the mouse is, looked at this often; the fades run at each frame
+    local LOOK = 0.05
+    local looked, over, onAny = LOOK, nil, false
+    local watch = CreateFrame("Frame")
+    watch:Hide()
+    F.hoverWatch = watch
+    -- the flyout whose button, arrow or open flyout the mouse is on, and whether it is on any bar button
+    local function Look()
+        over = nil
+        for f = 1, used do
+            local unit = units[f]
+            if unit.flyout and unit.host and unit.host:IsVisible() and (unit.host:IsMouseOver()
+                or unit.opener:IsMouseOver() or (open == f and unit.menu:IsMouseOver())) then
+                over = unit
+                break
+            end
+        end
+        local under = not over and GetMouseFoci and GetMouseFoci() or nil
+        under = type(under) == "table" and under[1] or nil
+        onAny = over ~= nil or (under ~= nil and Bars.IsButton(under))
+    end
+    local function Fade(unit, elapsed)
+        local wanted = (unit.markHover == "hover" and over == unit) or (unit.markHover == "anyhover" and onAny)
+        if wanted ~= unit.markWanted then unit.markWanted, unit.markHeld = wanted, 0 end
+        unit.markHeld = unit.markHeld + elapsed
+        local was = unit.markAlpha or 0
+        local alpha = was
+        -- (one still in sight comes back without a rest)
+        if wanted and (was > 0 or unit.markHeld >= F.MARK_REST) then
+            alpha = math.min(1, was + elapsed / F.MARK_IN)
+        elseif not wanted and unit.markHeld >= F.MARK_STAY then
+            alpha = math.max(0, was - elapsed / F.MARK_OUT)
+        end
+        if alpha == was then return end
+        unit.markAlpha = alpha
+        if (alpha > 0) ~= (was > 0) then return F.Marks(unit, unit.host, unit.grown) end
+        Art.FadeDots(unit.dots, alpha)
+        unit.arrow:SetAlpha(alpha)
+    end
+    watch:SetScript("OnUpdate", function(self, elapsed)
+        looked = looked + elapsed
+        if looked >= LOOK then
+            looked = 0
+            Look()
+        end
+        local any = false
+        for f = 1, used do
+            local unit = units[f]
+            if unit.flyout and unit.host and unit.markHover then
+                any = true
+                Fade(unit, elapsed)
+            end
+        end
+        if not any then self:Hide() end
+    end)
 end
 -- Whether a ring has a plate behind it: any look but "none" (the gamepad flyout editor turns that on and off,
 -- UI/PadBind.lua)

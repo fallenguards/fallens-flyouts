@@ -3337,14 +3337,18 @@ do
         "first on the side, in red and over the part that scrolls: it is this flyout's alone, and where the setting for "
         .. "every flyout is")
     check(adv.view.scroll ~= nil and adv.view.scroll:GetScrollChild() == content and adv.head:GetParent() == content
-        and adv.opensHead:GetParent() == content and opens:GetParent() == content and keys[1]:GetParent() == content,
+        and adv.closingHead:GetParent() == content and opens:GetParent() == content and keys[1]:GetParent() == content,
         "under it the parts, on what the game's own scroll frame scrolls")
-    check(adv.head.text == "Tooltip" and adv.opensHead.text == "Opening" and adv.closingHead.text == "Closing"
-        and adv.iconsHead.text == "Icons" and adv.keysHead.text == "Icon keys" and adv.opensLabel.text == "Direction:"
-        and adv.padLabel.text == "Picks icons with:" and adv.opensHead.font == adv.head.font
-        and adv.closingHead.font == adv.head.font and adv.iconsHead.font == adv.head.font
-        and adv.keysHead.font == adv.head.font and adv.opensLabel.font ~= adv.head.font,
-        "the parts, each a heading in the look of the tooltip's: Tooltip, Opening, Closing, Icons, Icon keys")
+    -- the General page's order: its style first, its looks under the size, then its icons, opening and closing
+    local heads = { adv.styleHead, adv.clicksHead, adv.looksHead, adv.iconsHead, adv.closingHead, adv.head, adv.keysHead,
+        adv.listHead }
+    local named, alike = {}, true
+    for i, head in ipairs(heads) do named[i], alike = head.text, alike and head.font == adv.head.font end
+    named = table.concat(named, ", ")
+    check(named == "Flyout style, Keybind and clicks, Size and background, Icons, Opening and closing, Tooltip, "
+        .. "Icon keys, Your Flyouts" and #heads == 8 and alike and adv.opensLabel.text == "Direction:"
+        and adv.padLabel.text == "Picks icons with:" and adv.opensLabel.font ~= adv.head.font,
+        "the parts, each a heading in one look: " .. named)
     -- one column: every heading and every row's words at the left edge, every drop down at one place past the
     -- longest words, one part under another
     local column, widest = true, 0
@@ -3358,30 +3362,36 @@ do
         column = column and row[1].point[4] == 0 and row[2].point[4] == adv.dropX and adv.dropX > widest
             and math.abs(row[1].point[5] - (row[2].point[5] - 12)) < 0.01 and row[2].point[4] + row[2].w <= 446
     end
-    for _, head in ipairs({ adv.head, adv.opensHead, adv.closingHead, adv.iconsHead, adv.keysHead }) do
-        column = column and head.point[4] == 0
-    end
     local function down(region) return -region.point[5] end
-    check(column and down(adv.head) < down(adv.opensHead) and down(adv.opensHead) < down(adv.closingHead)
-        and down(adv.closingHead) < down(adv.iconsHead) and down(adv.iconsHead) < down(adv.keysHead)
-        and down(adv.labels.ranks) < down(adv.keysHead) and down(adv.labels.other) < down(adv.iconsHead),
+    for i, head in ipairs(heads) do
+        column = column and head.point[4] == 0 and (i == 1 or down(heads[i - 1]) < down(head))
+    end
+    check(column and down(opens) < down(adv.clicksHead) and down(adv.labels.back) < down(adv.labels.indicator)
+        and down(adv.labels.indicator) < down(adv.iconsHead) and down(adv.labels.ranks) < down(adv.closingHead)
+        and down(adv.labels.hover) < down(adv.labels.away) and down(adv.labels.other) < down(adv.head),
         "one column: every row's words at the left, every drop down in one place past the longest words, each part "
         .. "wholly under the one before it")
-    -- no room kept for what is not there: Opening right under the tooltip's row; with words of one's own picked, the
+    -- a sample button by the indicator's row, marked as this flyout's is, clear of the rows' drop downs
+    local sample = adv.sample
+    check(sample:IsShown() and sample.point[2] == adv.sets.indicator
+        and sample.point[3] == "RIGHT" and sample.arrow:IsShown() == (F.Indicator(flyout) ~= "hidden")
+        and adv.dropX + adv.sets.indicator.w + 12 + 30 * sample:GetScale() <= 446,
+        "a sample button stands right of the indicator's drop down, inside the side")
+    -- no room kept for what is not there: Icon keys right under the tooltip's rows; with words of one's own picked, the
     -- box for them under that row, and the rest moved down for it
-    local opening = down(adv.opensHead)
+    local opening = down(adv.keysHead)
     check(not adv.box:IsShown() and down(adv.sets.hints) == down(adv.drop) + 27
         and opening == down(adv.sets.hints) + 27 + 8,
-        ("with no box for words, its hints' row right under the tooltip's, and Opening under that (%d, the rows at %d "
+        ("with no box for words, its hints' row right under the tooltip's, and Icon keys under that (%d, the rows at %d "
         .. "and %d)"):format(opening, down(adv.drop), down(adv.sets.hints)))
     adv.drop.rows[3].pick()
-    local moved = down(adv.opensHead)
+    local moved = down(adv.keysHead)
     check(adv.box:IsShown() and down(adv.box) > down(adv.drop) and moved == opening + adv.box.h + 16
         and down(adv.box) + adv.box.h <= moved,
-        ("words of one's own picked: the box under the tooltip's row, and Opening moved down for it (%d to %d)")
+        ("words of one's own picked: the box under the tooltip's row, and Icon keys moved down for it (%d to %d)")
         :format(opening, moved))
     adv.drop.rows[1].pick()
-    check(not adv.box:IsShown() and down(adv.opensHead) == opening, "picked away again: the room is gone with it")
+    check(not adv.box:IsShown() and down(adv.keysHead) == opening, "picked away again: the room is gone with it")
     -- No controller in use: no Controller row, and Direction's tip says what the mouse does.
     check(W.pad == nil and not F.PadInUse() and not adv.padLabel:IsShown() and not pad:IsShown(),
         "with no controller the Controller row is not there")
@@ -4293,7 +4303,8 @@ do
                 for _, frame in ipairs(W.all) do
                     local kind = frame.otype
                     if (kind == "Button" or kind == "CheckButton" or kind == "EditBox" or kind == "DropdownButton")
-                        and frame:IsVisible() and under(frame) and not frame.GetSelectionIndex and not parts[frame] then
+                        and frame:IsVisible() and under(frame) and frame.mouse ~= false
+                        and not frame.GetSelectionIndex and not parts[frame] then
                         missed[#missed + 1] = kind .. ":" .. tostring(frame.text or frame.tooltip)
                     end
                 end
@@ -4401,7 +4412,7 @@ do
             check(NS.Flyouts.Soonest(target) == soon, "A again: as it was")
             for _ = 1, 80 do
                 if on() == Icon.advanced.sets.hover then break end
-                press("PADDUP")
+                press("PADDDOWN")
             end
             local hover = NS.Flyouts.Own(target, "hover")
             press("PAD1")
@@ -11315,7 +11326,7 @@ do
         "first on the General page, in red: its settings are every flyout's, and a flyout's own are in its window's "
         .. "\"Settings (this flyout)\" tab")
     check(clicksHead.text == "Keybind and clicks on a flyout's button" and clicksHead == w.clicksHead
-        and clicksHead.point[1] == "TOPLEFT" and clicksHead.point[2] == w.each
+        and clicksHead.point[1] == "TOPLEFT" and clicksHead.point[2] == general.stylePart.foot
         and clicksHead.point[3] == "BOTTOMLEFT" and lined and w.clickLabels.keyShown.text == "Keybind action:"
         and w.clickLabels.clickLeft.text == "Left-click action:"
         and w.clickLabels.clickRight.text == "Right-click action:"
@@ -11323,18 +11334,17 @@ do
         and w.clickLabels.held.text == "Modifier-click actions:"
         and w.clickLabels.clickLeft.point[4] == w.clickLabels.keyShown.point[4]
         and w.clickLabels.held.point[4] == w.clickLabels.keyShown.point[4],
-        "under it, a flyout's keybind and the clicks on its button: five drop downs in one column, each with its "
-        .. "words before it, all at one edge")
-    -- everything else of the page hangs under them: the mark under the last drop down, the sizes under that
+        "under Flyout style, a flyout's keybind and the clicks on its button: five drop downs in one column, each "
+        .. "with its words before it, all at one edge")
+    -- Flyout style first, under the page's first line; the keybind and clicks under it; the sizes under those
     local mark = general.clicksPart.foot
     local sizes = general.stack[1].frame.point[2]
-    -- (Flyout style between them, where it has a use: with every flyout as standard, the ring's look is not there,
-    -- and Flyout style holds the style alone)
     local styled = general.stylePart
     check(mark.point[2] == clicksHead and -mark.point[5] >= 8 + 5 * 26 and sizes.text == "Size and background"
-        and styled.head.point[2] == mark and styled.head:IsShown() and styled.rows.style.drop:IsShown()
-        and not styled.rows.ring.drop:IsShown() and sizes.point[2] == styled.foot and styled.foot.point[2] == styled.head
-        and sizes.point[5] < 0, "and Flyout style under those, its style alone, and Size and background under it")
+        and styled.head.point[2] == general.eachMark and styled.head:IsShown() and styled.rows.style.drop:IsShown()
+        and not styled.rows.ring.drop:IsShown() and sizes.point[2] == mark and styled.foot.point[2] == styled.head
+        and sizes.point[5] < 0, "Flyout style first, its style alone; the keybind and clicks under it; Size and "
+        .. "background under those")
     -- "Flyout keybindings" heads its own page; General ends under the slider.
     local keysHead = w.keysNote.points[1][2]
     check(keysHead.text == "Flyout keybindings" and keysHead.point[2] == NS.KeysUI.panel.content
@@ -15087,7 +15097,7 @@ do
         .. "Items I have none of: | Spell ranks: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | Ctrl-click action: | "
         .. "Alt-click action: | Shift-click action: | Mouse wheel action: | Flyout style: | Ring style: | "
-        .. "On key release: | Center icon: | Ring mark: | Flyout arrow: | Hints:",
+        .. "On key release: | Ring radius: | Center icon: | Indicator position: | Flyout indicator: | Hints:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
     local atOnce = F.Own(F.At("ActionButton9"), "away") == false
@@ -16985,7 +16995,7 @@ do
     W.frames.FallensFlyoutsIconPopup:OkayButton_OnClick()
     NS.Arrange.Refresh()
     -- (the General page goes by every flyout's style alone: its ring rows stay away for one flyout's own)
-    local offered = not part.rows.ring.drop:IsShown() and part.rows.arrow.drop:IsShown()
+    local offered = not part.rows.ring.drop:IsShown() and part.rows.indicator.drop:IsShown()
     F.SetSets(flyout, { style = F.DEFAULT })
     NS.Arrange.Refresh()
     flyout, unit = F.At("ActionButton9")
@@ -16999,13 +17009,14 @@ do
     local wasAround = F.Around()
     F.SetAround(true)
     NS.Arrange.Refresh()
-    local padOn = not part.rows.style.drop:IsShown() and part.rows.ring.drop:IsShown() and part.head:IsShown()
-        and part.rows.ring.drop.points[1][5] == -8
+    -- (the style's heading goes with its one row; the ring's look is with the size and background)
+    local padOn = not part.rows.style.drop:IsShown() and part.rows.ring.drop:IsShown() and not part.head:IsShown()
+        and part.rows.ring.drop.points[1][5] == -(8 + 13)
     F.SetAround(false)
     NS.Arrange.Refresh()
-    -- (the arrow's row stays wherever a flyout opens in a row, and the heading with it)
+    -- (the arrow's row where a flyout opens in a row)
     local padOff = not part.rows.style.drop:IsShown() and not part.rows.ring.drop:IsShown()
-        and not part.rows.ringMark.drop:IsShown() and part.head:IsShown() == part.rows.arrow.drop:IsShown()
+        and not part.rows.ringMark.drop:IsShown() and not part.head:IsShown() and part.rows.indicator.drop:IsShown()
     -- and a flyout on a bar of gamepad mode opens around its button as the pad's buttons lie, whatever the style
     F.SetAround(true)
     F.SetStyle("mouse")
@@ -17170,65 +17181,102 @@ do
         tostring(radius)))
 end
 
-print("a ring's mark stands where its setting puts it, or nowhere; the arrow shown or hidden; each per flyout too")
+print("the flyout indicator: shown, on mouseover of its button or of any, or hidden; a ring's dots where set")
 do
     local F = NS.Flyouts
     local flyout = KEEP_BIND.Start()
     NS.ProfileUI.Build()
-    -- in a row: the arrow, as shipped; hidden for every flyout, then shown for this one by its own word
     F.SetStyle("standard")
     for _ = 1, 4 do flushAll() end
     flyout = F.At("ActionButton9")
     local unit = F.UnitOf(flyout)
-    local arrowRow = NS.ProfileUI.panel.stylePart.rows.arrow
+    local row = NS.ProfileUI.panel.styleRows.indicator
     NS.Arrange.Refresh()
-    local arrowAsShipped = unit.arrow:IsShown() and arrowRow.drop:IsShown()
-    F.SetArrow(false)
-    flyout = F.At("ActionButton9")
-    unit = F.UnitOf(flyout)
-    local arrowOff = not unit.arrow:IsShown() and not unit.dots.shown
-    F.SetSets(flyout, { arrow = true })
-    flyout = F.At("ActionButton9")
-    unit = F.UnitOf(flyout)
-    local ownArrow = unit.arrow:IsShown()
-    F.SetSets(flyout, { arrow = F.DEFAULT })
-    F.SetArrow(true)
-    -- a ring: its dots at the top right as shipped, at the spot picked, none while hidden; this one's own spot
+    local asShipped = unit.arrow:IsShown() and row.drop:IsShown()
+    F.SetIndicator("hidden")
+    unit = F.UnitOf(F.At("ActionButton9"))
+    local off = not unit.arrow:IsShown()
+    -- on mouseover of its button: away until the mouse is on it, there while it is
+    F.SetIndicator("hover")
+    unit = F.UnitOf(F.At("ActionButton9"))
+    local away = not unit.arrow:IsShown()
+    -- frames of a hundredth of a second drawn for `seconds`
+    local function pass(seconds)
+        for _ = 1, math.floor(seconds * 100 + 0.5) do F.hoverWatch.scripts.OnUpdate(F.hoverWatch, 0.01) end
+    end
+    local function seen() return unit.arrow:IsShown() and unit.arrow.alpha or 0 end
+    -- the mouse passing over it shows nothing; resting on it, it fades in
+    unit.host.over = true
+    pass(0.1)
+    local passed = seen() == 0
+    unit.host.over = nil
+    pass(1)
+    passed = passed and seen() == 0
+    unit.host.over = true
+    pass(F.MARK_REST + F.MARK_IN / 2)
+    local rising = seen() > 0.2 and seen() < 0.9
+    pass(F.MARK_IN)
+    local onIt = rising and seen() == 1
+    -- off it for a moment (the gap between two buttons) changes nothing; gone for good, it fades out
+    unit.host.over = nil
+    pass(F.MARK_STAY / 2)
+    local held = seen() == 1
+    unit.host.over = true
+    pass(0.1)
+    unit.host.over = nil
+    pass(F.MARK_STAY / 2)
+    held = held and seen() == 1
+    pass(F.MARK_STAY / 2 + F.MARK_OUT / 2)
+    local falling = seen() > 0.1 and seen() < 0.9
+    -- back on it while it fades: it comes back at once
+    local low = seen()
+    unit.host.over = true
+    pass(0.08)
+    local back = seen() > low
+    -- laid out anew meanwhile, it stays as it is
+    local before = seen()
+    F.Apply()
+    unit = F.UnitOf(F.At("ActionButton9"))
+    local kept = seen() == before and before > 0
+    unit.host.over = nil
+    pass(F.MARK_STAY + F.MARK_OUT + 0.1)
+    local gone = seen() == 0 and not unit.arrow:IsShown()
+    check(passed and onIt and held and falling and back and kept and gone,
+        ("on mouseover it fades in once the mouse has rested and out a moment after it left; passing over it, or the gap "
+        .. "between two buttons, changes nothing (%s %s %s %s %s %s %s)"):format(tostring(passed), tostring(onIt),
+        tostring(held), tostring(falling), tostring(back), tostring(kept), tostring(gone)))
+    F.SetIndicator("shown")
+    -- a flyout's own word over the setting for every flyout
+    F.SetIndicator("hidden")
+    F.SetSets(F.At("ActionButton9"), { indicator = "shown" })
+    unit = F.UnitOf(F.At("ActionButton9"))
+    local own = unit.arrow:IsShown()
+    F.SetSets(F.At("ActionButton9"), { indicator = F.DEFAULT })
+    F.SetIndicator("shown")
+    -- a ring: its dots at the top right as shipped, at the spot picked; the indicator row for rings too
     F.SetStyle("button")
     for _ = 1, 4 do flushAll() end
-    flyout = F.At("ActionButton9")
-    unit = F.UnitOf(flyout)
+    unit = F.UnitOf(F.At("ActionButton9"))
     NS.Arrange.Refresh()
     local function at() local p = unit.dots.pieces[1].dot.point return p and p[3] end
-    local function inward()
-        local p = unit.dots.pieces[1].dot.point
-        return p and p[4] or 0, p and p[5] or 0
-    end
-    local marked = unit.dots.shown and at() == "TOPRIGHT" and not unit.arrow:IsShown()
-        and NS.ProfileUI.panel.stylePart.rows.ringMark.drop:IsShown() and not arrowRow.drop:IsShown()
+    local marked = unit.dots.shown and at() == "TOPRIGHT" and not unit.arrow:IsShown() and row.drop:IsShown()
+        and NS.ProfileUI.panel.styleRows.ringMark.drop:IsShown()
     F.SetRingMark("BOTTOMLEFT")
-    flyout = F.At("ActionButton9")
-    unit = F.UnitOf(flyout)
-    local x, y = inward()
-    local moved = unit.dots.shown and at() == "BOTTOMLEFT" and x > 0 and y > 0
-    F.SetRingMark("hidden")
-    flyout = F.At("ActionButton9")
-    unit = F.UnitOf(flyout)
-    local hidden = not unit.dots.pieces[1].dot:IsShown() and not unit.arrow:IsShown()
-    F.SetSets(flyout, { ringMark = "CENTER" })
-    flyout = F.At("ActionButton9")
-    unit = F.UnitOf(flyout)
-    local own = unit.dots.shown and at() == "CENTER"
-    F.SetSets(flyout, { ringMark = F.DEFAULT })
+    unit = F.UnitOf(F.At("ActionButton9"))
+    local moved = unit.dots.shown and at() == "BOTTOMLEFT"
+    F.SetIndicator("hidden")
+    unit = F.UnitOf(F.At("ActionButton9"))
+    local ringOff = not unit.dots.pieces[1].dot:IsShown() and not unit.arrow:IsShown()
+    F.SetIndicator("shown")
     F.SetRingMark("TOPRIGHT")
     F.SetStyle("standard")
     for _ = 1, 4 do flushAll() end
     NS.Arrange.Refresh()
-    check(arrowAsShipped and arrowOff and ownArrow and marked and moved and hidden and own,
-        ("the arrow shown as shipped, hidden by the setting, shown by a flyout's own word; a ring's dots at the top right "
-        .. "as shipped, at the spot picked, gone while hidden (no arrow in their place), at a flyout's own spot; each "
-        .. "row only where it has a use (%s %s %s %s %s %s %s)"):format(tostring(arrowAsShipped), tostring(arrowOff),
-        tostring(ownArrow), tostring(marked), tostring(moved), tostring(hidden), tostring(own)))
+    check(asShipped and off and away and onIt and gone and own and marked and moved and ringOff,
+        ("the indicator shown as shipped, hidden by the setting; on mouseover of its button only while the mouse is on "
+        .. "it; a flyout's own word over it; a ring's dots at the spot picked, hidden with the indicator (%s %s %s %s %s "
+        .. "%s %s %s %s)"):format(tostring(asShipped), tostring(off), tostring(away), tostring(onIt), tostring(gone),
+        tostring(own), tostring(marked), tostring(moved), tostring(ringOff)))
 end
 
 print("the number of an item shown on its button hangs where the button's own does, sized by its own text")
@@ -17540,6 +17588,138 @@ do
     check(upLeft == casts(1) and upRight == casts(1) and downLeft == casts(3) and downRight == casts(2),
         ("up and to the left or right of the ring's middle the top icon; below, the lower icon on that side (%s %s %s %s)")
         :format(upLeft, upRight, downLeft, downRight))
+end
+
+print("the sample button by the indicator's row follows each pick; no sample ring; the rows keep their spacing")
+do
+    local F = NS.Flyouts
+    KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    local panel = NS.ProfileUI.panel
+    local rows, button = panel.styleRows, panel.lookPart.sample
+    F.SetStyle("standard")
+    NS.Arrange.Refresh()
+    local arrowOn = button:IsShown() and button.arrow:IsShown() and button.ring == nil
+        and button.icon:GetTexture() == "Interface\\Icons\\INV_Misc_Bag_10" and button.point[2] == (rows.indicator.drop.forward or rows.indicator.drop)
+    F.SetIndicator("hidden")
+    NS.Arrange.Refresh()
+    local arrowOff = button:IsShown() and not button.arrow:IsShown()
+    F.SetIndicator("shown")
+    -- a Radial style: the ring's dots on it where set, by the indicator's row still
+    F.SetStyle("button")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    local shown = button:IsShown() and button.dots.spot == "TOPRIGHT" and not button.arrow:IsShown()
+        and button.point[2] == (rows.indicator.drop.forward or rows.indicator.drop)
+    F.SetRingMark("BOTTOMLEFT")
+    NS.Arrange.Refresh()
+    local moved = button.dots.spot == "BOTTOMLEFT"
+    F.SetIndicator("hidden")
+    NS.Arrange.Refresh()
+    local gone = not button.dots.shown
+    F.SetIndicator("shown")
+    F.SetRingMark("TOPRIGHT")
+    -- the rows a row apart; the sample past the widest row's contents (a slider's value and its reset)
+    local step = -rows.spread.drop.point[5] - -rows.ring.drop.point[5]
+    local clear = step == 30 and button.point[4] * button:GetScale() >= 90
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    check(arrowOn and arrowOff and shown and moved and gone and clear,
+        ("the sample button by the indicator's row shows the arrow or the dots as set, or none; no sample ring; it "
+        .. "stands clear of the other rows (%s %s %s %s %s %s)"):format(tostring(arrowOn), tostring(arrowOff),
+        tostring(shown), tostring(moved), tostring(gone), tostring(clear)))
+end
+
+print("Ring radius: a slider under Ring style for a Radial style, with its reset; a flyout's own word over it")
+do
+    local F = NS.Flyouts
+    KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    local rows = NS.ProfileUI.panel.stylePart.rows
+    F.SetStyle("standard")
+    NS.Arrange.Refresh()
+    local hidden = not rows.spread.drop:IsShown()
+    F.SetStyle("button")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    local flyout = F.At("ActionButton9")
+    local unit = F.UnitOf(flyout)
+    local tight = unit.reach
+    local slider, reset = rows.spread.drop, rows.spread.drop.reset
+    local shown = slider:IsShown() and reset:IsShown() and not reset:IsEnabled()
+    -- moved to 200%: twice as far out, the reset in use; the reset back to 100%
+    F.SetRingSpread(2)
+    NS.Arrange.Refresh()
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local wide = math.abs(unit.reach - 2 * tight) < 0.01 and reset:IsEnabled()
+    reset.scripts.OnClick(reset)
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local back = F.RingSpread() == 1 and math.abs(unit.reach - tight) < 0.01 and NS.Profiles.Data().spread == nil
+    -- its own 150% over the setting for every flyout
+    F.SetSets(flyout, { spread = 1.5 })
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local own = math.abs(unit.reach - 1.5 * tight) < 0.01
+    F.SetSets(flyout, { spread = F.DEFAULT })
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    check(hidden and shown and wide and back and own, ("Ring radius: not there for Standard; a slider and its reset "
+        .. "for a Radial style; 200%% puts the icons twice as far out, the reset brings them back; a flyout's own word "
+        .. "over it (%s %s %s %s %s)"):format(tostring(hidden), tostring(shown), tostring(wide), tostring(back),
+        tostring(own)))
+end
+
+print("moving the Ring radius slider lays the flyouts out once, after it stops")
+do
+    local F = NS.Flyouts
+    KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    F.SetStyle("button")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    local slider = NS.ProfileUI.panel.styleRows.spread.drop
+    local was, laid = F.Apply, 0
+    F.Apply = function(...)
+        laid = laid + 1
+        return was(...)
+    end
+    for value = 110, 150, 10 do slider:SetValue(value) end
+    local during = laid
+    local followed = F.RingSpread() == 1.5
+    flushAll()
+    local after = laid
+    F.Apply = was
+    F.SetRingSpread(1)
+    F.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    check(during == 0 and after == 1 and followed, ("five steps of the slider: no layout while it moves, one after "
+        .. "(%d, %d), the setting kept at once (%s)"):format(during, after, tostring(followed)))
+end
+
+print("the sample button is a bar button's size, its indicator at the size it has on one")
+do
+    local Art = NS.Art
+    NS.ProfileUI.Build()
+    NS.Flyouts.SetStyle("button")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    local button = NS.ProfileUI.panel.lookPart.sample
+    local scale = button:GetScale()
+    local real = Art.ICON * scale
+    local dot = button.dots.pieces[1].dot
+    local dotReal = dot.w and dot.w * scale
+    local arrowReal = button.arrow.w and button.arrow.w * scale
+    NS.Flyouts.SetStyle("standard")
+    for _ = 1, 4 do flushAll() end
+    NS.Arrange.Refresh()
+    check(math.abs(real - Art.BUTTON) < 0.01 and dotReal ~= nil and math.abs(dotReal - 6) < 0.01
+        and arrowReal ~= nil and math.abs(arrowReal - 18) < 0.01, ("as large as a bar button (%.1f), a ring's dot %s "
+        .. "and the arrow %s across, as on one"):format(real, tostring(dotReal), tostring(arrowReal)))
 end
 
 for _, file in ipairs(tocFiles()) do

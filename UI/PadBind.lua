@@ -1439,8 +1439,7 @@ local function LayMarks()
             mark:ClearAllPoints()
             mark:SetAllPoints(copy)
             -- where the flyout's own setting puts its mark, or none
-            local spot = F.RingMark(flyout)
-            Art.LayDots(mark.dots, copy, spot ~= "hidden", nil, spot)
+            Art.LayDots(mark.dots, copy, F.Indicator(flyout) ~= "hidden", nil, F.RingMark(flyout))
             CopyFace(mark, copy, flyout)
             mark.on = copy
             mark:Show()

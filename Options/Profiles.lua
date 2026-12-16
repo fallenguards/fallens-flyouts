@@ -538,12 +538,13 @@ function UI.Build()
     ns.Start()
     -- everything the page holds hangs on this, and scrolls with it
     local content = Scroller(panel)
-    -- at its top, what each click on a flyout's bar button does (Options/Arrange.lua)
-    local clicks = ns.Arrange.BuildClicks(panel, content)
-    -- under them, how a flyout opens and how a ring of its icons looks, where those have a use (Options/Arrange.lua)
-    local styled = ns.Arrange.BuildStyle(panel, content, clicks)
+    -- at its top, the page's first line and how a flyout opens; then what each click on its bar button does
+    -- (Options/Arrange.lua)
+    local each = ns.Arrange.BuildEach(panel, content)
+    local styled = ns.Arrange.BuildStyle(panel, content, each)
+    local clicks = ns.Arrange.BuildClicks(panel, content, styled)
     local sizeHead = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    sizeHead:SetPoint("TOPLEFT", styled, "BOTTOMLEFT", 0, -GAP * 2.5)
+    sizeHead:SetPoint("TOPLEFT", clicks, "BOTTOMLEFT", 0, -GAP * 2.5)
     sizeHead:SetText(TEXT.sizeHead)
     ns.OptionsRule(sizeHead)
     -- the size, and beside it a button for the bar's own icon size
@@ -604,7 +605,9 @@ function UI.Build()
     foot:SetSize(1, 1)
     foot:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -GAP)
     panel.foot = foot
-    ns.Arrange.Build(panel, foot, content)
+    -- under the size and background, how a flyout looks: a ring's look, radius and mark, or the arrow (Arrange.lua)
+    local looks = ns.Arrange.BuildLooks(panel, content, foot)
+    ns.Arrange.Build(panel, looks, content)
     panel.built = true
     Listen()
 end

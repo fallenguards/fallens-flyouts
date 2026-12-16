@@ -137,6 +137,7 @@ local function IsButton(frame)
     local ok, yes = pcall(Asked, frame)
     return ok and yes == true
 end
+B.IsButton = IsButton
 -- one of the bind dialog's copies of a bar button, asked the same way
 local function CopyAsked(frame)
     if frame:IsForbidden() or not FrameIsType(frame, "CheckButton") then return false end
