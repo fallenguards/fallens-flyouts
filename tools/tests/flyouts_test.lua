@@ -9751,6 +9751,128 @@ do
     barWorld = function() return "game" end
 end
 
+print("a flyout on a button of the game's Action Bar 2 that a bar addon took off its bar goes by its own slot")
+do
+    -- A flyout made on Action Bar 2 before Bartender4 hid it: that button reckons its slot from page 1
+    -- (button 6 says slot 6, not 66); the flyout goes by its own slot, 66.
+    barWorld = function() return "lab" end
+    login("Player-1-0000000S", "DRUID")
+    local F15 = NS.Flyouts
+    local r = root()
+    local errors = #W.caught
+    local function at(slot) return select(2, GetActionInfo(slot)) end
+    W.placed = W.placed or {}
+    -- Action Bar 2's button 6 of the game's, standing for slot 66 by its bar (no "action" of its own); Regrowth there
+    local stock = actionButton("MultiBarBottomLeftButton6", 66, UIParent)
+    stock.attrs.action, stock.cx, stock.cy = nil, 900, 300
+    W.placed[66], W.placed[6] = 8936, 274837
+    labPage(1)
+    NS.Bars.All(true)
+    rebound()
+    flushAll()
+    stack("MultiBarBottomLeftButton6", 774)
+    rebound()
+    flushAll()
+    local regrowth = F15.At("MultiBarBottomLeftButton6")
+    check(regrowth ~= nil and regrowth.main.id == 8936 and regrowth.at == 66,
+        "before Bartender4: a flyout of Regrowth and Rejuvenation on Action Bar 2's button 6, slot 66")
+    -- Bartender4 on: the game's button hidden, taken off its bar, saying slot 6, which holds Feral Frenzy; Bartender4's
+    -- button 6 of its Bar 6 stands for slot 66
+    local function bartender(twinPage)
+        stock:Hide()
+        stock.action = 6
+        labPage(twinPage, nil, 6)
+        F15.Moved()
+        rebound()
+        flushAll()
+    end
+    bartender(6)
+    local unit = F15.UnitOf(regrowth)
+    check(F15.At("LabButton6") == regrowth and regrowth.host == "LabButton6" and regrowth.slot == 66
+        and regrowth.at == 66 and unit ~= nil and opener("6") == unit.index and #regrowth.entries == 2,
+        "Bartender4 on: the flyout is on Bartender4's button for slot 66 at once, its key opens it, its two icons kept")
+
+    -- Its own slot emptied: it waits on the game's hidden button, kept; and is back once Regrowth is there again
+    local function onStock()
+        regrowth.host, regrowth.slot, regrowth.at = "MultiBarBottomLeftButton6", nil, 66
+        F15.Apply()
+        F15.Settle()
+        flushAll()
+    end
+    labPage(1, nil, 6)
+    onStock()
+    W.placed[66] = false
+    labPage(6, nil, 6)
+    fire("ACTIONBAR_SLOT_CHANGED", 66)
+    rebound()
+    flushAll()
+    check(F15.At("LabButton6") == nil and regrowth.host == "MultiBarBottomLeftButton6" and regrowth.at == 66
+        and F15.Lost(regrowth), "slot 66 empty: it waits on the game's hidden button, kept as it was")
+    W.placed[66] = 8936
+    fire("ACTIONBAR_SLOT_CHANGED", 66)
+    rebound()
+    flushAll()
+    check(F15.At("LabButton6") == regrowth and regrowth.slot == 66, "Regrowth back on slot 66: on Bartender4's button")
+
+    -- No button in view for slot 66 yet: it waits; once one is (the bars said to have changed), it goes there
+    labPage(1, nil, 6)
+    onStock()
+    rebound()
+    flushAll()
+    check(F15.At("LabButton6") == nil and regrowth.host == "MultiBarBottomLeftButton6" and F15.Lost(regrowth),
+        "no button in view for slot 66: it waits on the game's hidden button")
+    bartender(6)
+    check(F15.At("LabButton6") == regrowth and regrowth.slot == 66, "Bartender4's button for slot 66 in view: there")
+
+    -- Regrowth on slot 6 too, the slot the hidden button says, and no button in view for slot 66: it waits, kept
+    -- to slot 66, and slot 6 is left alone.
+    W.placed[6] = 8936
+    labPage(1, nil, 6)
+    onStock()
+    rebound()
+    flushAll()
+    check(F15.At("LabButton6") == nil and regrowth.host == "MultiBarBottomLeftButton6" and regrowth.at == 66
+        and F15.Lost(regrowth), "Regrowth on slot 6 too: not on the button for slot 6, kept to slot 66")
+    check(not F15.Lead(regrowth, { kind = "spell", id = 774 }) and at(6) == 8936 and at(66) == 8936
+        and regrowth.main.id == 8936, "an icon made its button's: nothing put on slot 6 or 66")
+    check(F15.OnSlot({ kind = "spell", id = 8936 }, 6) ~= regrowth and F15.OnSlot({ kind = "spell", id = 8936 }, 66)
+        == regrowth, "it is the flyout of slot 66, not of slot 6")
+    -- picked in a fight, the fight over with no button in view for slot 66: nothing put on slot 6
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    F15.Lead(regrowth, { kind = "spell", id = 774 })
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    check(at(6) == 8936 and at(66) == 8936 and regrowth.main.id == 8936,
+        "an icon picked in a fight for its button: once over, nothing put on slot 6")
+    W.placed[6] = 274837
+    bartender(6)
+    check(F15.At("LabButton6") == regrowth and regrowth.slot == 66, "and with Bartender4's button for slot 66: there")
+
+    -- A game bar hidden by the player (Edit Mode): its button still says its own slot; with no button in view for
+    -- that slot the flyout stays on it, as it always did
+    labPage(1, nil, 6)
+    onStock()
+    stock:Hide()
+    stock.action = 66
+    F15.Moved()
+    rebound()
+    flushAll()
+    check(regrowth.host == "MultiBarBottomLeftButton6" and not F15.Lost(regrowth) and regrowth.at == 66,
+        "a game bar hidden in Edit Mode, its slot its own: the flyout stays on it as before")
+    check(#W.caught == errors, "and nothing raised an error: " .. tostring(W.caught[#W.caught]))
+    offBars(F15.List())
+    F15.Apply()
+    rebound()
+    flushAll()
+    W.placed[66], W.placed[6] = nil, nil
+    barWorld = function() return "game" end
+end
+
 print("a flyout on a mount's button of Action Bar 1 follows the bar's turns, one after another")
 do
     -- A mount on a bar slot tells secure code its kind and no number: a paged flyout hung back

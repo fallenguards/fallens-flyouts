@@ -2826,6 +2826,8 @@ function F.Lead(flyout, entry)
         slot = own[1]
     else
         local host = Bars.Named(flyout.host)
+        -- (not by a button of the game's own bars that a bar addon took off its bar: the slot it says is another's)
+        if host and F.Detached(flyout, host) then return false end
         slot = host and Bars.Slot(host)
     end
     if not slot then return false end
@@ -3860,7 +3862,10 @@ function F.Follow()
     for _, flyout in ipairs(list) do
         local state, main = Run(flyout), flyout.main
         local held = Bars.Named(flyout.host)
-        local on = main == nil or (held ~= nil and Bars.Holds(held, main))
+        -- on a button of the game's own bars that a bar addon took off its bar: what it says it holds is no word on
+        -- the flyout (F.Detached)
+        local detached = held ~= nil and F.Detached(flyout, held)
+        local on = main == nil or (held ~= nil and not detached and Bars.Holds(held, main))
         -- asleep on a page of its button out of view: on its button, not off it
         local asleep = main ~= nil and F.Sleeps(flyout)
         if asleep then on = true end
@@ -3875,6 +3880,35 @@ function F.Follow()
                 if not state.lost then
                     Tell("follow", flyout, flyout.host, nil)
                     state.lost, change = true, true
+                end
+            elseif detached then
+                -- On a button of the game's own bars that a bar addon took off its bar (F.Detached): by its own
+                -- slot, it goes to the button in view that stands for that slot, while that slot holds its ability
+                -- and no other flyout is that button's for it; else it waits there, kept as it is. Looked for when
+                -- it starts to, and when the bars are said to have changed (a bar addon's button made later).
+                if search or state.sought ~= "detached" then
+                    state.sought = "detached"
+                    local saved = flyout.at or flyout.slot
+                    buttons = buttons or Bars.Known() or Bars.All(true)
+                    local twin = Bars.HoldsAt(saved, main) and Bars.FindSlot(saved, buttons, false) or nil
+                    if twin and F.SlotTaken(flyout, twin, saved) then twin = nil end
+                    if twin then
+                        ns.Log(("%s goes from %s, taken off its bar by a bar addon (it says slot %s), to %s, which "
+                            .. "stands for its slot %s"):format(Name(main), tostring(flyout.host),
+                            tostring(Bars.Slot(held)), twin, tostring(saved)))
+                        Tell("follow", flyout, flyout.host, twin)
+                        flyout.host, state.lost, state.sought, change = twin, nil, nil, true
+                        flyout.slot = F.SlotOn(Bars.Named(twin))
+                        state.apart, state.was = nil, nil
+                    elseif not state.lost then
+                        local a = Bars.ActionAt(saved)
+                        ns.Log(("%s waits on %s, taken off its bar by a bar addon (it says slot %s): its own slot %s "
+                            .. "holds %s, and no button in view stands for it"):format(Name(main),
+                            tostring(flyout.host), tostring(Bars.Slot(held)), tostring(saved),
+                            a and (a.kind .. ":" .. tostring(a.id)) or "nothing readable"))
+                        Tell("follow", flyout, flyout.host, nil)
+                        state.lost, change = true, true
+                    end
                 end
             elseif not apart and not flyout.auto and why == "off" and held ~= nil then
                 -- Button holds something else, not lifted by hand: wait for its ability; no other button takes it.
@@ -4069,6 +4103,25 @@ function F.SelfPageWrap(name)
         root:SetAttribute("slot-" .. name, Bars.Shown(button))
     end
     return done
+end
+-- A game bar button (Action Bars 2 to 8) that a bar addon took off its bar: hidden, no slot of its own.
+-- Bartender4 sets its `bar` nil, so CalculateAction reckons from page 1; what it holds says nothing.
+function F.Detached(flyout, held)
+    if not (flyout and flyout.main and held) then return false end
+    local name = held:GetName()
+    if not Bars.Stock(name) or name:find("^ActionButton%d+$") or held:IsVisible() then return false end
+    if held:GetAttribute("action") ~= nil then return false end
+    local saved = flyout.at or flyout.slot
+    return type(saved) == "number" and Bars.Slot(held) ~= saved
+end
+-- whether another flyout is the button's for that slot already: laid on it, or kept to that slot of it
+function F.SlotTaken(flyout, name, slot)
+    for _, one in ipairs(list or {}) do
+        if one ~= flyout and one.host == name and ((one.slot or one.at) == slot or F.At(name) == one) then
+            return true
+        end
+    end
+    return false
 end
 -- The modifiers the game makes of buttons of the pad (its GamePadEmulateShift, Ctrl and Alt: each names a pad button,
 -- or "none"), as key prefixes; for Rebind.
@@ -4640,7 +4693,9 @@ function F.Settle(later)
     for _, flyout in ipairs(list or {}) do
         local held, state = Bars.Named(flyout.host), Run(flyout)
         local asleep = F.Sleeps(flyout)
-        local on = flyout.main == nil or asleep or (held ~= nil and Bars.Holds(held, flyout.main))
+        -- (not on a button of the game's own bars that a bar addon took off its bar: F.Detached)
+        local on = flyout.main == nil or asleep
+            or (held ~= nil and not F.Detached(flyout, held) and Bars.Holds(held, flyout.main))
         state.lost, state.sought = not on or nil, nil
         -- off its button, or on a hidden one: the bars are searched (not for one asleep, whose button may be a bar
         -- addon's whose page in view holds nothing, and so no bar button just then)
@@ -5934,6 +5989,9 @@ function F.OnSlot(main, slot)
                 if (pages[1] or one.slot) == slot then return one end
             else
                 local host = Bars.Named(one.host)
+                -- (one on a button of the game's own bars that a bar addon took off its bar answers for its own
+                -- slot alone: the slot that button says is another's)
+                if host and F.Detached(one, host) then host = nil end
                 if host and (Bars.Slot(host) == slot or (Bars.Pad(host) and host:GetID() == slot)) then return one end
                 if (one.at or one.slot) == slot then return one end
             end
@@ -6373,6 +6431,8 @@ local function Lifted(slot)
         -- spellbook) was lifted off nothing
         if flyout.main and Same(flyout.main, carried) and not Run(flyout).lost and not F.Sleeps(flyout) then
             local held = Bars.Named(flyout.host)
+            -- (a button of the game's own bars that a bar addon took off its bar lifts nothing: F.Detached)
+            if held and F.Detached(flyout, held) then held = nil end
             -- Also when an ability dropped on the button put the old one on the cursor: the flyout goes with it.
             -- Only off its own button: the same ability carried in from the spellbook lifts nothing.
             if not (held and Bars.Holds(held, flyout.main)) and F.OwnSlot(held, slot) then

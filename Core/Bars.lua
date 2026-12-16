@@ -92,6 +92,11 @@ local function ClientCommand(name)
     end
 end
 
+-- whether a name is a button of the game's own bars, by name alone
+function B.Stock(name)
+    return type(name) == "string" and ClientCommand(name) ~= nil
+end
+
 -- The keys that press the game's own bar buttons by the game's own commands now, each with its button's name,
 -- in the order of the bars. A key another addon has taken for a button of its own presses that button, and is
 -- not among them. Read off the last reading of the keys (B.KeyMap).
