@@ -305,15 +305,16 @@ do
     Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
     drop.rows[2].pick()
     check(drop.Text.text == "Name only" and not Icon.advanced.box:IsShown()
-        and Icon.advanced.note.text:find("as a macro with just an icon does", 1, true) ~= nil,
-        "the name only picked: no box, and the note says it is as a macro with just an icon")
+        and Icon.advanced.note.text:find("else the name of the ability it shows", 1, true) ~= nil,
+        "the name only picked: no box, and the note says what it shows with no name of its own")
     window:OkayButton_OnClick()
     local named, namedUp = hover()
     check(F.TipMode(record) == "name" and F.Tip(record) == nil and namedUp and named:find("Pets", 1, true) == 1
         and not named:find("My pet", 1, true), "the bar button's tooltip is the flyout's name alone: " .. named)
     F.SetName(record, "")
     local bare, bareUp = hover()
-    check(bare == "" and not bareUp, "and with no name it shows no tooltip at all")
+    check(bareUp and bare ~= "" and not bare:find("Pets", 1, true),
+        "and with no name of its own it shows the name of the ability its button shows: " .. tostring(bare))
     -- back to the ability's own
     rightClick(host)
     Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
@@ -3369,9 +3370,10 @@ do
     -- no room kept for what is not there: Opening right under the tooltip's row; with words of one's own picked, the
     -- box for them under that row, and the rest moved down for it
     local opening = down(adv.opensHead)
-    check(not adv.box:IsShown() and opening == down(adv.drop) + 27 + 8,
-        ("with no box for words, Opening stands right under the tooltip's row (%d, the row at %d)"):format(opening,
-        down(adv.drop)))
+    check(not adv.box:IsShown() and down(adv.sets.hints) == down(adv.drop) + 27
+        and opening == down(adv.sets.hints) + 27 + 8,
+        ("with no box for words, its hints' row right under the tooltip's, and Opening under that (%d, the rows at %d "
+        .. "and %d)"):format(opening, down(adv.drop), down(adv.sets.hints)))
     adv.drop.rows[3].pick()
     local moved = down(adv.opensHead)
     check(adv.box:IsShown() and down(adv.box) > down(adv.drop) and moved == opening + adv.box.h + 16
@@ -10507,7 +10509,7 @@ do
     end
     local lines = tip(button, 1)
     local hint = has(lines, NS.Icon.HINT.mouse)
-    check(hint ~= nil and hint[2] == 0.6 and hint[3] == 0.6 and hint[4] == 0.6 and has(lines, "Hints can be turned off in /ff.") ~= nil,
+    check(hint ~= nil and hint[2] == 0.6 and hint[3] == 0.6 and hint[4] == 0.6 and has(lines, NS.Icon.HINT.off) ~= nil,
         "a flyout's bar button tooltip ends with the hint in gray, and how to turn hints off")
     check(hint ~= nil and hint[1] == "Right-click to change what this button shows.",
         "it says what a right-click changes, in as few words as he cut it to: " .. tostring(hint and hint[1]))
@@ -15085,7 +15087,7 @@ do
         .. "Items I have none of: | Spell ranks: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | Ctrl-click action: | "
         .. "Alt-click action: | Shift-click action: | Mouse wheel action: | Flyout style: | Ring style: | "
-        .. "On key release: | Center icon: | Ring mark: | Flyout arrow:",
+        .. "On key release: | Center icon: | Ring mark: | Flyout arrow: | Hints:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
     local atOnce = F.Own(F.At("ActionButton9"), "away") == false
@@ -17427,6 +17429,35 @@ do
         .. "with the ring further out, none with it closer in; a flyout's own word over that; no row where the button is "
         .. "its middle (%s %s %s %s %s)"):format(tostring(icons), tostring(big), tostring(none), tostring(own),
         tostring(noRow)))
+end
+
+print("a flyout's own Hints word over Show hints in tooltips, on its bar button's tooltip")
+do
+    local F = NS.Flyouts
+    KEEP_BIND.Start()
+    local host = W.frames.ActionButton9
+    local flyout = F.At("ActionButton9")
+    local function hinted()
+        W.tipLines = nil
+        GameTooltip:SetOwner(host, "ANCHOR_RIGHT")
+        GameTooltip:SetAction(9)
+        for _, line in ipairs(W.tipLines or {}) do
+            if line[1] == NS.Icon.HINT.off then return true end
+        end
+        return false
+    end
+    local asShipped = hinted()
+    F.SetSets(flyout, { hints = false })
+    local ownOff = not hinted()
+    NS.Profiles.SetHints(false)
+    F.SetSets(flyout, { hints = true })
+    local ownOn = hinted()
+    F.SetSets(flyout, { hints = F.DEFAULT })
+    local everyOff = not hinted()
+    NS.Profiles.SetHints(true)
+    check(asShipped and ownOff and ownOn and everyOff, ("its own Hidden takes its hints away with them on for every "
+        .. "flyout, its own Shown gives them with them off, Default follows the setting (%s %s %s %s)"):format(
+        tostring(asShipped), tostring(ownOff), tostring(ownOn), tostring(everyOff)))
 end
 
 for _, file in ipairs(tocFiles()) do

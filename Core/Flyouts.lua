@@ -1516,7 +1516,7 @@ local function EntryTip(self)
     F.FillTip(GameTooltip, entry)
     -- says so beforehand when the flyout would go with it; a hint, so not where hints are turned off. In a fight
     -- too: an icon is moved and taken off in one as out of one.
-    if P.Hints() then
+    if F.HintsOn(self.flyout) then
         local flyout = self.flyout
         local last = flyout and F.Ends(flyout, self.entryIndex)
         local how = TEXT.how
@@ -5038,7 +5038,7 @@ function F.Wrapped(name) return wrapped[name] == true end
 -- On or off: hover, twice, away, other, keys, hide, ranks, keep, bind; close seconds (0 never), size, back.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickLeft",
     "clickRight", "clickMiddle", "clickCtrl", "clickAlt", "clickShift", "wheel", "keyShown", "keep", "bind", "style",
-    "ring", "ringShut", "ringMark", "arrow", "hub" }
+    "ring", "ringShut", "ringMark", "arrow", "hub", "hints" }
 -- (keyShown: its keys are bound afresh, to the button that casts or to its arrow; bind: its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
     ring = true, ringMark = true, arrow = true, hub = true }
@@ -5344,6 +5344,12 @@ function F.SetRingShut(on)
     if on then data.ringOpen = nil else data.ringOpen = true end
     F.TellSets()
     return true
+end
+-- Whether a flyout's tooltips have their gray hint lines: its own word, else "Show hints in tooltips"
+function F.HintsOn(flyout)
+    local own = F.Own(flyout, "hints")
+    if own ~= nil then return own == true end
+    return P.Hints()
 end
 -- A ring's center icon: "icons" (the size of its icons, as shipped), "button" (the bar button's size) or "hidden";
 -- its own word, else the profile's

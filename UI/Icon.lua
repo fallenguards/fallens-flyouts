@@ -40,10 +40,13 @@ local TEXT = {
     delete = "Delete",
     deleteTip = "Deletes this flyout. It goes from Your Flyouts and from every character's bars.",
     tipModes = { ability = "The ability on the button", name = "Name only", text = "Text of your own" },
+    hintsRow = "Hints:",
+    hintsShown = "Shown",
+    hintsHidden = "Hidden",
     tipNotes = {
         ability = "The bar button shows the tooltip of the ability on it.",
-        name = "The bar button shows only this flyout's name, as a macro with just an icon does. With no name it "
-            .. "shows nothing.",
+        name = "The bar button shows only this flyout's name, else the name of the ability it shows. Hints still "
+            .. "show under it unless they are turned off.",
         text = "The bar button shows what you write here, under the flyout's name if it has one.",
     },
     -- Each Advanced part is this flyout's own; "Default" follows the setting for every flyout.
@@ -877,6 +880,10 @@ local SET_SPECS = {
     { key = "arrow", part = 3, row = 13, words = TEXT.arrow, name = TEXT.arrowName, action = true,
         at = TEXT.arrowAt, choices = OfList({ true, false }, TEXT.arrows),
         every = function() return F.ArrowShown() end },
+    -- its tooltip hints (F.HintsOn): the General page's "Show hints in tooltips" is its Default
+    { key = "hints", part = 1, row = 2, words = TEXT.hintsRow, page = "hints",
+        choices = { { true, TEXT.hintsShown }, { false, TEXT.hintsHidden } },
+        every = function() return ns.Profiles.Hints() end },
 }
 local SPEC = {}
 for _, spec in ipairs(SET_SPECS) do SPEC[spec.key] = spec end
@@ -1582,6 +1589,8 @@ local function BuildParts(content)
         for _, mode in ipairs(TIP_MODES) do root:CreateRadio(TEXT.tipModes[mode], IsOn, TipMode, mode) end
     end)
     stack[#stack + 1] = { frame = advanced.drop, h = ROW_H, kind = "drop" }
+    -- (its hints, under the tooltip's own drop down: shown or not for this flyout)
+    Set("hints")
     advanced.note = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
     advanced.note:SetPoint("LEFT", advanced.drop, "RIGHT", ADV_GAP * 2, 0)
     advanced.note:SetWidth(CONTENT_W - TIP_DROP - ADV_GAP * 2)
@@ -1955,7 +1964,7 @@ do
         -- with another mouse button opening its window (F.Click): that one's name first
         click = "%s to change what this button shows.",
         pad = "In Edit Flyout, RB changes what this button shows.",
-        off = "Hints can be turned off in /ff.",
+        off = "Turn hints off with \"Show hints in tooltips\" in /ff.",
     }
     I.HINT = HINT
     local GRAY = 0.6
@@ -1975,13 +1984,17 @@ do
         -- key casts nothing, Core/Order.lua) says why in red, last of its tooltip's own lines and whatever the tooltip.
         local broken = F.HelpHarmDead ~= nil and F.HelpHarmDead(flyout) and F.HELP_HARM_BROKEN or nil
         if mode == "name" then
-            -- the name alone, as the game shows a macro that has only an icon; none, and no tooltip at all
-            if not title and not broken then return tip:Hide() end
-            if title then
-                tip:SetText(title)
-            else
+            -- the name alone: the flyout's, else the name of the ability its button shows
+            local shown = (unit and F.LastEntry(unit)) or flyout.main or flyout.entries[1]
+            local named = title or (shown and F.Name(shown)) or nil
+            if type(named) ~= "string" or named == "" then named = nil end
+            if named then
+                tip:SetText(named)
+            elseif broken then
                 tip:SetText(broken, 1, 0.125, 0.125, 1, true)
                 broken = nil
+            else
+                return tip:Hide()
             end
         elseif mode == "text" then
             if title then
@@ -1993,11 +2006,11 @@ do
         elseif last then
             F.FillTip(tip, last)
         end
-        local said = broken ~= nil or (mode == "name" and not title)
+        local said = broken ~= nil or mode == "name"
         if broken then tip:AddLine(broken, 1, 0.125, 0.125, true) end
         -- the mouse's way is open in a fight too; the pad's (Edit Flyout) is out of one only
         local pad = F.PadInUse()
-        if not (ns.Profiles and ns.Profiles.Hints()) or (pad and InCombatLockdown()) then
+        if not F.HintsOn(flyout) or (pad and InCombatLockdown()) then
             if mode ~= "ability" or last or said then tip:Show() end
             return
         end
