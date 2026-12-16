@@ -121,7 +121,8 @@ local TEXT = {
         .. "button does.",
     twiceAsk = "%s\n\n%s\n\n|cffff2020%s|r",
     -- why it is grayed: no flyout's key opens it, so its key is never pressed again on an open one
-    twiceNot = "Not while \"Keybind action\" is \"Casts the ability shown\".",
+    twiceNot = "Not while \"Keybind action\" is \"Casts the ability shown\" or \"Casts its icons in turn\".",
+    wheelTurn = "Not while \"Keybind action\" is \"Casts its icons in turn\": the button shows the icon cast next.",
     twiceOn = "Turn On",
     last = "Show the last used ability on its button",
     lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
@@ -197,8 +198,8 @@ function A.FillClick(key)
         local I = ns.Icon
         local choices, now, set
         if key == "keyShown" then
-            choices = { { false, I.TEXT.doesOpen }, { true, I.TEXT.doesCast } }
-            now, set = function() return F.KeyShown() end, F.SetKeyShown
+            choices = { { "open", I.TEXT.doesOpen }, { "cast", I.TEXT.doesCast }, { "turn", I.TEXT.doesTurn } }
+            now, set = function() return F.KeyAction() end, function(value) return F.SetKeyAction(nil, value) end
         else
             choices = I.ClickChoices()
             now, set = function() return F.Click(nil, key) end, function(value) return F.SetClick(key, value) end
@@ -257,7 +258,7 @@ function A.ResetWords(key)
     end
 end
 function A.ResetIs(key)
-    if key == "keyShown" then return not F.KeyShown() end
+    if key == "keyShown" then return F.KeyAction() == "open" end
     if key == "held" then
         for _, one in ipairs(F.HELD) do
             if F.Click(nil, one) ~= "same" then return false end
@@ -269,7 +270,7 @@ end
 function A.Reset(key)
     local ok, why = true, nil
     if key == "keyShown" then
-        ok, why = F.SetKeyShown(false)
+        ok, why = F.SetKeyAction(nil, "open")
     elseif key == "held" then
         for _, one in ipairs(F.HELD) do
             if ok then ok, why = F.SetClick(one, "same") end
@@ -542,11 +543,11 @@ end
 -- Whether any flyout's key opens it: the setting for every flyout, or one on the bars of its own (its key pressed
 -- again on an open flyout is nothing where none does)
 function A.KeyOpens()
-    if not F.KeyShown() then return true end
+    if F.KeyAction() == "open" then return true end
     local units, used = F.Units()
     for f = 1, used do
         local flyout = units[f].flyout
-        if flyout and not F.KeyShown(flyout) then return true end
+        if flyout and F.KeyAction(flyout) == "open" and not F.HelpHarm(flyout) then return true end
     end
     return false
 end
@@ -576,11 +577,13 @@ function A.Boxes()
     w.last:SetChecked(F.ShowLast())
     -- the wheel changes the one a button shows: out of use, saying why, while no button shows the last one used
     w.wheel:SetChecked(F.Wheel())
-    w.wheel:SetEnabled(F.ShowLast())
-    w.wheel.warn = not F.ShowLast() and TEXT.wheelNeeds or nil
+    -- (nor while every flyout's key casts its icons in turn: the button shows the one cast next)
+    local turning = F.KeyAction() == "turn"
+    w.wheel:SetEnabled(F.ShowLast() and not turning)
+    w.wheel.warn = (not F.ShowLast() and TEXT.wheelNeeds) or (turning and TEXT.wheelTurn) or nil
     -- (its words grayed with it: white, they would read as in use)
     if w.wheel.words then
-        local shade = F.ShowLast() and 1 or 0.5
+        local shade = (F.ShowLast() and not turning) and 1 or 0.5
         w.wheel.words:SetTextColor(shade, shade, shade)
     end
     w.away:SetChecked(F.Away())

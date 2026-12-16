@@ -71,7 +71,14 @@ end
 O.Turn = Turn
 
 -- this flyout's own word: its key casts its icons in turn, or opens it as every flyout's does
-function F.InOrder(flyout) return type(flyout) == "table" and flyout.order == true end
+-- (its own word, true or false, else the profile's; help or harm, a box of its own, never goes in turn by the profile)
+function F.InOrder(flyout)
+    if type(flyout) ~= "table" then return false end
+    if flyout.order ~= nil then return flyout.order == true end
+    if flyout.helpHarm == true then return false end
+    local data = ns.Profiles and ns.Profiles.Data()
+    return data ~= nil and data.order == true
+end
 function F.SetInOrder(flyout, on)
     if InCombatLockdown() then return false, F.TEXT.fight end
     if not flyout then return false end
@@ -133,6 +140,56 @@ function F.KeyCasts(flyout) return F.InOrder(flyout) or F.HelpHarm(flyout) end
 -- Key casts what the bar button shows (F.KeyShown), unless the flyout is in-turn or help/harm.
 function F.KeyShownOn(flyout)
     return type(flyout) == "table" and F.KeyShown(flyout) and not F.KeyCasts(flyout)
+end
+-- What a flyout's keybind does ("Keybind action"): "open" it, "cast" the ability its button shows, or "turn" (its
+-- icons in turn); its own word, else the profile's. Help or harm, a box of its own, stands over it (F.KeyCasts).
+F.KEY_ACTIONS = { "open", "cast", "turn" }
+function F.KeyAction(flyout)
+    if flyout == nil then
+        local data = ns.Profiles and ns.Profiles.Data()
+        if data and data.order == true then return "turn" end
+        return F.KeyShown() and "cast" or "open"
+    end
+    if F.InOrder(flyout) then return "turn" end
+    return F.KeyShown(flyout) and "cast" or "open"
+end
+-- its own word on it, or nil for the profile's
+function F.KeyActionOwn(flyout)
+    if type(flyout) ~= "table" then return nil end
+    if flyout.order == true then return "turn" end
+    local shown = F.Own(flyout, "keyShown")
+    if flyout.order == false or shown ~= nil then return shown == true and "cast" or "open" end
+    return nil
+end
+-- `flyout` nil: the profile's. F.DEFAULT gives a flyout the profile's again.
+function F.SetKeyAction(flyout, value)
+    if InCombatLockdown() then return false, F.TEXT.fight end
+    if flyout == nil then
+        local data = ns.Profiles and ns.Profiles.Data()
+        if not data then return false end
+        if value == "turn" then data.order = true else data.order = nil end
+        if value == "cast" then data.keyShown = true else data.keyShown = nil end
+        for one in pairs(turns) do turns[one] = nil end
+        F.Apply()
+        return true
+    end
+    local sets = type(flyout.sets) == "table" and flyout.sets or {}
+    if value == F.DEFAULT then
+        flyout.order, sets.keyShown = nil, nil
+    elseif value == "turn" then
+        flyout.order, flyout.helpHarm, sets.keyShown = true, nil, nil
+    else
+        flyout.order, sets.keyShown = false, value == "cast"
+    end
+    flyout.sets = next(sets) ~= nil and sets or nil
+    turns[flyout] = nil
+    -- its keys bound afresh, to its caster or to its arrow; open, it is left open (its window sets this at once)
+    local unit = F.UnitOf(flyout)
+    local shown = unit ~= nil and F.Open() == unit
+    F.Apply()
+    unit = F.UnitOf(flyout)
+    if shown and unit then F.Show(unit.index) end
+    return true
 end
 function F.SetHelpHarm(flyout, on)
     if InCombatLockdown() then return false, F.TEXT.fight end

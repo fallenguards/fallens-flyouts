@@ -1,6 +1,19 @@
 -- The addon alone, as anyone who installs it runs it. From the repo root:
 --   lua tools/tests/run.lua tools/tests/flyouts_test.lua captured      (and: relookup)
 
+-- a choice of a flyout's window's Keybind action row, by its words (global: this chunk has no room for a local)
+function pickKeyAction(label)
+    local drop = NS.Icon.advanced.sets.keyShown
+    drop:GenerateMenu()
+    for _, row in ipairs(drop.rows) do
+        if row.label == label then
+            row.pick()
+            return true
+        end
+    end
+    return false
+end
+
 print("model: " .. MODEL)
 -- A case's flyouts taken off the bars for the next case, as the player would take them off: told to the saved data
 -- (NEVER WIPED keeps saved on the bars any flyout the player did not take off).
@@ -4373,16 +4386,17 @@ do
             check(NS.Keys.Waiting() == nil and target.entries[slot.i].pad == "PAD1" and popup:IsShown(),
                 "the next pad button pressed is that icon's own")
             NS.Flyouts.SetKey(target, slot.i, nil, true)
-            -- a box to tick, and a drop down
+            -- a box to tick (renewing the one ending first, there while its key casts in turn), and a drop down
+            pickKeyAction("Casts its icons in turn")
             for _ = 1, 80 do
-                if on() == Icon.advanced.order then break end
+                if on() == Icon.advanced.soonest then break end
                 press("PADDUP")
             end
-            local inOrder = NS.Flyouts.InOrder(target)
+            local soon = NS.Flyouts.Soonest(target)
             press("PAD1")
-            check(on() == Icon.advanced.order and NS.Flyouts.InOrder(target) ~= inOrder, "A on a box to tick: it is ticked")
+            check(on() == Icon.advanced.soonest and NS.Flyouts.Soonest(target) ~= soon, "A on a box to tick: it is ticked")
             press("PAD1")
-            check(NS.Flyouts.InOrder(target) == inOrder, "A again: as it was")
+            check(NS.Flyouts.Soonest(target) == soon, "A again: as it was")
             for _ = 1, 80 do
                 if on() == Icon.advanced.sets.hover then break end
                 press("PADDUP")
@@ -4392,6 +4406,7 @@ do
             check(on() == Icon.advanced.sets.hover and NS.Flyouts.Own(target, "hover") ~= hover,
                 "A on a drop down of the side: its next choice is this flyout's")
             NS.Flyouts.SetSets(target, { hover = hover == nil and NS.Flyouts.DEFAULT or hover })
+            NS.Flyouts.SetKeyAction(target, NS.Flyouts.DEFAULT)
             press("PAD2")
             check(not popup:IsShown() and Edit.Editing() ~= nil, "B: Exit, back in the editor")
             NS.Flyouts.SetIcon(target, chosen)
@@ -6459,7 +6474,7 @@ do
     -- its window: with three the box is ticked and can be unticked; the in-turn box is out of use beside it
     NS.Icon.Open(flyout)
     local box = NS.Icon.advanced.helpHarm
-    local canUntick = box:IsEnabled() and box:GetChecked() and not NS.Icon.advanced.order:IsEnabled()
+    local canUntick = box:IsEnabled() and box:GetChecked() and not NS.Icon.advanced.sets.keyShown:IsEnabled()
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
     -- the third taken out again: as before, with nothing red
     for i, entry in ipairs(flyout.entries) do
@@ -6479,7 +6494,7 @@ do
     rebound()
     for _ = 1, 2 do flushAll() end
     NS.Icon.Open(flyout)
-    local usable = box:IsEnabled() and box:GetChecked() and not NS.Icon.advanced.order:IsEnabled()
+    local usable = box:IsEnabled() and box:GetChecked() and not NS.Icon.advanced.sets.keyShown:IsEnabled()
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
     F.SetInOrder(flyout, true)
     local unticked = not F.HelpHarm(F.At("ActionButton10")) and F.InOrder(F.At("ActionButton10"))
@@ -14279,30 +14294,27 @@ do
     check(NS.FeedbackUI.Text(false):find("its key casts its icons in turn", 1, true) ~= nil,
         "the status report says which flyout's key casts its icons in turn")
 
-    -- its own window: the box on the Advanced side, set at Okay, and Cancel leaves it
+    -- its own window: its Keybind action row, set at once, and Cancel puts it back
     NS.Icon.Open(flyout)
-    local window, box = W.frames.FallensFlyoutsIconPopup, NS.Icon.advanced.order
-    local ticked = box:GetChecked()
-    box.checked = false
-    box.scripts.OnClick(box)
+    local window = W.frames.FallensFlyoutsIconPopup
+    local ticked = NS.Icon.advanced.sets.keyShown.Text.text == "Casts its icons in turn"
+    pickKeyAction("Default (Opens the flyout)")
     window:CancelButton_OnClick()
-    local cancelled = F.InOrder(flyout)
-    NS.Icon.Open(flyout)
-    box.checked = false
-    box.scripts.OnClick(box)
+    local cancelled = F.InOrder(F.At("ActionButton9"))
+    NS.Icon.Open(F.At("ActionButton9"))
+    pickKeyAction("Default (Opens the flyout)")
     window:OkayButton_OnClick()
     flyout = F.At("ActionButton9")
     check(ticked and cancelled and not F.InOrder(flyout) and root().attrs["caster" .. unitOf().index] == nil
         and GetBindingAction("9", true) ~= "CLICK " .. name .. ":LeftButton",
-        "its window's box shows it ticked; unticked and Cancel leaves it; unticked and Okay, its key is its own again")
+        "its window's Keybind action row shows it; Default and Cancel leaves it; Default and Okay, its key opens it again")
     tap("9")
     check(unitOf().menu:IsShown(), "and its key opens it again")
     tap("9")
     NS.Icon.Open(flyout)
-    box.checked = true
-    box.scripts.OnClick(box)
+    pickKeyAction("Casts its icons in turn")
     window:OkayButton_OnClick()
-    check(F.InOrder(F.At("ActionButton9")) and next() ~= nil, "ticked and Okay, its key casts in turn again")
+    check(F.InOrder(F.At("ActionButton9")) and next() ~= nil, "Casts its icons in turn and Okay, its key casts in turn again")
     -- the box under it: grayed while its key opens it, ticked and Cancel leaves it, ticked and Okay keeps it
     local soon = NS.Icon.advanced.soonest
     NS.Icon.Open(F.At("ActionButton9"))
@@ -14320,9 +14332,7 @@ do
     NS.Icon.Open(F.At("ActionButton9"))
     -- (a part of casting in turn, it is not there while that is off)
     local grayed = not soon:IsShown()
-    local order = NS.Icon.advanced.order
-    order.checked = true
-    order.scripts.OnClick(order)
+    pickKeyAction("Casts its icons in turn")
     local comes = soon:IsShown()
     window:CancelButton_OnClick()
     F.SetInOrder(F.At("ActionButton9"), true)
@@ -14704,7 +14714,8 @@ do
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local adv = NS.Icon.advanced
     local row = adv.sets.keyShown
-    local grayed = not row:IsEnabled()
+    -- (its Keybind action row says so: in-turn is one of its choices)
+    local grayed = row:IsEnabled() and row.Text.text == "Casts its icons in turn"
     local function says(frame, words)
         W.tipLines = nil
         frame.scripts.OnEnter(frame)
@@ -14715,21 +14726,22 @@ do
         frame.scripts.OnLeave(frame)
         return found
     end
-    local why = says(row, NS.Icon.TEXT.keybindNot)
+    local why = says(row, NS.Icon.TEXT.keyTurnTip)
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
     F.SetInOrder(flyout(), false)
     settle()
     check(inTurn and grayed and why and told("keyshown") == true and caster().attrs.ffshown == true
         and caster().attrs.macrotext == nil,
-        ("a flyout casting its icons in turn casts those, its row here out of use and saying why; unticked, its "
-        .. "keybind casts the one shown again (%s %s %s)"):format(tostring(inTurn), tostring(grayed), tostring(why)))
+        ("a flyout casting its icons in turn casts those, its Keybind action row saying so; set back, its keybind "
+        .. "casts the one shown again (%s %s %s)"):format(tostring(inTurn), tostring(grayed), tostring(why)))
 
     -- its window: "Keybind action:" first, from Default, then a row for each mouse button and the mouse wheel's, each
     -- at the left edge. Its key pressed again is nothing to it, and says so.
     NS.Icon.Open(flyout())
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
-    local rowOn = row:IsEnabled() and #row.rows == 2 and row.rows[1].label == "Default (Casts the ability shown)"
-        and row.rows[2].label == "Opens the flyout" and adv.labels.keyShown.text == "Keybind action:"
+    local rowOn = row:IsEnabled() and #row.rows == 3 and row.rows[1].label == "Default (Casts the ability shown)"
+        and row.rows[2].label == "Opens the flyout" and row.rows[3].label == "Casts its icons in turn"
+        and adv.labels.keyShown.text == "Keybind action:"
         and adv.clicksHead.text == "Keybind and clicks"
     local at, kinds = {}, {}
     for i, item in ipairs(adv.stack) do
@@ -14746,10 +14758,10 @@ do
     local twiceOut = not adv.sets.twice:IsEnabled() and says(adv.sets.twice, NS.Icon.TEXT.twiceNot)
     local whereSet = says(row, '"Default" follows "Keybind and clicks on a flyout\'s button" on the General page (/ff).')
     row.rows[2].pick()
-    local picked = F.Own(flyout(), "keyShown") == false and adv.sets.twice:IsEnabled()
+    local picked = F.KeyActionOwn(flyout()) == "open" and adv.sets.twice:IsEnabled()
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
     settle()
-    check(rowOn and stood and twiceOut and whereSet and picked and F.Own(flyout(), "keyShown") == nil
+    check(rowOn and stood and twiceOut and whereSet and picked and F.KeyActionOwn(flyout()) == nil
         and F.KeyShownOn(flyout()),
         ("its window: \"Keybind action:\" from Default, then each mouse button's row and the mouse wheel's, one under "
         .. "another; its key pressed again out of use, saying why; a pick the flyout's at once, Cancel puts it back "
@@ -14761,8 +14773,9 @@ do
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
     local drop, first = w.clicks.keyShown, w.clicks.clickLeft
-    local page = drop ~= nil and drop.template == "WowStyle1DropdownTemplate" and #drop.rows == 2
+    local page = drop ~= nil and drop.template == "WowStyle1DropdownTemplate" and #drop.rows == 3
         and drop.rows[1].label == "Opens the flyout" and drop.rows[2].label == "Casts the ability shown"
+        and drop.rows[3].label == "Casts its icons in turn"
         and drop.Text.text == "Casts the ability shown" and w.clickLabels.keyShown.text == "Keybind action:"
         and w.clicksHead.text == "Keybind and clicks on a flyout's button"
     local placed = page and drop.point[2] == w.clicksHead and drop.point[4] == first.point[4]
@@ -15104,12 +15117,9 @@ do
     acceptPopup()
     local took = twice.Text.text == "Casts the last used"
     -- and a flyout whose key casts its icons in turn has none: the drop down goes out while that box is ticked
-    local order = adv.order
-    order.checked = true
-    order.scripts.OnClick(order)
+    pickKeyAction("Casts its icons in turn")
     local out = not twice:IsEnabled()
-    order.checked = false
-    order.scripts.OnClick(order)
+    pickKeyAction("Default (Opens the flyout)")
     window:OkayButton_OnClick()
     flushAll()
     check(asked and took and out and twice:IsEnabled() and F.Twice(F.At("ActionButton9")) and not F.Twice(),
@@ -16671,7 +16681,7 @@ do
     local before = F.KeyShown()
     F.SetKeyShown(true)
     NS.Arrange.Refresh()
-    local grayed = not w.twice:IsEnabled() and w.twice.warn == 'Not while "Keybind action" is "Casts the ability shown".'
+    local grayed = not w.twice:IsEnabled() and w.twice.warn == NS.Arrange.TEXT.twiceNot
         and w.twice:IsShown() and w.twice.words.textColor[1] == 0.5
     F.SetKeyShown(false)
     NS.Arrange.Refresh()
@@ -17300,6 +17310,83 @@ do
     check(byText and ownIcon, ("a right-click casting the macro its button shows runs it from the click itself, by "
         .. "its name, never from within the /click of the clicker; a spell shown after it goes by the clicker again "
         .. "(%s %s; ran %s)"):format(tostring(byText), tostring(ownIcon), tostring(ran)))
+end
+
+print("Keybind action: Casts its icons in turn for every flyout, and a flyout's own word over it")
+do
+    local F = NS.Flyouts
+    KEEP_BIND.Start()
+    F.SetKeyAction(nil, "turn")
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton9")
+    local unit = F.UnitOf(flyout)
+    local every = F.InOrder(flyout) and F.KeyAction(flyout) == "turn" and F.KeyAction() == "turn"
+        and root().attrs["caster" .. unit.index] ~= nil and flyout.order == nil
+    -- its own "Opens the flyout" over that: its key opens it
+    F.SetKeyAction(flyout, "open")
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    local own = not F.InOrder(flyout) and F.KeyAction(flyout) == "open" and F.KeyActionOwn(flyout) == "open"
+        and root().attrs["caster" .. unit.index] == nil
+    tap("9")
+    local opens = unit.menu:IsShown()
+    tap("9")
+    -- back to the profile's word, and the profile's back as shipped
+    F.SetKeyAction(flyout, F.DEFAULT)
+    F.SetKeyAction(nil, "open")
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton9")
+    local back = not F.InOrder(flyout) and flyout.order == nil and NS.Profiles.Data().order == nil
+        and F.KeyActionOwn(flyout) == nil and F.KeyAction() == "open"
+    check(every and own and opens and back, ("Casts its icons in turn as the setting for every flyout casts in turn; a "
+        .. "flyout's own Opens the flyout over it opens it; both set back leave nothing behind (%s %s %s %s)"):format(
+        tostring(every), tostring(own), tostring(opens), tostring(back)))
+end
+
+print("in turn for every flyout: its key pressed again and the wheel out of use, saying why; help or harm still offered")
+do
+    local F, A = NS.Flyouts, NS.Arrange
+    local flyout = KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    local wasLast = F.ShowLast()
+    F.SetShowLast(true)
+    F.SetKeyAction(nil, "turn")
+    for _ = 1, 4 do flushAll() end
+    A.Refresh()
+    local w = NS.ProfileUI.panel.arrange
+    local twiceOut = not w.twice:IsEnabled() and w.twice.warn == A.TEXT.twiceNot
+    local wheelOut = not w.wheel:IsEnabled() and w.wheel.warn == A.TEXT.wheelTurn
+    -- a flyout in turn by the setting for every flyout alone: its help or harm box is still offered (it stands over)
+    flyout = F.At("ActionButton9")
+    NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+    local box = NS.Icon.advanced.helpHarm
+    local offered = F.InOrder(flyout) and flyout.order == nil
+        and (box:IsEnabled() or F.HelpHarmSpells(flyout) == nil)
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    -- its own in-turn: the box out of use, saying how to get it
+    F.SetKeyAction(flyout, "turn")
+    flyout = F.At("ActionButton9")
+    NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+    W.tipLines = nil
+    box.scripts.OnEnter(box)
+    local says = false
+    for _, line in ipairs(W.tipLines or {}) do
+        if line[1] == NS.Icon.TEXT.helpHarmNot then says = true end
+    end
+    local ownOut = not box:IsEnabled() and says
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    F.SetKeyAction(F.At("ActionButton9"), F.DEFAULT)
+    F.SetKeyAction(nil, "open")
+    F.SetShowLast(wasLast)
+    for _ = 1, 4 do flushAll() end
+    A.Refresh()
+    check(twiceOut and wheelOut and offered and ownOut and w.twice:IsEnabled(), ("with every flyout's key casting in "
+        .. "turn, its key pressed again and the wheel are out of use, saying why; a flyout in turn by that alone still "
+        .. "offers help or harm; by its own word the box is out of use, saying how to get it (%s %s %s %s)"):format(
+        tostring(twiceOut), tostring(wheelOut), tostring(offered), tostring(ownOut)))
 end
 
 for _, file in ipairs(tocFiles()) do

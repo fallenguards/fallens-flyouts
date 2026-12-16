@@ -92,20 +92,23 @@ local TEXT = {
         none = "%s does nothing.", same = "%s does the same as the click alone." },
     keyOpenTip = "Pressing a flyout's keybind opens the flyout.",
     keyCastTip = "Pressing a flyout's keybind casts the ability its bar button shows, without opening the flyout.",
+    doesTurn = "Casts its icons in turn",
+    keyTurnTip = "Each press of a flyout's keybind casts its next icon instead of opening it, as /castsequence does.",
     heldNoneTip = "Clicking a flyout's bar button with Ctrl, Alt, or Shift held does the same as the click alone.",
     heldOrder = "With more than one held, Ctrl goes before Alt, and Alt before Shift.",
     wheelName = "Mouse wheel action",
     wheelOnTip = "Scrolling on a flyout's bar button changes the ability it shows to the next one in the flyout, or "
         .. "the one before, without opening it.",
     wheelOffTip = "Scrolling on a flyout's bar button does nothing to the flyout.",
-    keybindNot = "Not with \"Its key casts its icons in turn\" or \"Help a friend, harm an enemy\". Those say what "
+    keybindNot = "Not with \"Help a friend, harm an enemy\". That says what "
         .. "its keybind casts.",
     -- the mouse wheel on its bar button (F.Wheel): its row with the clicks, and why it is out of use where it is
     wheel = "Mouse wheel action:",
     wheelOn = "Changes the ability shown",
     wheelOff = "Does nothing",
     wheelNeeds = "Only for a flyout whose button shows the last used ability.",
-    wheelNot = "Not with \"Its key casts its icons in turn\" or \"Help a friend, harm an enemy\".",
+    wheelNot = "Not while \"Keybind action\" is \"Casts its icons in turn\", or with \"Help a friend, harm an "
+        .. "enemy\".",
     twiceNot = "Not for a flyout whose keybind casts.",
     -- How a flyout opens off the bars of gamepad mode, and how a ring of its icons looks (F.Style, F.Ring): on the
     -- General page under "Flyout style" and in a flyout's own window, each tooltip saying what its choice does.
@@ -224,7 +227,8 @@ local TEXT = {
         .. "on you. It goes by the game's Self Cast, Focus Cast, and Mouseover Cast keys as your bar buttons do. A "
         .. "click on its button still opens the flyout.",
     helpHarmNeeds = "This flyout needs exactly two spells, one helpful and one harmful.",
-    helpHarmNot = "Not with \"Its key casts its icons in turn\".",
+    helpHarmNot = "Not while this flyout's \"Keybind action\" is \"Casts its icons in turn\". Pick another "
+        .. "action to use it.",
     soonest = "When all are up, renew the one ending first",
     soonestTip = "With every buff of this flyout already on the target (or on you, with no friendly target), each "
         .. "press of its key out of combat casts the one with the least time left. Otherwise it casts them in turn.",
@@ -280,10 +284,8 @@ local RED_R, RED_G, RED_B = 1, 0.125, 0.125
 -- KEYS_ROW: how many fit across the side.
 local KEY_SLOT, KEY_GAP, KEYS_DOWN, KEY_IN, KEY_UNDER = 36, 12, 8, 5, 6
 local KEYS_ROW = math.floor((CONTENT_W - KEY_IN + KEY_GAP) / (KEY_SLOT + KEY_GAP))
--- the box for whether its key casts its icons in turn, in a row of its own
+-- the size of the boxes of what its key casts (renewing the one ending first, help or harm)
 local ORDER_BOX = 26
--- how far a box that works only with the one above it stands in from it
-local ORDER_IN = 18
 -- the shapes a flyout can take, by their names in the turn's own list (UI/Turn.lua), a side's four together; and
 -- a controller's crosses: "rule" stands for no word of the flyout's own
 local SHAPES = { "UPUP", "UPLEFT", "UPRIGHT", "UPRIGHTmid", "RIGHTRIGHT", "RIGHTUP", "RIGHTDOWN", "RIGHTDOWNmid",
@@ -769,7 +771,10 @@ I.ClickChoices, I.WinClick, I.HeldChoices, I.HeldText = ClickChoices, WinClick, 
 -- mouse wheel does on a flyout's bar button. The same in a flyout's window, on the General page and in the
 -- first-install window.
 function I.ActionTip(key, flyout)
-    if key == "keyShown" then return { F.KeyShown(flyout) and TEXT.keyCastTip or TEXT.keyOpenTip } end
+    if key == "keyShown" then
+        local does = F.KeyAction(flyout)
+        return { (does == "turn" and TEXT.keyTurnTip) or (does == "cast" and TEXT.keyCastTip) or TEXT.keyOpenTip }
+    end
     if key == "style" then return { TEXT.styleTips[F.Style(flyout)] } end
     if key == "ring" then return { TEXT.ringFor, TEXT.ringTips[F.Ring(flyout)] } end
     if key == "ringShut" then return { TEXT.ringShutTips[F.RingShut(flyout)] } end
@@ -841,8 +846,8 @@ local SET_SPECS = {
     { key = "ranks", part = 3, row = 8, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
         page = "ranks", every = function() return F.Ranked() end },
     { key = "keyShown", part = 4, row = 1, words = TEXT.keyShown, name = TEXT.keyShownName, action = true,
-        choices = { { false, TEXT.doesOpen }, { true, TEXT.doesCast } }, at = TEXT.clicksAt,
-        every = function() return F.KeyShown() end },
+        choices = { { "open", TEXT.doesOpen }, { "cast", TEXT.doesCast }, { "turn", TEXT.doesTurn } },
+        at = TEXT.clicksAt, every = function() return F.KeyAction() end },
     ClickSpec("clickLeft", 2),
     ClickSpec("clickRight", 3),
     ClickSpec("clickMiddle", 4),
@@ -878,6 +883,8 @@ local function Say(spec, value)
 end
 -- what the flyout holds for a setting: its own word, else F.DEFAULT
 local function Value(key)
+    -- what its keybind does: its own word on in-turn and on the ability shown, as one (F.KeyActionOwn)
+    if key == "keyShown" then return (target and F.KeyActionOwn(target)) or F.DEFAULT end
     local its = target and F.Own(target, key)
     if its ~= nil then return its end
     return F.DEFAULT
@@ -891,11 +898,19 @@ end
 I.Value = Value
 -- a setting picked: the flyout's at once
 local function SetPicked(key, value)
-    if target then Warned(F.SetSets(target, { [key] = value })) end
+    if target and key == "keyShown" then
+        Warned(F.SetKeyAction(target, value))
+    elseif target then
+        Warned(F.SetSets(target, { [key] = value }))
+    end
     if not (advanced and advanced.sets) then return end
     advanced.sets[key]:GenerateMenu()
     -- what its keybind does picked: the rows that go by it are in or out of use at once
-    if key == "keyShown" and advanced.KeyBoxes then advanced.KeyBoxes() end
+    if key == "keyShown" and advanced.KeyBoxes then
+        advanced.KeyBoxes()
+        -- (the box of its in-turn casting under the row is there only while it casts in turn)
+        if I.Lay then I.Lay() end
+    end
     -- its style picked: the rows that go by it (its ring's look, the way it opens) there or not at once
     if key == "style" and I.Lay then I.Lay() end
     -- its icons given keys or none: their part and the row of keys on them there or not at once
@@ -966,8 +981,8 @@ local function SetTip(self, spec)
     GameTooltip:SetText(spec.name or words[spec.page] or spec.words)
     if spec.action then
         -- what its choice does now for this flyout; out of use, why (below) in its place
-        local off = target and ((spec.key == "keyShown" or spec.key == "wheel") and F.KeyCasts(target)
-            or (spec.key == "wheel" and not F.ShowsLast(target)))
+        local off = target and ((spec.key == "keyShown" and F.HelpHarm(target))
+            or (spec.key == "wheel" and (F.KeyCasts(target) or not F.ShowsLast(target))))
         for _, line in ipairs(off and {} or I.ActionTip(spec.key, target)) do
             GameTooltip:AddLine(line, 1, 1, 1, true)
         end
@@ -979,7 +994,7 @@ local function SetTip(self, spec)
     -- a row out of use: why
     if spec.key == "twice" and target and (F.KeyCasts(target) or F.KeyShownOn(target)) then
         GameTooltip:AddLine(TEXT.twiceNot, 1, 0.125, 0.125, true)
-    elseif spec.key == "keyShown" and target and F.KeyCasts(target) then
+    elseif spec.key == "keyShown" and target and F.HelpHarm(target) then
         GameTooltip:AddLine(TEXT.keybindNot, 1, 0.125, 0.125, true)
     elseif spec.key == "wheel" and target and F.KeyCasts(target) then
         GameTooltip:AddLine(TEXT.wheelNot, 1, 0.125, 0.125, true)
@@ -1115,7 +1130,7 @@ local function Came(flyout)
     if not flyout or flyout.kindId then return nil end
     local sets = {}
     for _, key in ipairs(F.SETS) do sets[key] = F.Own(flyout, key) end
-    return { sets = sets, order = F.InOrder(flyout), soonest = F.Soonest(flyout), helpHarm = F.HelpHarm(flyout),
+    return { sets = sets, order = flyout.order, soonest = F.Soonest(flyout), helpHarm = F.HelpHarm(flyout),
         side = flyout.side, run = flyout.run, mid = flyout.mid,
         face = flyout.face, keys = F.Keys(flyout), scope = flyout.scope }
 end
@@ -1140,7 +1155,10 @@ local function Dropped(flyout)
         end
     end
     if any then Warned(F.SetSets(flyout, sets)) end
-    if F.InOrder(flyout) ~= was.order then Warned(F.SetInOrder(flyout, was.order)) end
+    if flyout.order ~= was.order then
+        flyout.order = was.order
+        F.Apply()
+    end
     if F.HelpHarm(flyout) ~= was.helpHarm then Warned(F.SetHelpHarm(flyout, was.helpHarm)) end
     if F.Soonest(flyout) ~= was.soonest then Warned(F.SetSoonest(flyout, was.soonest)) end
     if flyout.side ~= was.side or flyout.run ~= was.run or flyout.mid ~= was.mid then
@@ -1583,39 +1601,11 @@ local function BuildParts(content)
     stack[#stack + 1] = { frame = scroll, x = 5, down = 5, h = boxH + 16, kind = "box",
         shown = function() return tipMode == "text" end }
 
-    -- Opening: mouseover and double press, then cast in turn; like rows stay grouped (the suite checks).
+    -- Opening: mouseover and double press; like rows stay grouped (the suite checks).
     advanced.opensHead = Head(TEXT.opensHead)
     Set("hover")
     Set("twice")
-    -- Whether its key casts its icons in turn, in place of opening it: the game's own box. Its key pressed again is
-    -- nothing to such a flyout, and that drop down goes out while this is ticked.
-    local order = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
-    -- a little smaller than the template's 32, to stand within its row
-    order:SetSize(ORDER_BOX, ORDER_BOX)
-    local orderText = order.Text or order.text
-    if not orderText then
-        orderText = order:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-        orderText:SetPoint("LEFT", order, "RIGHT", 2, 0)
-    end
-    if orderText.SetFontObject then orderText:SetFontObject("GameFontHighlightSmall") end
-    orderText:SetText(TEXT.order)
-    order:SetScript("OnClick", function(self)
-        if target then Warned(F.SetInOrder(target, self:GetChecked() and true or false)) end
-        if advanced.KeyBoxes then advanced.KeyBoxes() end
-        -- (the box under it is there only while this is ticked)
-        if I.Lay then I.Lay() end
-    end)
-    order:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(TEXT.order)
-        GameTooltip:AddLine(TEXT.orderTip, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    order:SetScript("OnLeave", HideTip)
-    advanced.order = order
-    stack[#stack + 1] = { frame = order, h = ROW_H, kind = "check" }
-    -- With all its buffs up, the one ending first: under the box above, standing in from it, as the game's own options
-    -- set a box that works only with the one above it; grayed while that one is not ticked.
+    -- With all its buffs up, the one ending first: a part of casting in turn.
     local soonest = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
     soonest:SetSize(ORDER_BOX, ORDER_BOX)
     local soonestText = soonest.Text or soonest.text
@@ -1643,8 +1633,9 @@ local function BuildParts(content)
         if box.label then box.label:SetTextColor(on and 1 or 0.5, on and 1 or 0.5, on and 1 or 0.5) end
     end
     advanced.soonest = soonest
-    -- there only while its key casts its icons in turn, which it is a part of
-    stack[#stack + 1] = { frame = soonest, x = ORDER_IN, h = ROW_H, kind = "check",
+    -- there only while its key casts its icons in turn (Keybind action, below), which it is a part of; with the
+    -- opening part's other box, as a part keeps each kind of control together
+    stack[#stack + 1] = { frame = soonest, h = ROW_H, kind = "check",
         shown = function() return target ~= nil and F.InOrder(target) end }
     -- Help a friend, harm an enemy: the game's own box, grayed unless the flyout holds exactly a helpful spell and a
     -- harmful one, and while its key casts its icons in turn (the two never stand at once); its tip says which.
@@ -1668,7 +1659,7 @@ local function BuildParts(content)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(TEXT.helpHarm)
         GameTooltip:AddLine(TEXT.helpHarmTip, 1, 1, 1, true)
-        if target and F.InOrder(target) then
+        if target and target.order == true then
             GameTooltip:AddLine(TEXT.helpHarmNot, 1, 0.125, 0.125, true)
         elseif target and not F.HelpHarmSpells(target) then
             GameTooltip:AddLine(TEXT.helpHarmNeeds, 1, 0.125, 0.125, true)
@@ -1680,16 +1671,16 @@ local function BuildParts(content)
     stack[#stack + 1] = { frame = helpHarm, h = ROW_H, kind = "check" }
     -- the boxes of what its key does, as the flyout stands: its key pressed again is nothing to one whose key casts
     function advanced.KeyBoxes()
-        order:SetChecked(F.InOrder(target))
-        advanced.Usable(order, not F.HelpHarm(target))
         soonest:SetChecked(F.Soonest(target))
         advanced.Usable(soonest, F.InOrder(target))
         helpHarm:SetChecked(F.HelpHarm(target))
         -- (ticked, it can always be unticked: one that no longer holds its two spells is put right that way too)
-        advanced.Usable(helpHarm, not F.InOrder(target) and (F.HelpHarmSpells(target) ~= nil or F.HelpHarm(target)))
+        -- (in turn by its own word only: ticked, it stands over in-turn set for every flyout)
+        advanced.Usable(helpHarm, target ~= nil and target.order ~= true
+            and (F.HelpHarmSpells(target) ~= nil or F.HelpHarm(target)))
         advanced.sets.twice:SetEnabled(not F.KeyCasts(target) and not F.KeyShownOn(target))
-        -- its keybind casting what its button shows: not for one whose key casts its icons in turn, or help or harm
-        advanced.sets.keyShown:SetEnabled(target ~= nil and not F.KeyCasts(target))
+        -- what its keybind does: not while help or harm (a box of its own) has its key
+        advanced.sets.keyShown:SetEnabled(target ~= nil and not F.HelpHarm(target))
         -- the mouse wheel changes the one its button shows: for a flyout whose button shows the last one used
         advanced.sets.wheel:SetEnabled(target ~= nil and F.ShowsLast(target) and not F.KeyCasts(target))
     end
