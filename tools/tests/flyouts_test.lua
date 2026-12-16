@@ -16608,5 +16608,19 @@ for _, file in ipairs(tocFiles()) do
         and not text:find("[^%w_.]print%("), file .. " writes nothing to chat")
 end
 
+-- The toc's clients: Forever (16xxx) and Retail (11xxxx and up) only; a classic client added goes out to its players
+do
+    local line
+    for l in io.lines("FallensFlyouts.toc") do
+        line = line or l:gsub("\r", ""):match("^## Interface:%s*(.+)$")
+    end
+    local others = {}
+    for n in (line or ""):gmatch("%d+") do
+        local v = tonumber(n)
+        if not ((v >= 16000 and v < 17000) or v >= 110000) then others[#others + 1] = n end
+    end
+    check(line ~= nil and #others == 0, "the toc lists Forever and Retail clients only: " .. tostring(line))
+end
+
 print(fails == 0 and "FLYOUTS TEST: PASS" or ("FLYOUTS TEST: FAIL (" .. fails .. ")"))
 os.exit(fails == 0 and 0 or 1)

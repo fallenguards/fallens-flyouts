@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.3] - 2026-12-16
+
+### Fixed
+- Flyouts on ConsolePort and Bartender4 buttons that change while a trigger or modifier is held are ready the moment it's held, instead of a second later.
+- With L2 held and a flyout open, its icons' D-pad and face buttons can no longer close it instead of casting.
+- Flyouts made on the game's action bars before Bartender4 was turned on can no longer stay hidden from its button for the same slot.
+- Hidden drop-down menus in the settings can no longer leave their arrows behind.
+
 ## [1.9.2] - 2026-12-15
 
 ### Added
