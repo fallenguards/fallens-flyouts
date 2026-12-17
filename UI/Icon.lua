@@ -315,7 +315,8 @@ local WARN_GAP = 6
 -- how far right of the indicator's drop down its sample button stands, and the smallest it is drawn
 local SAMPLE_OUT, SAMPLE_LEAST = 12, 24
 -- the line over the icons of a flyout whose keybind casts: under the name box, clear of the list of kinds
-local CASTS_Y, CASTS_W = 61, 330
+-- (under the window's divider; while it is there, everything under it stands CASTS_ROOM lower)
+local CASTS_Y, CASTS_W, CASTS_ROOM = 70, 330, 16
 -- the game's red, for the line over the side
 local RED_R, RED_G, RED_B = 1, 0.125, 0.125
 -- Key icons are SelectorButtonTemplate at 36 with 45-wide art: gap and insets give the art room.
@@ -594,6 +595,39 @@ local function PickLast()
 end
 I.PickLast = PickLast
 
+-- The icons' side from its top down: the line that says none picked there shows (own.casts), while that is so; under
+-- it the game's "Choose an Icon", the search box and the kinds; the row; the game's list, as high as is left.
+function I.Shove()
+    local push = own.casts:IsShown() and CASTS_ROOM or 0
+    local border = popup.BorderBox
+    I.homes = I.homes or {}
+    for _, key in ipairs({ "IconSelectionText", "IconTypeDropdown" }) do
+        local part = border[key]
+        if type(part) == "table" and part.GetPoint and part.SetPoint then
+            -- where the game's window has it, read once
+            local home = I.homes[key]
+            if not home then
+                home = { part:GetPoint(1) }
+                I.homes[key] = home
+            end
+            if home[1] then
+                part:ClearAllPoints()
+                part:SetPoint(home[1], home[2], home[3], home[4] or 0, (home[5] or 0) - push)
+            end
+        end
+    end
+    own:ClearAllPoints()
+    own:SetPoint("TOPLEFT", popup, "TOPLEFT", GRID_X, -(GRID_Y + push))
+    local list = popup.IconSelector
+    if list.ClearAllPoints and list.SetPoint and list.SetSize then
+        local down = (own.any and ROW or 0) + push
+        list:ClearAllPoints()
+        list:SetPoint("TOPLEFT", popup, "TOPLEFT", GRID_X, -(GRID_Y + down))
+        -- (its width too: a client of the classic kind gives the game's list none, and it ran off as one row)
+        list:SetSize(GRID_W, GRID_H - down)
+    end
+end
+
 -- The row: the last one used first, then, set apart from it, the flyout's icons; the one the bar button shows is
 -- marked. The game's list starts under it. A flyout that fills itself has its button's own for the second, and
 -- no more: what is in it is not for its button.
@@ -624,14 +658,7 @@ local function Fill()
     own.any = any
     own:SetShown(any)
     if any then Marks() end
-    local list = popup.IconSelector
-    if list.ClearAllPoints and list.SetPoint and list.SetSize then
-        local down = any and ROW or 0
-        list:ClearAllPoints()
-        list:SetPoint("TOPLEFT", popup, "TOPLEFT", GRID_X, -(GRID_Y + down))
-        -- (its width too: a client of the classic kind gives the game's list none, and it ran off as one row)
-        list:SetSize(GRID_W, GRID_H - down)
-    end
+    I.Shove()
 end
 
 -- Two sides: icons (1) or Advanced (2); the name box, picked icon, Okay and Cancel are on both.
@@ -677,6 +704,7 @@ local function Side(n)
     reset:SetShown(icons)
     own:SetShown(icons and own.any == true)
     own.casts:SetShown(icons and target ~= nil and not target.kindId and F.KeyCasts(target))
+    I.Shove()
     if entering then advanced.Fill() end
     advanced:SetShown(not icons)
     -- a key waited for on the Advanced side is waited for no more once the other side is up

@@ -708,6 +708,9 @@ local function iconWindow(f)
         IconSelectionText = region(), IconTypeDropdown = kinds, IconDragArea = region() }) do
         f.BorderBox[k] = v
     end
+    -- where the game's window has the two (SharedUIPanelTemplates.xml)
+    f.BorderBox.IconSelectionText:SetPoint("TOPLEFT", f.BorderBox, "TOPLEFT", 24, -79)
+    kinds:SetPoint("TOPRIGHT", f.BorderBox, "TOPRIGHT", -44, -68)
     f.IconSelector = {
         SetSelectedCallback = function(self, fn) self.picked = fn end,
         SetSelectedIndex = function(self, i) self.index = i end,

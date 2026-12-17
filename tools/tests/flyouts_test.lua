@@ -18625,14 +18625,33 @@ do
     flyout = F.At("ActionButton9")
     Icon.Open(flyout)
     local quiet = not Icon.own.casts:IsShown()
+    -- where the row, the game's list and its "Choose an Icon" stand, and how high the list is
+    local iconWindow = W.frames.FallensFlyoutsIconPopup
+    local function laid()
+        local list, words = iconWindow.IconSelector, iconWindow.BorderBox.IconSelectionText
+        return ("%d %d %d %d"):format(-Icon.own.point[5], -list.point[5], list.height, -(words.point[5] or 0))
+    end
+    local plain = laid()
     shut()
     F.SetKeyAction(flyout, "turn")
     Icon.Open(F.At("ActionButton9"))
     local told = Icon.own.casts:IsShown() and Icon.own.casts.text == Icon.TEXT.nextShown
+    local pushed = laid()
     Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
     told = told and not Icon.own.casts:IsShown()
+    -- its keybind opening it again, picked on the Settings side: back on the icons' side, all is where it was
+    F.SetKeyAction(F.At("ActionButton9"), "open")
+    Icon.tabs[1].scripts.OnClick(Icon.tabs[1])
+    local restored = not Icon.own.casts:IsShown() and laid()
+    F.SetKeyAction(F.At("ActionButton9"), "turn")
     shut()
     check(quiet and told, "the icons of a flyout whose keybind casts in turn: a line says its button shows the next one")
+    local a, b = { plain:match("(%d+) (%d+) (%d+) (%d+)") }, { pushed:match("(%d+) (%d+) (%d+) (%d+)") }
+    local room = b[1] - a[1]
+    check(room >= 12 and b[2] - a[2] == room and a[3] - b[3] == room and b[4] - a[4] == room
+        and -Icon.own.casts.point[5] >= 68 and restored == plain, ("the line stands under the window's divider, and all "
+        .. "under it stands that much lower, the list that much shorter; gone, all is back (%s | %s | %s)"):format(plain,
+        pushed, tostring(restored)))
 
     -- casting in turn passes over what cannot be cast: a spell not learned, an item none is held of
     flyout = F.At("ActionButton9")
