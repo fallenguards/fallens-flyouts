@@ -3018,10 +3018,23 @@ do
     local errorsBefore = #W.errors
     W.bags[#W.bags + 1] = 613
     stackItem("ActionButton8", 613)
-    check(#NS.Flyouts.Full(own) == 12 and ids(own) == "601 9101" and #W.errors == errorsBefore + 1,
-        "full is full, though only two of the twelve show")
+    -- (with something carried, what it hides shows too)
+    local all = #own.entries == 12
     W.cursor = nil
     fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    check(all and #NS.Flyouts.Full(own) == 12 and ids(own) == "601 9101" and #W.errors == errorsBefore + 1,
+        "full is full, though only two of the twelve show; with something carried all twelve do")
+    -- its own window open: all of them show, in their places, an open flyout staying open; shut: hidden again
+    NS.Flyouts.Show(NS.Flyouts.UnitOf(own).index)
+    NS.Icon.Open(own)
+    local edited, stays = #own.entries, NS.Flyouts.Open() ~= nil
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    NS.Flyouts.Shut()
+    flushAll()
+    check(edited == 12 and stays and ids(own) == "601 9101", ("while its window is open it shows every item, the open "
+        .. "flyout staying open; the window shut, those of none are hidden again (%s %s %s)"):format(tostring(edited),
+        tostring(stays), ids(own)))
     -- none of its items, and the spell taken off: nothing to show, yet still reached from the settings
     bags({})
     check(ids(own) == "9101" and NS.Flyouts.At("ActionButton8") == own, "with none of the items it shows what is left: the spell")
@@ -17241,6 +17254,14 @@ do
     unit.host.over = nil
     pass(F.MARK_STAY + F.MARK_OUT + 0.1)
     local gone = seen() == 0 and not unit.arrow:IsShown()
+    -- the mouse on its open flyout counts as on its button
+    F.Show(unit.index)
+    unit.menu.over = true
+    pass(F.MARK_REST + F.MARK_IN + 0.1)
+    onIt = onIt and seen() == 1
+    unit.menu.over = nil
+    F.Shut()
+    pass(F.MARK_STAY + F.MARK_OUT + 0.1)
     check(passed and onIt and held and falling and back and kept and gone,
         ("on mouseover it fades in once the mouse has rested and out a moment after it left; passing over it, or the gap "
         .. "between two buttons, changes nothing (%s %s %s %s %s %s %s)"):format(tostring(passed), tostring(onIt),

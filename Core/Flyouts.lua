@@ -3951,7 +3951,7 @@ function F.Apply()
             local full = Full(flyout)
             if F.Ranked(flyout) then Order(full) end
             flyout.have = nil
-            if F.Hiding(flyout) then
+            if F.Hides(flyout) then
                 -- only what the player has now; the whole is kept beside it
                 flyout.all = full
                 flyout.entries = F.Held(flyout)
@@ -5332,6 +5332,34 @@ function F.SetHiding(on)
     return true
 end
 
+-- While a flyout is edited its hidden items show too, grayed: with its own window open ("window"), in the pad's Edit
+-- Flyout ("edit"), and every flyout's while something to drop in one is carried ("carry").
+F.bared = {}
+function F.Hides(flyout)
+    local by = F.bared
+    if by.carry or (flyout ~= nil and (by.window == flyout or by.edit == flyout)) then return false end
+    return F.Hiding(flyout)
+end
+-- `what`: the flyout being edited so (for "carry", true), or nil once over. Laid anew only where an item is hidden: at
+-- once as it begins, an open flyout staying open; as it ends, once none is open.
+function F.SetBare(how, what)
+    if F.bared[how] == what then return end
+    F.bared[how] = what
+    local off = false
+    for _, flyout in ipairs(list or {}) do
+        if not flyout.auto and F.Hiding(flyout) then
+            local want = F.Hides(flyout) and #F.Held(flyout) or #Full(flyout)
+            off = off or want ~= #flyout.entries
+        end
+    end
+    if not off then return end
+    if not what or InCombatLockdown() then return F.ApplyLater() end
+    local shown = open and open.flyout
+    F.Apply()
+    local unit = shown and F.UnitOf(shown)
+    if unit then F.Show(unit.index) end
+end
+
 -- Whether a flyout on a bar of gamepad mode opens around its button, each icon on the side its pad
 -- button is: the profile's, on unless turned off. One with a shape of its own keeps that shape.
 function F.Around()
@@ -5512,7 +5540,7 @@ do
         for f = 1, used do
             local unit = units[f]
             if unit.flyout and unit.host and unit.host:IsVisible() and (unit.host:IsMouseOver()
-                or unit.opener:IsMouseOver() or (open == f and unit.menu:IsMouseOver())) then
+                or unit.opener:IsMouseOver() or (open == unit and unit.menu:IsMouseOver())) then
                 over = unit
                 break
             end
@@ -6556,8 +6584,10 @@ end
 
 -- A flyout showing nothing looks like a plain button: an add there makes it anew, own ability first.
 -- A flyout that shows icons is left as it is: its own icon taken off by hand stays off.
+-- (Told by what it shows when not edited: F.SetBare.)
 function F.Bare(flyout)
-    if not flyout.main or #flyout.entries > 0 then return false end
+    local shows = not flyout.auto and F.Hiding(flyout) and F.Held(flyout) or flyout.entries
+    if not flyout.main or #shows > 0 then return false end
     return not Has(flyout, flyout.main)
 end
 -- the button's own ability into its flyout again, first

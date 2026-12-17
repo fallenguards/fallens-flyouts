@@ -107,7 +107,8 @@ local TEXT = {
     ranksTip = "Ranks of one spell in a flyout stay in rank order, Rank 1 first.",
     hide = "Hide items I have none of",
     hideTip = "Flyouts you make by hand leave out items you have none of, and take them back when you have some "
-        .. "again. Off, they stay, grayed. Automatic flyouts always show only what is in your bags.",
+        .. "again. They show, grayed, while the flyout's window is open. Off, they always show, grayed. Automatic "
+        .. "flyouts always show only what is in your bags.",
     around = "Open around the button in gamepad mode",
     aroundTip = "On the bars of gamepad mode a flyout opens around its button, each icon on the side its pad "
         .. "button is: up, right, down, left. Off, it opens as a strip.",

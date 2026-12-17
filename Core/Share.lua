@@ -336,6 +336,15 @@ local function Alike(a, b)
     return true
 end
 
+-- A flyout's own words, whole: where it stands left out, and the items it hides just now among its icons
+local function Told(flyout)
+    local out = {}
+    for key, value in pairs(flyout) do
+        if not LOCAL[key] then out[key] = value end
+    end
+    if type(out.all) == "table" then out.entries, out.all = out.all, nil end
+    return out
+end
 -- Takes a code read: each flyout the list holds already (by its own name) brought up to date, each other added; one
 -- listed for a character not of this account is listed for this one; each character of this account the code has
 -- the bars of gets its flyouts where they were, where nothing of its own is on that button. Gives how many were
@@ -358,11 +367,7 @@ function S.Take(payload)
         if have then
             -- What it held before is kept out of sight first, when the code's differs (NEVER WIPED, Core/Profiles.lua):
             -- an old code taken over a flyout changed since brings back nothing lost.
-            local was = {}
-            for key, value in pairs(have) do
-                if not LOCAL[key] then was[key] = value end
-            end
-            if not Alike(was, flyout) then P.Bin(have, "import") end
+            if not Alike(Told(have), Told(flyout)) then P.Bin(have, "import") end
             for key in pairs(have) do
                 if not LOCAL[key] then have[key] = nil end
             end

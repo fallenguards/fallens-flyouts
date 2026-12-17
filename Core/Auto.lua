@@ -696,7 +696,7 @@ function A.Refresh()
                 A.keptSaid[flyout.auto] = true
                 ns.Log(("auto: the flyout of kind %s, a kind not read here, is kept as it is"):format(flyout.auto))
             end
-        elseif F.Hiding(flyout) then
+        elseif F.Hides(flyout) then
             -- one made by hand: it shows what the player has of it
             if not Alike(F.Held(flyout), flyout.entries or {}) then changed = true end
         end

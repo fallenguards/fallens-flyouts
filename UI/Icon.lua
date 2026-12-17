@@ -1317,6 +1317,7 @@ local function OnHide(self)
     if waiting and waiting.flyout == target then K.Stop() end
     Dropped(target)
     target, pending, chose = nil, nil, nil
+    F.SetBare("window", nil)
     -- back where it was, and whatever opened it is told the window is gone (after Okay, once what was picked is set)
     local was = how
     how = nil
@@ -1979,6 +1980,7 @@ function I.Open(flyout, asked)
     Build()
     popup:Hide()
     target, how = flyout, asked
+    F.SetBare("window", not flyout.kindId and flyout or nil)
     popup:SetFrameStrata(asked and asked.over and "FULLSCREEN_DIALOG" or "HIGH")
     popup:Show()
 end

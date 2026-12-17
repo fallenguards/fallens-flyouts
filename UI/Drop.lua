@@ -325,16 +325,26 @@ end
 
 function D.Tab(name) return tabs[name] end
 
+local CARRY_OVER = 0.3
+-- What a flyout hides shows while there is something to drop in it, and a moment longer: what was let go has its say
+-- first. Not for an icon carried off its own flyout, a drag a layout would end.
+local function Bared(carried)
+    if carried then
+        if not InCombatLockdown() and not (ns.Move and ns.Move.Carried()) then F.SetBare("carry", true) end
+    elseif F.bared.carry then
+        C_Timer.After(CARRY_OVER, function()
+            if not GetCursorInfo() then F.SetBare("carry", nil) end
+        end)
+    end
+end
 local function Refresh()
     local kind = GetCursorInfo()
     F.Carrying(kind ~= nil)
+    local fits = kind == "spell" or kind == "item" or kind == "macro" or Bars.Kinds[kind] ~= nil
+    Bared(fits)
     if kind == lastKind then return end
     lastKind = kind
-    if kind == "spell" or kind == "item" or kind == "macro" or Bars.Kinds[kind] then
-        D.Show()
-    else
-        D.Hide()
-    end
+    if fits then D.Show() else D.Hide() end
 end
 
 local events = CreateFrame("Frame")

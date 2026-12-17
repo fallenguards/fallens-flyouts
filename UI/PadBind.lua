@@ -822,6 +822,7 @@ function E.Close(waiting)
     if window and ns.Icon and ns.Icon.Target() then ns.Icon.popup:CancelButton_OnClick() end
     local inside = editing.inside
     editing = nil
+    F.SetBare("edit", nil)
     if editor then
         editor.hint:Hide()
         editor:Hide()
@@ -976,6 +977,7 @@ function E.Open(flyout, dialog, selected)
     if InCombatLockdown() or not flyout or flyout.auto or not Legend() then return false end
     if not F.UnitOf(flyout) then return false end
     F.Shut()
+    F.SetBare("edit", flyout)
     -- the first icon round the dial is the one selected
     local mark, low = 1, nil
     for i, spot in ipairs(F.Spots(flyout.entries)) do
