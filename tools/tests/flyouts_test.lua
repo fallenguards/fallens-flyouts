@@ -1203,7 +1203,7 @@ do
     -- at the scroll frame's edge
     local inside, outside = 0, {}
     for _, f in ipairs(W.all) do
-        local up, through, found = f.parent, false, f == NS.Search.box or f == NS.Search.list
+        local up, through, found = f.parent, false, f == NS.Search.box or f == NS.Search.list or f == page.resetAll
         while up and up ~= page do
             if up == content then through = true end
             found = found or up == NS.Search.list
@@ -4503,6 +4503,7 @@ do
             local skipped = {}
             for _, part in ipairs(IP.Parts()) do
                 local top = part == name or part == picked or part == Icon.tabs[1] or part == Icon.tabs[2]
+                    or part == Icon.advanced.resetAll or part == Icon.advanced.finder.box
                 if not (top or part.i or seen[part]) then skipped[#skipped + 1] = tostring(part.otype) end
             end
             check(#skipped == 0 and on() == Icon.advanced.keys[1] and scroll:GetVerticalScroll() > 0,
@@ -18075,6 +18076,143 @@ do
     NS.Arrange.Refresh()
     check(during == 0 and after == 1 and followed, ("five steps of the slider: no layout while it moves, one after "
         .. "(%d, %d), the setting kept at once (%s)"):format(during, after, tostring(followed)))
+end
+
+print("Reset All Settings on the General page, Reset Settings in a flyout's window, each asked first")
+do
+    local F, P, Icon = NS.Flyouts, NS.Profiles, NS.Icon
+    local function settled() for _ = 1, 4 do flushAll() end end
+    local shownPopup = StaticPopup_Show
+    local asked
+    StaticPopup_Show = function(which, text, _, data) asked = { which = which, text = text, run = data } end
+    KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    local page = NS.ProfileUI.panel
+    local button = page.resetAll
+    check(button ~= nil and button.parent == page and button.point[1] == "TOPLEFT" and button.point[2] == page
+        and button.text == "Reset All Settings", "at the top left of the General page, level with the search box")
+    W.placed = W.placed or {}
+    W.placed[9] = 9801
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    settled()
+    stack("ActionButton9", 9802)
+    local flyout = F.At("ActionButton9")
+    local many = #flyout.entries
+    F.SetSize(1.5)
+    F.SetStyle("button")
+    F.SetHover(true)
+    F.SetIndicator("hover")
+    NS.Icon.SetOpacity(0.6)
+    F.SetSets(flyout, { size = 0.8, keep = true })
+    F.SetKey(flyout, 2, "F7")
+    F.SetName(flyout, "Mine")
+    settled()
+    button.scripts.OnClick(button)
+    check(asked ~= nil and asked.which == "FALLENSFLYOUTS_CONFIRM" and F.Size() == 1.5 and F.Style() == "button"
+        and asked.text:find("Your flyouts stay", 1, true) ~= nil, "a click asks first, and changes nothing yet")
+    asked.run()
+    settled()
+    local left = {}
+    for key in pairs(P.Data()) do if key ~= "flyouts" then left[#left + 1] = key end end
+    check(#left == 0 and F.Size() == 1 and F.Style() == "standard" and F.Hover() == false and F.Indicator() == "shown"
+        and Icon.Opacity() == 0.95, "yes: every setting is its default again: " .. table.concat(left, ", "))
+    flyout = F.At("ActionButton9")
+    check(flyout ~= nil and #flyout.entries == many and flyout.entries[2].key == "F7" and flyout.name == "Mine"
+        and F.Own(flyout, "size") == 0.8 and F.Own(flyout, "keep") == true,
+        "the flyouts stay, each with its own settings, its keys and its name")
+    W.combat, asked = true, nil
+    button.scripts.OnClick(button)
+    W.combat = false
+    check(asked == nil, "in a fight it does not ask")
+
+    -- a flyout's window: its own settings alone
+    F.SetSize(1.2)
+    F.SetKeyAction(flyout, "turn")
+    F.SetShape(flyout, "LEFT", "LEFT")
+    F.SetFace(flyout, true)
+    F.SetSoonest(flyout, true)
+    F.SetTip(flyout, "text", "words")
+    settled()
+    Icon.Open(flyout)
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    local adv = Icon.advanced
+    button = adv.resetAll
+    check(button:IsVisible() and button.point[1] == "TOPLEFT" and button.point[2] == adv and adv.finder.box.point[1]
+        == "TOPRIGHT" and adv.finder.box.point[2] == adv and -adv.only.point[5] >= button.h,
+        "over the window's settings too: the button at the left, the search box at the right, the words under them")
+    button.scripts.OnClick(button)
+    check(asked ~= nil and F.Own(flyout, "size") == 0.8, "a click asks first there too")
+    asked.run()
+    settled()
+    check(flyout.sets == nil and flyout.order == nil and not F.Soonest(flyout) and flyout.side == nil and flyout.run == nil
+        and flyout.face == nil and F.Size(flyout) == 1.2, "yes: the flyout goes by the settings for every flyout again")
+    check(#flyout.entries == many and flyout.entries[2].key == "F7" and flyout.name == "Mine",
+        "its icons, its keys and its name stay")
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    settled()
+    check(F.Own(flyout, "size") == 0.8 and F.KeyAction(flyout) == "turn" and flyout.side == "LEFT" and flyout.face == true
+        and F.Soonest(flyout) and flyout.tip == "words", "Cancel puts its own settings back, as after any pick there")
+    Icon.Open(flyout)
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    button.scripts.OnClick(button)
+    asked.run()
+    W.frames.FallensFlyoutsIconPopup:OkayButton_OnClick()
+    settled()
+    check(flyout.sets == nil and flyout.order == nil and flyout.side == nil and flyout.tip == nil and #flyout.entries == many,
+        "Okay keeps it")
+    -- asked, and the window shut before the answer: nothing
+    F.SetSets(flyout, { size = 0.8 })
+    Icon.Open(flyout)
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    button.scripts.OnClick(button)
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    asked.run()
+    check(F.Own(flyout, "size") == 0.8, "the window shut before the answer: nothing is changed")
+
+    -- its search box: each row there now, found by its words; one picked is scrolled to and lit
+    Icon.Open(flyout)
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    local finder = adv.finder
+    local function type_(text)
+        finder.box:SetText(text)
+        finder.box.scripts.OnTextChanged(finder.box, true)
+        local out = {}
+        for _, row in ipairs(finder.list.rows) do
+            if row:IsShown() then out[#out + 1] = row.entry.name end
+        end
+        return out
+    end
+    local found = type_("mouseover")
+    check(finder.list:IsShown() and adv.view.scroll.alpha == 0 and #found >= 1 and found[1]:lower():find("mouseover") ~= nil,
+        "typed in, the settings with that word, over the others: " .. table.concat(found, " | "))
+    adv.view.content.rect = { 100, 540, 900, -400 }
+    for _, key in ipairs({ "hover", "indicator" }) do
+        adv.sets[key].rect, adv.labels[key].rect = { 300, 480, 300, 274 }, { 100, 280, 296, 280 }
+    end
+    finder.list.rows[1].scripts.OnClick(finder.list.rows[1])
+    check(not finder.list:IsShown() and finder.box:GetText() == "" and adv.view.scroll.alpha == 1 and adv.view.glow ~= nil
+        and adv.view.glow:IsShown(), "one picked: the settings are back, scrolled to it, and it is lit")
+    local ring = type_("ring radius")
+    local row = finder.list.rows[1]
+    check(ring[1] ~= nil and row.where.text == NS.Search.TEXT.ring and row.entry.at() == adv.sets.style,
+        "a ring's row, not there for this flyout: said so, and it leads to the style")
+    type_("e")
+    local every, lost = finder.list:IsShown(), {}
+    for _, word in ipairs({ "size", "background", "direction", "modifier", "tooltip", "delete", "keybind" }) do
+        if #type_(word) == 0 then lost[#lost + 1] = word end
+    end
+    check(not every and #lost == 0, "from two letters on; the rows of every part are found: " .. table.concat(lost, ", "))
+    type_("size")
+    Icon.tabs[1].scripts.OnClick(Icon.tabs[1])
+    Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+    check(finder.box:GetText() == "" and not finder.list:IsShown() and adv.view.scroll.alpha == 1,
+        "the other tab and back: the search is empty, the settings there")
+    W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+    F.SetSets(flyout, { size = F.DEFAULT })
+    F.SetSize(1)
+    F.SetName(flyout, nil)
+    StaticPopup_Show = shownPopup
+    settled()
 end
 
 print("the search box over each settings page finds a setting and goes to it")

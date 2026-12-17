@@ -21,7 +21,10 @@ local EDGE, GAP, ROW_H, LEAST = 16, 8, 24, 2
 -- the light on a setting gone to: how far past it, how long it stays and how long it fades, and its color
 local PAST, STAY, FADE, GLOW = 4, 0.7, 0.9, { 1, 0.82, 0, 0.3 }
 
-local box, list, page, going
+local page, going
+-- The box over the settings pages (below) and the one over a flyout's window (S.Window), each: `box`, `list`, the
+-- `page` under the list, `find` (what is found for a text) and `go` (what a click on one does).
+local main = {}
 
 -- WHAT CAN BE FOUND. Each: `name`; `tip`, its tooltip's words; `more`, its choices; `on`, its page; `open`, that page's
 -- place in the game's list; `at`, the control it goes to now and the words beside it (none: the page's top), with why
@@ -69,6 +72,7 @@ local function Gather()
             function() return w.clicks[key], w.clickLabels[key] end)
     end
     -- the size and the background
+    Adds(PT.resetAll, PT.resetAllTip)
     Adds(PT.size, PT.sizeNote, nil, function() return general.slider, general.slider.label end)
     Adds(PT.match, PT.matchTip, nil, function() return general.match end)
     Adds(PT.window, PT.windowTip, nil, function() return general.window, general.window.label end)
@@ -134,12 +138,13 @@ local function Tip(entry)
     return type(tip) == "string" and tip or nil
 end
 -- Those that have every word typed, the ones with it in their name first, and first of those the ones beginning with it
-function S.Find(text)
+-- (`among`: these; else every page's)
+function S.Find(text, among)
     local words = {}
     for word in tostring(text or ""):lower():gmatch("%S+") do words[#words + 1] = word end
     local found = {}
     if #words == 0 then return found end
-    for at, entry in ipairs(Gather()) do
+    for at, entry in ipairs(among or Gather()) do
         local name = entry.name:lower()
         local all = name .. " " .. (Tip(entry) or ""):lower() .. " " .. (entry.more or ""):lower()
         local has, named = true, true
@@ -205,8 +210,8 @@ S.Light = Light
 -- goes to one: on this page at once, on another once the game has put that one up
 function S.Go(entry)
     if entry.on ~= page and InCombatLockdown() then return ns.Warn(TEXT.fight) end
-    box:SetText("")
-    box:ClearFocus()
+    main.box:SetText("")
+    main.box:ClearFocus()
     S.Show()
     if entry.on == page then return Light(entry) end
     local sub = entry.open()
@@ -217,10 +222,11 @@ end
 
 -- a page while the list is over it: there still, unseen and out of the mouse's reach (hidden, it would end what it does
 -- as it is put away)
-local function Cover(on)
-    if not page then return end
-    page.scroll:SetAlpha(on and 0 or 1)
-    if page.bar then page.bar:SetAlpha(on and 0 or 1) end
+local function Cover(one, on)
+    local under = one.page
+    if not under then return end
+    under.scroll:SetAlpha(on and 0 or 1)
+    if under.bar then under.bar:SetAlpha(on and 0 or 1) end
 end
 local function RowTip(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -229,7 +235,8 @@ local function RowTip(self)
     if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
     GameTooltip:Show()
 end
-local function Row(i)
+local function Row(one, i)
+    local list = one.list
     local row = list.rows[i]
     if row then return row end
     row = CreateFrame("Button", nil, list.content)
@@ -244,24 +251,25 @@ local function Row(i)
     row.name:SetPoint("RIGHT", row.where, "LEFT", -GAP, 0)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
-    row:SetScript("OnClick", function(self) S.Go(self.entry) end)
+    row:SetScript("OnClick", function(self) one.go(self.entry) end)
     row:SetScript("OnEnter", RowTip)
     row:SetScript("OnLeave", function() GameTooltip:Hide() end)
     list.rows[i] = row
     return row
 end
 -- the list for what is typed now; too little typed, the page again
-function S.Show()
+local function Show(one)
+    local box, list = one.box, one.list
     local text = box:GetText() or ""
-    local on = page ~= nil and #text:gsub("%s", "") >= LEAST
-    Cover(on)
+    local on = one.page ~= nil and #text:gsub("%s", "") >= LEAST
+    Cover(one, on)
     list:SetShown(on)
     if not on then return end
-    local found = S.Find(text)
+    local found = one.find(text)
     list.content:SetHeight(math.max(1, #found) * ROW_H + 2 * GAP)
     list.scroll:SetVerticalScroll(0)
     for i = 1, math.max(#list.rows, #found) do
-        local row, entry = Row(i), found[i]
+        local row, entry = Row(one, i), found[i]
         row.entry = entry
         row:SetShown(entry ~= nil)
         if entry then
@@ -272,24 +280,25 @@ function S.Show()
     end
     list.none:SetShown(#found == 0)
 end
+function S.Show() Show(main) end
 
-local function Build()
-    if box then return end
-    local made
-    made, box = pcall(CreateFrame, "EditBox", nil, page, "SearchBoxTemplate")
-    if not made or not box then box = CreateFrame("EditBox", nil, page, "InputBoxTemplate") end
+local function Build(one, over)
+    if one.box then return end
+    local made, box = pcall(CreateFrame, "EditBox", nil, over, "SearchBoxTemplate")
+    if not made or not box then box = CreateFrame("EditBox", nil, over, "InputBoxTemplate") end
     box:SetSize(BOX_W, BOX_H)
     box:SetAutoFocus(false)
     if box.Instructions then box.Instructions:SetText(TEXT.prompt) end
-    box:HookScript("OnTextChanged", function() S.Show() end)
+    local list = CreateFrame("Frame", nil, over)
+    one.box, one.list = box, list
+    box:HookScript("OnTextChanged", function() Show(one) end)
     box:SetScript("OnEnterPressed", function()
         local first = list:IsShown() and list.rows[1]
-        if first and first.entry then S.Go(first.entry) end
+        if first and first.entry then one.go(first.entry) end
     end)
     box:SetScript("OnEscapePressed", function(self)
         if self:GetText() ~= "" then self:SetText("") else self:ClearFocus() end
     end)
-    list = CreateFrame("Frame", nil, page)
     list:Hide()
     list.rows = {}
     -- Results scroll independently of the settings behind them.
@@ -298,15 +307,38 @@ local function Build()
     list.none = list:CreateFontString(nil, "ARTWORK", "GameFontDisable")
     list.none:SetPoint("TOPLEFT", list, "TOPLEFT", EDGE + GAP, -GAP * 2)
     list.none:SetText(TEXT.none)
-    S.box, S.list = box, list
+end
+
+-- The box for one window of settings: at the top right of `over`, its list over `view` (which scrolls), looking through
+-- what `gather` gives at each asking. One picked is scrolled to and lit. Gives back its `box`, `list` and `Clear`.
+function S.Window(over, view, gather)
+    local one = { page = view }
+    function one.find(text) return S.Find(text, gather()) end
+    function one.Clear()
+        one.box:SetText("")
+        one.box:ClearFocus()
+        Show(one)
+    end
+    function one.go(entry)
+        one.Clear()
+        Light(entry)
+    end
+    Build(one, over)
+    one.box:SetPoint("TOPRIGHT", over, "TOPRIGHT", 0, 0)
+    one.list:SetAllPoints(view)
+    one.list:SetFrameLevel((view.scroll:GetFrameLevel() or 1) + 50)
+    return one
 end
 
 -- A page of the addon's came up (ns.OptionsPageShown): the box goes over its top right, what it scrolls under it
 function S.On(shown)
     if not (shown and shown.scroll) then return end
-    if page then Cover(false) end
-    page = shown
-    Build()
+    if page then Cover(main, false) end
+    page, main.page = shown, shown
+    main.find, main.go = S.Find, S.Go
+    Build(main, shown)
+    local box, list = main.box, main.list
+    S.box, S.list = box, list
     shown.scroll:SetPoint("TOPLEFT", shown, "TOPLEFT", 0, -ROOM)
     box:SetParent(shown)
     box:ClearAllPoints()

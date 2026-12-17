@@ -21,6 +21,8 @@ local EDGE, GAP, LINE = 16, 8, 22
 -- the scroll bar: the room kept for it at the page's right, how far it stands from what scrolls and
 -- from the page's top and bottom; and how far a turn of the wheel goes where the game's bar is missing
 local BAR_ROOM, BAR_GAP, BAR_INSET, WHEEL = 24, 8, 4, 30
+-- how far down the General page its reset button stands
+local RESET_DOWN = 5
 -- floors: each grows to the text it holds
 local DROP_FLOOR, BUTTON_FLOOR, CHROME = 200, 70, 40
 
@@ -41,6 +43,11 @@ local TEXT = {
     askDelete = "Delete the profile %s? Characters on it go back to their own.",
     askReset = "Put every setting of the profile %s back as shipped?",
     askCopyFrom = "Replace the settings of %s with those of %s?",
+    -- the button over the General page
+    resetAll = "Reset All Settings",
+    resetAllTip = "Puts every setting back to its default. Your flyouts stay.",
+    askResetAll = "Reset every setting to its default?\n\nYour flyouts stay, with their own settings and keybinds.",
+    askResetShared = "\n\nThe profile %s is also used by %s.",
     noOthers = "There is no other profile to copy from.",
     -- the home page: what a flyout is made and kept with, and where the rest is
     homeIntro = "General holds the settings for every flyout. Your Flyouts lists each flyout you have made, to put "
@@ -72,6 +79,8 @@ UI.TEXT = TEXT
 local ALPHA_IN = 4
 
 local panel, category, home, profiles
+-- the size the slider has come to, in percent, while the flyouts are not yet laid out at it (UI.SetSize)
+local sizeTo, sizeTurn = nil, 0
 
 local Warn = ns.Warn
 
@@ -129,6 +138,22 @@ StaticPopupDialogs.FALLENSFLYOUTS_CONFIRM = {
     end,
 }
 
+-- Every setting of the profile in use as shipped, asked first; whoever else is on it is named.
+function UI.ResetAll()
+    if P.Busy() then return Warn(ns.Flyouts.TEXT.fight) end
+    local me, others = P.Me(), {}
+    for _, name in ipairs(P.ProfileUsers(P.Profile())) do
+        if not (me and name == me.name) then others[#others + 1] = name end
+    end
+    local text = TEXT.askResetAll
+    if #others > 0 then text = text .. TEXT.askResetShared:format(P.Profile(), table.concat(others, ", ")) end
+    ns.OptionsConfirm(text, function()
+        -- (a size the slider has just come to is not laid out after it)
+        sizeTo = nil
+        return P.ResetProfile()
+    end)
+end
+
 local function AskName(text, start, run)
     StaticPopup_Show("FALLENSFLYOUTS_NAME", text, nil, { start = start, run = run })
 end
@@ -136,6 +161,7 @@ end
 local function Confirm(text, run)
     StaticPopup_Show("FALLENSFLYOUTS_CONFIRM", text, nil, run)
 end
+ns.OptionsConfirm = Confirm
 
 function UI.Label(entry)
     if entry.kind == "own" then return TEXT.own:format(entry.name) end
@@ -221,10 +247,8 @@ local function DropWidth()
     return math.max(DROP_FLOOR, widest + CHROME)
 end
 
--- the size the slider has come to, in percent, while the flyouts are not yet laid out at it (UI.SetSize), and how
--- long the slider rests before they are
+-- how long the size's slider rests before the flyouts are laid out at it (UI.SetSize)
 local SIZE_REST = 0.2
-local sizeTo, sizeTurn = nil, 0
 
 function UI.Refresh()
     -- the Profiles page: the one in use, who else is on it, and what may be done with it
@@ -542,6 +566,9 @@ function UI.Build()
     local content = Scroller(panel)
     -- at its top, the page's first line and how a flyout opens; then what each click on its bar button does
     -- (Options/Arrange.lua)
+    -- (over what scrolls, level with the search box at the other end: Options/Search.lua)
+    Make(panel, panel, { key = "resetAll", label = TEXT.resetAll, tip = TEXT.resetAllTip, run = UI.ResetAll })
+    panel.resetAll:SetPoint("TOPLEFT", panel, "TOPLEFT", EDGE, -RESET_DOWN)
     local each = ns.Arrange.BuildEach(panel, content)
     local styled = ns.Arrange.BuildStyle(panel, content, each)
     local clicks = ns.Arrange.BuildClicks(panel, content, styled)

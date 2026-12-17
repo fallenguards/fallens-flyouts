@@ -1634,7 +1634,10 @@ do
         return area and area.SelectedIconButton
     end
     -- the window's typing boxes (its name, the search, the tooltip's words of one's own), and the one typed in
-    local function Boxes() return { Win().BorderBox.IconSelectorEditBox, ns.Icon.search, ns.Icon.tipBox } end
+    local function Finder() return ns.Icon.advanced and ns.Icon.advanced.finder or {} end
+    local function Boxes()
+        return { Win().BorderBox.IconSelectorEditBox, ns.Icon.search, ns.Icon.tipBox, Finder().box }
+    end
     local function Typing()
         for _, box in ipairs(Boxes()) do
             if type(box) == "table" and box.HasFocus and box:HasFocus() then return box end
@@ -1683,9 +1686,17 @@ do
         Add(border.IconSelectorEditBox)
         Add(IconUp())
         if Settings() then
-            local column, keys = Column()
-            for _, part in ipairs(column) do Add(part) end
-            for _, key in ipairs(keys) do Add(key) end
+            Add(I.advanced.resetAll)
+            Add(Finder().box)
+            local list = Finder().list
+            if Shown(list) then
+                -- what its search found, over the settings
+                for _, row in ipairs(list.rows) do Add(row) end
+            else
+                local column, keys = Column()
+                for _, part in ipairs(column) do Add(part) end
+                for _, key in ipairs(keys) do Add(key) end
+            end
         else
             Add(I.search)
             Add(border.IconTypeDropdown)

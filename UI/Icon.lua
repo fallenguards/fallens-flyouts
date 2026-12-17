@@ -56,6 +56,10 @@ local TEXT = {
     only = "For this flyout only. \"Default\" follows the setting for every flyout: change those on the General "
         .. "page (/ff).",
     default = "Default (%s)",
+    -- the button over them
+    resetAll = "Reset Settings",
+    resetAllTip = "Puts every setting of this flyout back to \"Default\". Its icons, name, and icon keys stay.",
+    askResetAll = "Reset every setting of this flyout to its default?\n\nIts icons, name, and icon keys stay.",
     -- One row each for the keybind and each mouse button (F.KeyShown, F.Click), as on Options/Arrange.lua.
     clicksHead = "Keybind and clicks",
     keyShown = "Keybind action:",
@@ -296,6 +300,8 @@ local RESET_X, RESET_Y, RESET_H, RESET_PAD = 12, 13, 22, 30
 local TAB_X, TAB_Y, TAB_GAP = -2, -40, 17
 local COG = "Interface\\Icons\\INV_Misc_Gear_01"
 local ADV_X, ADV_Y, ADV_GAP, TIP_W = 24, 79, 8, 470
+-- the row over the Settings side, with its reset button and its search box: its height, and the button's
+local TOP_H, TOP_BUTTON = 28, 22
 -- what the tooltip can be, in the order its drop down lists them, and the drop down's width; the box for words of
 -- one's own, under it
 local TIP_MODES, TIP_DROP, TIP_BOX_H = { "ability", "name", "text" }, 190, 60
@@ -1291,6 +1297,88 @@ local function Dropped(flyout)
 end
 I.PickShape, I.PickFace, I.KeyClick = PickShape, PickFace, KeyClick
 
+-- THE ROW OVER THE SETTINGS SIDE, as over the settings pages: a button that resets them, and a search box.
+-- Every setting of the flyout back to "Default", at once as any pick is: Cancel puts them back. Its icons, its name,
+-- its icons' keys and where it is listed are no settings of that kind.
+function I.ResetSettings()
+    local flyout = target
+    if not flyout or flyout.kindId then return end
+    if InCombatLockdown() then return ns.Warn(F.TEXT.fight) end
+    local sets = {}
+    for _, key in ipairs(F.SETS) do sets[key] = F.DEFAULT end
+    Warned(F.SetKeyAction(flyout, F.DEFAULT))
+    Warned(F.SetSets(flyout, sets))
+    if F.HelpHarm(flyout) then Warned(F.SetHelpHarm(flyout, false)) end
+    if F.Soonest(flyout) then Warned(F.SetSoonest(flyout, false)) end
+    if flyout.side ~= nil then Warned(F.SetShape(flyout, nil)) end
+    if flyout.face ~= nil then Warned(F.SetFace(flyout, nil)) end
+    advanced.mod, tipMode = false, TIP_MODES[1]
+    Parts()
+end
+local function AskReset()
+    local flyout = target
+    if not flyout then return end
+    if InCombatLockdown() then return ns.Warn(F.TEXT.fight) end
+    ns.OptionsConfirm(TEXT.askResetAll, function()
+        if popup:IsShown() and target == flyout then I.ResetSettings() end
+    end)
+end
+-- What the search box looks through: each row there now, by its own words, its tooltip and its choices. A ring's rows,
+-- not there for a flyout that is none, lead to its style.
+local RING_ROWS = { ring = true, ringShut = true, spread = true, hub = true, ringMark = true }
+local function Findable()
+    local out, page = {}, ns.Arrange.TEXT
+    local function Bare(words) return (tostring(words or ""):gsub(":$", "")) end
+    local function Add(name, tip, more, frame, words)
+        if not (frame and frame:IsShown()) then return end
+        out[#out + 1] = { name = Bare(name), tip = tip, more = more, on = advanced.view,
+            at = function() return frame, words end }
+    end
+    for _, spec in ipairs(SET_SPECS) do
+        local key = spec.key
+        local more = { tostring(spec.name or page[spec.page] or "") }
+        for _, choice in ipairs(spec.choices) do more[#more + 1] = tostring(choice[2]) end
+        local tip = spec.tip or page[(spec.page or "") .. "Tip"]
+        if spec.action then tip = function() return table.concat(I.ActionTip(key, target), " ") end end
+        if advanced.sets[key]:IsShown() then
+            Add(spec.words, tip, table.concat(more, " "), advanced.sets[key], advanced.labels[key])
+        elseif RING_ROWS[key] and advanced.sets.style:IsShown() then
+            out[#out + 1] = { name = Bare(spec.words), tip = tip, more = table.concat(more, " "), on = advanced.view,
+                at = function() return advanced.sets.style, advanced.labels.style, ns.Search.TEXT.ring end }
+        end
+    end
+    Add(TEXT.opens, TEXT.opensTip, nil, advanced.opens, advanced.opensLabel)
+    Add(TEXT.modifier, TEXT.modifierTip, table.concat(F.MODS, " "), advanced.modifier, advanced.modifierLabel)
+    Add(TEXT.soonest, TEXT.soonestTip, nil, advanced.soonest, advanced.soonest.label)
+    Add(TEXT.helpHarm, TEXT.helpHarmTip, nil, advanced.helpHarm, advanced.helpHarm.label)
+    local modes = {}
+    for i, mode in ipairs(TIP_MODES) do modes[i] = TEXT.tipModes[mode] end
+    Add(TEXT.tipHead, nil, table.concat(modes, " "), advanced.drop, advanced.head)
+    Add(TEXT.pad, TEXT.padTip, nil, advanced.pad, advanced.padLabel)
+    Add(TEXT.keysHead, nil, "keybinds", advanced.keys[1], advanced.keysHead)
+    Add(TEXT.listed, TEXT.listedTip, nil, advanced.scope, advanced.listLabel)
+    Add(TEXT.delete, TEXT.deleteTip, nil, advanced.delete)
+    return out
+end
+function I.BuildTop()
+    local button = CreateFrame("Button", nil, advanced, "UIPanelButtonTemplate")
+    button:SetText(TEXT.resetAll)
+    button:SetSize(math.max(90, (button:GetTextWidth() or 0) + 30), TOP_BUTTON)
+    button:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, 0)
+    button:SetScript("OnClick", AskReset)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(TEXT.resetAll)
+        GameTooltip:AddLine(TEXT.resetAllTip, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    advanced.resetAll = button
+    advanced.finder = ns.Search.Window(advanced, advanced.view, Findable)
+    -- nothing typed is kept for the next flyout, or for this side the next time it is up
+    advanced:HookScript("OnHide", advanced.finder.Clear)
+end
+
 -- Window backdrop opacity: profile setting, 95% by default, 50% at least (the template has 80%).
 I.OPACITY, I.OPACITY_LOW = 0.95, 0.5
 function I.Opacity()
@@ -2072,7 +2160,7 @@ local function Build()
     advanced:SetSize(TIP_W, GRID_H)
     advanced:Hide()
     advanced.only = advanced:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    advanced.only:SetPoint("TOPLEFT")
+    advanced.only:SetPoint("TOPLEFT", advanced, "TOPLEFT", 0, -TOP_H)
     advanced.only:SetWidth(TIP_W)
     advanced.only:SetJustifyH("LEFT")
     advanced.only:SetTextColor(RED_R, RED_G, RED_B)
@@ -2082,6 +2170,7 @@ local function Build()
     advanced.view:SetPoint("BOTTOMRIGHT", advanced, "BOTTOMRIGHT")
     advanced.content = ns.OptionsScroller(advanced.view)
     BuildParts(advanced.content)
+    I.BuildTop()
     advanced.Fill = Parts
     I.popup, I.own, I.reset, I.search = popup, own, reset, search
     I.tabs, I.advanced, I.tipBox = tabs, advanced, tipBox
