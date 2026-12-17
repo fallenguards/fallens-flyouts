@@ -320,6 +320,19 @@ local BIND = [[
             owner:SetBindingClick(true, owner:GetAttribute("akey" .. otherkey), other:GetName(), "k" .. otherkey)
         end
     end
+    -- a flyout's keys with Ctrl, Alt or Shift held, where that is set to do something of its own (F.KeyMod): before
+    -- every flyout's own keys, which win over them
+    for f = 1, owner:GetAttribute("units") or 0 do
+        for i = 1, (owner:GetAttribute("okeys" .. f) or 0) > 0 and owner:GetAttribute("mokeys" .. f) or 0 do
+            local at = f .. "_" .. i
+            local key = owner:GetAttribute("mokey" .. at)
+            local caster = owner:GetAttribute("mocast" .. at) and owner:GetAttribute("mcaster" .. f)
+            if not (layer and layers:GetAttribute("lkey" .. layer .. "_" .. key)) then
+                owner:SetBindingClick(true, key, caster or owner:GetAttribute("opener" .. f),
+                    caster and "LeftButton" or owner:GetAttribute("mobtn" .. at))
+            end
+        end
+    end
     for f = 1, owner:GetAttribute("units") or 0 do
         local name = owner:GetAttribute("opener" .. f)
         -- a flyout whose key casts its icons in turn: its keys click the button that casts them (Core/Order.lua)
@@ -407,8 +420,9 @@ local OPENER_WRAP = [[
         if button ~= "tap" then held = mine else held = nil end
         -- (for the light on the icon pointed at while it is held, F.AimLook)
         owner:SetAttribute("aimheld", held == mine and owner:GetAttribute("aim" .. mine) and mine or nil)
-        local at = strmatch(button, "^own(%d+)$")
-        own = at and owner:GetAttribute("okey" .. mine .. "_" .. at) or nil
+        local at, with = strmatch(button, "^own(%d+)$"), strmatch(button, "^mod(%d+)$")
+        own = (at and owner:GetAttribute("okey" .. mine .. "_" .. at))
+            or (with and owner:GetAttribute("mokey" .. mine .. "_" .. with)) or nil
     else
         held, own = nil, nil
     end
@@ -458,20 +472,21 @@ local HOST_WRAP = [[
     -- right and the middle mouse button each have their own, "open", "cast", "win" or "none".
     -- As shipped the right opens its window (the addon's own code, HostClicked) and the other two the flyout. Any
     -- other click opens the flyout, as a click on the game's own flyout button does.
-    local does = "open"
+    local does, which = "open", nil
     if button == "LeftButton" then
-        does = owner:GetAttribute("clkleft" .. mine) or "open"
+        which = "clkleft"
     elseif button == "RightButton" then
-        does = owner:GetAttribute("clkright" .. mine) or "win"
+        which = "clkright"
     elseif button == "MiddleButton" then
-        does = owner:GetAttribute("clkmiddle" .. mine) or "open"
+        which = "clkmiddle"
     end
-    -- With Ctrl, Alt or Shift held, what a click with that key is set to do, on whichever of the three mouse buttons:
-    -- the first of them held that has a word of its own (none: the click does what it does alone).
-    if button == "LeftButton" or button == "RightButton" or button == "MiddleButton" then
-        local over = (IsControlKeyDown() and owner:GetAttribute("clkctrl" .. mine))
-            or (IsAltKeyDown() and owner:GetAttribute("clkalt" .. mine))
-            or (IsShiftKeyDown() and owner:GetAttribute("clkshift" .. mine))
+    if which then
+        does = owner:GetAttribute(which .. mine) or does
+        -- With Ctrl, Alt or Shift held, what this button with that key is set to do: the first of them held that has a
+        -- word of its own (none: what it does alone).
+        local over = (IsControlKeyDown() and owner:GetAttribute(which .. "ctrl" .. mine))
+            or (IsAltKeyDown() and owner:GetAttribute(which .. "alt" .. mine))
+            or (IsShiftKeyDown() and owner:GetAttribute(which .. "shift" .. mine))
         if over then does = over end
     end
     -- Cast, through "ffcast" for any modifier ("*"): a macro run by this click, else the /click of the flyout's
@@ -566,6 +581,26 @@ local HOME = [[
                 owner:SetAttribute("obtn" .. mine .. "_" .. i, how)
             end
             owner:SetAttribute("okeys" .. mine, keys)
+            -- and each with Ctrl, Alt or Shift, as F.WithMod puts them together
+            local count = 0
+            for m = 1, owner:GetAttribute("kmods" .. mine) or 0 do
+                local mod = owner:GetAttribute("kmod" .. mine .. "_" .. m)
+                for i = 1, keys do
+                    local key = owner:GetAttribute("bkey-" .. name .. "_" .. i)
+                    local had = strmatch(key, "^(.*%-).") or ""
+                    local plain = strmatch(key, "^.*%-(.+)$") or key
+                    if not strmatch(had, mod) and not strmatch(had, "META") then
+                        count = count + 1
+                        local at = mine .. "_" .. count
+                        owner:SetAttribute("mokey" .. at, ((mod == "ALT" or strmatch(had, "ALT")) and "ALT-" or "")
+                            .. ((mod == "CTRL" or strmatch(had, "CTRL")) and "CTRL-" or "")
+                            .. ((mod == "SHIFT" or strmatch(had, "SHIFT")) and "SHIFT-" or "") .. plain)
+                        owner:SetAttribute("mocast" .. at, owner:GetAttribute("kmodcast" .. mine .. "_" .. m))
+                        owner:SetAttribute("mobtn" .. at, "mod" .. count)
+                    end
+                end
+            end
+            owner:SetAttribute("mokeys" .. mine, count)
 ]]
 -- The flyout `mine`, hung by a drop or a click in a fight (DROP_AFTER, CLICK_AFTER) on button `name` showing `slot`,
 -- which holds `kind`/`id`: on a bar addon's button that turns its own pages (F.SPAGE) it is kept to that slot, as one
@@ -3596,6 +3631,19 @@ local function OpenKeys(unit)
     return keys
 end
 
+-- A key with Ctrl, Alt or Shift held too, as the game names it; nil where it has that one already
+function F.WithMod(key, mod)
+    local had, plain = key:match("^(.*%-)(.+)$")
+    if not had then had, plain = "", key end
+    mod = mod:upper()
+    if had:find(mod, 1, true) or had:find("META", 1, true) then return nil end
+    local out = ""
+    for _, one in ipairs({ "ALT", "CTRL", "SHIFT" }) do
+        if one == mod or had:find(one, 1, true) then out = out .. one .. "-" end
+    end
+    return out .. plain
+end
+
 -- What the secure code has to know of every bar button, should a flyout's ability be dropped on it
 -- in a fight: its slot, and its keys. Written only where it changed, and the keys read only when the
 -- key map did. Each button's drop is wrapped once, and its click, which opens whatever flyout the
@@ -3707,6 +3755,24 @@ local function Rebind()
             local mod = key:match("^(.*%-).")
             if mod then mods[mod] = true end
         end
+        -- its keys with Ctrl, Alt or Shift held, each set to do something of its own (F.KeyMod)
+        local modded, kinds = {}, 0
+        for _, mod in ipairs(F.MODS) do
+            local does = F.KeyMod(unit.flyout, mod)
+            if does ~= "same" then
+                kinds = kinds + 1
+                root:SetAttribute("kmod" .. f .. "_" .. kinds, mod:upper())
+                root:SetAttribute("kmodcast" .. f .. "_" .. kinds, does == "cast" or nil)
+                for _, key in ipairs(wake or unit.keys) do
+                    local with = F.WithMod(key, mod)
+                    if with then
+                        modded[#modded + 1] = { key = with, cast = does == "cast" }
+                        if does == "open" then mods[with:match("^(.*%-).")] = true end
+                    end
+                end
+            end
+        end
+        root:SetAttribute("kmods" .. f, kinds)
         for mod in pairs(mods) do
             for i, pick in ipairs(unit.picks) do
                 for _, base in ipairs(bound and { pick.key, pick.pad } or { pick.pad }) do
@@ -3764,9 +3830,31 @@ local function Rebind()
             local caster = root:GetAttribute("caster" .. f)
             SetOverrideBindingClick(root, true, key, caster or (OPENER .. f), caster and "LeftButton" or how)
         end
+        for i, one in ipairs(modded) do
+            root:SetAttribute("mokey" .. f .. "_" .. i, one.key)
+            root:SetAttribute("mocast" .. f .. "_" .. i, one.cast or nil)
+            root:SetAttribute("mobtn" .. f .. "_" .. i, "mod" .. i)
+        end
+        root:SetAttribute("mokeys" .. f, #modded)
         root:SetAttribute("pkeys" .. f, listed)
         root:SetAttribute("okeys" .. f, #unit.keys)
         Labels(unit)
+    end
+    -- those keys, but none that is some flyout's own (BIND has the same order)
+    local owned = {}
+    for f = 1, used do
+        for _, key in ipairs(units[f].keys) do owned[key] = true end
+    end
+    for f = 1, used do
+        for i = 1, #units[f].keys > 0 and root:GetAttribute("mokeys" .. f) or 0 do
+            local at = f .. "_" .. i
+            local key = root:GetAttribute("mokey" .. at)
+            local caster = root:GetAttribute("mocast" .. at) and root:GetAttribute("mcaster" .. f)
+            if not owned[key] then
+                SetOverrideBindingClick(root, true, key, caster or (OPENER .. f),
+                    caster and "LeftButton" or root:GetAttribute("mobtn" .. at))
+            end
+        end
     end
     Reach()
     menuKeys = Binds.State()
@@ -5107,10 +5195,14 @@ function F.Wrapped(name) return wrapped[name] == true end
 -- Per-flyout settings (`sets`), from the icon window's Advanced side; none set means the profile's.
 -- On or off: hover, twice, away, other, keys, hide, ranks, keep, bind; close seconds (0 never), size, back.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickLeft",
-    "clickRight", "clickMiddle", "clickCtrl", "clickAlt", "clickShift", "wheel", "keyShown", "keep", "bind", "style",
-    "ring", "ringShut", "ringMark", "indicator", "hub", "hints", "spread" }
--- (keyShown: its keys are bound afresh, to the button that casts or to its arrow; bind: its icons' keys)
+    "clickRight", "clickMiddle", "clickLeftCtrl", "clickLeftAlt", "clickLeftShift", "clickRightCtrl", "clickRightAlt",
+    "clickRightShift", "clickMiddleCtrl", "clickMiddleAlt", "clickMiddleShift", "keyCtrl", "keyAlt", "keyShift",
+    "wheel", "keyShown", "keep", "bind", "style", "ring", "ringShut", "ringMark", "indicator", "hub", "hints",
+    "spread" }
+-- (keyShown and keyCtrl, keyAlt, keyShift: its keys are bound afresh, to the button that casts or to its arrow; bind:
+-- its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
+    keyCtrl = true, keyAlt = true, keyShift = true,
     ring = true, ringMark = true, indicator = true, hub = true, spread = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
@@ -5140,13 +5232,13 @@ function F.SetsLay(unit)
     root:SetAttribute("other" .. f, F.Other(flyout) or nil)
     root:SetAttribute("hover" .. f, F.Hover(flyout) or nil)
     root:SetAttribute("keep" .. f, F.Keep(flyout) or nil)
-    root:SetAttribute("clkleft" .. f, F.Click(flyout, "clickLeft"))
-    root:SetAttribute("clkright" .. f, F.Click(flyout, "clickRight"))
-    root:SetAttribute("clkmiddle" .. f, F.Click(flyout, "clickMiddle"))
-    -- a click with a key held: told only where it is not what the click does alone
-    for key, told in pairs({ clickCtrl = "clkctrl", clickAlt = "clkalt", clickShift = "clkshift" }) do
-        local does = F.Click(flyout, key)
-        root:SetAttribute(told .. f, does ~= "same" and does or nil)
+    for key, told in pairs({ clickLeft = "clkleft", clickRight = "clkright", clickMiddle = "clkmiddle" }) do
+        root:SetAttribute(told .. f, F.Click(flyout, key))
+        -- with a key held: told only where it is not what the click does alone
+        for _, mod in ipairs(F.MODS) do
+            local does = F.Click(flyout, key .. mod)
+            root:SetAttribute(told .. mod:lower() .. f, does ~= "same" and does or nil)
+        end
     end
     root:SetAttribute("showslast" .. f, F.ShowsLast(flyout) or nil)
     root:SetAttribute("autoclose" .. f, wait and wait * 10 or nil)
@@ -5862,14 +5954,26 @@ function F.SetOther(on)
     return true
 end
 -- Bar button clicks per mouse button: "open", "cast", "win" or "none" (defaults in P.CLICK_DOES).
--- Ctrl, Alt, Shift (F.HELD) override any button, or "same"; with several held, the first in that order.
+-- Each with Ctrl, Alt or Shift held (F.MODS) has its own (clickLeftShift, ...), or "same"; with several held, the
+-- first in that order.
 F.CLICK_KEYS = P.CLICK_DOES
 F.CLICK_BUTTONS = { LeftButton = "clickLeft", RightButton = "clickRight", MiddleButton = "clickMiddle" }
 F.CLICK_DOES = { open = true, cast = true, win = true, none = true }
-F.HELD = { "clickCtrl", "clickAlt", "clickShift" }
-F.HELD_DOWN = { clickCtrl = IsControlKeyDown, clickAlt = IsAltKeyDown, clickShift = IsShiftKeyDown }
+F.MODS = { "Ctrl", "Alt", "Shift" }
+F.MOD_DOWN = { Ctrl = IsControlKeyDown, Alt = IsAltKeyDown, Shift = IsShiftKeyDown }
+-- each setting for a key held: which key, and the setting without it
+F.MOD_OF, F.MOD_BASE = {}, {}
+for _, mod in ipairs(F.MODS) do
+    for key in pairs(F.CLICK_KEYS) do F.MOD_OF[key .. mod], F.MOD_BASE[key .. mod] = mod, key end
+    F.MOD_OF["key" .. mod], F.MOD_BASE["key" .. mod] = mod, "keyShown"
+end
+-- a row's setting with a key held (nil: none)
+function F.ModKey(key, mod)
+    if not mod then return key end
+    return (key == "keyShown" and "key" or key) .. mod
+end
 function F.Click(flyout, key)
-    local held = F.HELD_DOWN[key] ~= nil
+    local held = F.MOD_OF[key] ~= nil
     local function Fits(value) return F.CLICK_DOES[value] or (held and value == "same") end
     local own = F.Own(flyout, key)
     if Fits(own) then return own end
@@ -5881,7 +5985,7 @@ end
 function F.SetClick(key, value)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
-    local held = F.HELD_DOWN[key] ~= nil
+    local held = F.MOD_OF[key] ~= nil
     local shipped = held and "same" or F.CLICK_KEYS[key]
     if not (data and shipped and (F.CLICK_DOES[value] or (held and value == "same"))) then return false end
     data[key] = value ~= shipped and value or nil
@@ -5894,8 +5998,8 @@ function F.ClickDoes(flyout, button)
     local key = F.CLICK_BUTTONS[button]
     if not key then return "open" end
     local does = F.Click(flyout, key)
-    for _, held in ipairs(F.HELD) do
-        local over = F.HELD_DOWN[held]() and F.Click(flyout, held) or "same"
+    for _, mod in ipairs(F.MODS) do
+        local over = F.MOD_DOWN[mod]() and F.Click(flyout, key .. mod) or "same"
         if over ~= "same" then
             does = over
             break
@@ -5903,6 +6007,49 @@ function F.ClickDoes(flyout, button)
     end
     if does == "none" then return nil end
     return does
+end
+-- What a flyout's keybind does with Ctrl, Alt or Shift held: "open" the flyout, "cast" what its button shows (the next
+-- in turn of one that casts so), or "same", as shipped: nothing of the addon's, the combination is whatever it is
+-- bound to. Its own word, else the profile's.
+F.KEY_MOD_DOES = { open = true, cast = true, same = true }
+function F.KeyMod(flyout, mod)
+    local own = F.Own(flyout, "key" .. mod)
+    if F.KEY_MOD_DOES[own] then return own end
+    local data = P.Data()
+    local set = data and data["key" .. mod]
+    return F.KEY_MOD_DOES[set] and set or "same"
+end
+function F.SetKeyMod(mod, value)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not (data and F.MOD_DOWN[mod] and F.KEY_MOD_DOES[value]) then return false end
+    data["key" .. mod] = value ~= "same" and value or nil
+    F.Apply()
+    return true
+end
+-- whether a key held with its keybind casts
+function F.KeyModCasts(flyout)
+    for _, mod in ipairs(F.MODS) do
+        if F.KeyMod(flyout, mod) == "cast" then return true end
+    end
+    return false
+end
+-- Whether anything opens a flyout (nil: one by the settings for every flyout): its keybind, alone or with a key held,
+-- a click on its button, the mouse on it, or the mark on its button, unless that is hidden. `pad`: its keybind alone.
+function F.CanOpen(flyout, pad)
+    if F.KeyAction(flyout) == "open" and not (flyout and F.HelpHarm(flyout)) then return true end
+    for _, mod in ipairs(F.MODS) do
+        if F.KeyMod(flyout, mod) == "open" then return true end
+    end
+    if pad then return false end
+    for key in pairs(F.CLICK_KEYS) do
+        if F.Click(flyout, key) == "open" then return true end
+        for _, mod in ipairs(F.MODS) do
+            if F.Click(flyout, key .. mod) == "open" then return true end
+        end
+    end
+    if F.Hover(flyout) then return true end
+    return F.Indicator(flyout) ~= "hidden"
 end
 -- Mouse wheel on a show-last flyout's button cycles the shown icon without opening it.
 -- Profile setting, off; while on, the wheel skips the camera there. Not for in-turn or help/harm flyouts.

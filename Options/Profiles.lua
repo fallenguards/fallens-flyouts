@@ -850,6 +850,16 @@ do
         Note(not F.Ranked(), "spell ranks in order: off")
         Note(F.Twice(), "press a flyout's key again for the last one used: on")
         Note(F.ShowLast(), "show the last used ability on its button: on")
+        Note(F.KeyAction() ~= "open", "keybind action: " .. F.KeyAction())
+        for _, key in ipairs({ "clickLeft", "clickRight", "clickMiddle" }) do
+            Note(F.Click(nil, key) ~= F.CLICK_KEYS[key], key .. ": " .. F.Click(nil, key))
+        end
+        for _, mod in ipairs(F.MODS) do
+            Note(F.KeyMod(nil, mod) ~= "same", "keybind with " .. mod .. ": " .. F.KeyMod(nil, mod))
+            for _, key in ipairs({ "clickLeft", "clickRight", "clickMiddle" }) do
+                Note(F.Click(nil, key .. mod) ~= "same", key .. " with " .. mod .. ": " .. F.Click(nil, key .. mod))
+            end
+        end
         Note(F.Away(), "click elsewhere to shut a flyout: on")
         Note(F.Other(), "press another ability's key to shut a flyout: on")
         Note(F.Hover(), "open a flyout on mouseover: " .. (F.Hover() == true and "on" or ("with " .. tostring(F.Hover())

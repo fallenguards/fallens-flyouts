@@ -179,6 +179,7 @@ local function Flyout(flyout)
     end
     -- a code made by 1.6.0: its clicks, read into each mouse button's own (Core/Profiles.lua, P.ClicksNew)
     if out.sets and P.ClicksNew(out.sets, {}) and next(out.sets) == nil then out.sets = nil end
+    P.ClicksSplit(out.sets)
     return out
 end
 

@@ -4,7 +4,7 @@ local _, ns = ...
 -- luacheck: read globals ValidIconSelectorCursorTypes C_XMLUtil
 -- luacheck: read globals IconDataProviderMixin IconDataProviderExtraType CreateAndInitFromMixin GenerateClosure
 -- luacheck: read globals C_SpellBook C_Spell C_Item C_Container GetNumMacros GetMacroInfo NUM_BAG_SLOTS GameTooltip
--- luacheck: read globals hooksecurefunc geterrorhandler GetCursorInfo C_Timer StaticPopup_Show CANCEL
+-- luacheck: read globals GetModifiedClick hooksecurefunc geterrorhandler GetCursorInfo C_Timer StaticPopup_Show CANCEL
 -- luacheck: globals FallensFlyouts_TooltipHint StaticPopupDialogs
 
 -- The game's own icon window, for the icon a flyout shows on its bar button.
@@ -69,36 +69,42 @@ local TEXT = {
     -- what one of them does
     doesOpen = "Opens the flyout",
     doesCast = "Casts the ability shown",
-    doesWin = "Opens its window",
+    doesWin = "Opens the editor",
     doesNone = "Does nothing",
-    -- Ctrl, Alt and Shift clicks (F.HELD) in one row: its drop down lists the keys, each with its own menu.
-    held = "Modifier-click actions:",
-    heldName = "Modifier-click actions",
-    -- The flyout window gives each key its own row: a controller can't step inside one nested menu.
-    -- The settings page keeps one row for the three.
-    clickCtrl = "Ctrl-click action:",
-    clickAlt = "Alt-click action:",
-    clickShift = "Shift-click action:",
-    clickCtrlName = "Ctrl-click action",
-    clickAltName = "Alt-click action",
-    clickShiftName = "Shift-click action",
-    heldKeys = { clickCtrl = "Ctrl + click", clickAlt = "Alt + click", clickShift = "Shift + click" },
-    heldShort = { clickCtrl = "Ctrl", clickAlt = "Alt", clickShift = "Shift" },
-    doesSame = "Same as the click alone",
-    -- what its drop down reads with one of them set: the key, and what a click with it does
-    heldOne = "%s: %s",
+    -- A keybind or a click with Ctrl, Alt or Shift held: "Modifier" picks which the rows under it are for.
+    modifier = "Modifier:",
+    modifierName = "Modifier",
+    modifierTip = "The keybind and click rows under it are for this key held down with them.",
+    mods = { Ctrl = "Ctrl", Alt = "Alt", Shift = "Shift" },
+    modSet = "%s (in use)",
+    modRow = "%s + %s",
+    modClick = "%s-%s",
+    -- a keybind with a key held
+    keySame = "Not used",
+    keyModOpenTip = "Pressing a flyout's keybind with %s held opens the flyout.",
+    keyModCastTip = "Pressing a flyout's keybind with %s held casts the ability its bar button shows.",
+    keyModTakes = "The flyout has that key combination, over anything else it is bound to.",
+    keyModSameTip = "A flyout's keybind with %s held is not the flyout's: it does what it is bound to.",
+    selfCast = "%s is the game's Self Cast key, so this casts on you.",
+    focusCast = "%s is the game's Focus Cast key, so this casts at your focus.",
+    -- under the rows, in red
+    noOpen = "Nothing opens a flyout now. Set its keybind or a click to \"Opens the flyout\".",
+    noOpenPad = "With a controller, only its keybind opens a flyout. Set it, alone or with a modifier, to \"Opens the "
+        .. "flyout\".",
+    noWin = "No click is set to \"Opens the editor\". To edit a flyout, right-click it on \"Your Flyouts\" (/ff).",
+    doesSame = "Same as without",
     -- Tooltip text for the choice a row has now (I.ActionTip), one line each.
     clickBy = { clickLeft = "Left-clicking a flyout's bar button", clickRight = "Right-clicking a flyout's bar button",
-        clickMiddle = "Middle-clicking a flyout's bar button", clickCtrl = "Ctrl-clicking a flyout's bar button",
-        clickAlt = "Alt-clicking a flyout's bar button", clickShift = "Shift-clicking a flyout's bar button" },
+        clickMiddle = "Middle-clicking a flyout's bar button" },
+    clickByMod = { clickLeft = "left-clicking a flyout's bar button",
+        clickRight = "right-clicking a flyout's bar button", clickMiddle = "middle-clicking a flyout's bar button" },
     doesTip = { open = "%s opens the flyout.", cast = "%s casts the ability it shows, without opening the flyout.",
-        win = "%s opens the flyout's window, where its icon, name, and own settings are set.",
+        win = "%s opens the editor, where its icon, name, and own settings are set.",
         none = "%s does nothing.", same = "%s does the same as the click alone." },
     keyOpenTip = "Pressing a flyout's keybind opens the flyout.",
     keyCastTip = "Pressing a flyout's keybind casts the ability its bar button shows, without opening the flyout.",
     doesTurn = "Casts its icons in turn",
     keyTurnTip = "Each press of a flyout's keybind casts its next icon instead of opening it, as /castsequence does.",
-    heldNoneTip = "Clicking a flyout's bar button with Ctrl, Alt, or Shift held does the same as the click alone.",
     heldOrder = "With more than one held, Ctrl goes before Alt, and Alt before Shift.",
     wheelName = "Mouse wheel action",
     wheelOnTip = "Scrolling on a flyout's bar button changes the ability it shows to the next one in the flyout, or "
@@ -177,10 +183,8 @@ local TEXT = {
     styleAt = "\"Flyout style\"",
     ringAt = "\"Ring style\"",
     -- Click names for I.WinClick: as an order ("Right-click to...") and as a doing ("by right-clicking...").
-    clickNames = { clickLeft = "Left-click", clickRight = "Right-click", clickMiddle = "Middle-click",
-        clickCtrl = "Ctrl-click", clickAlt = "Alt-click", clickShift = "Shift-click" },
-    clickDoing = { clickLeft = "left-clicking", clickRight = "right-clicking", clickMiddle = "middle-clicking",
-        clickCtrl = "Ctrl-clicking", clickAlt = "Alt-clicking", clickShift = "Shift-clicking" },
+    clickNames = { clickLeft = "Left-click", clickRight = "Right-click", clickMiddle = "Middle-click" },
+    clickDoing = { clickLeft = "left-clicking", clickRight = "right-clicking", clickMiddle = "middle-clicking" },
     opens = "Direction:",
     -- Followed by the grip icon's picture (I.GripMark).
     opensNote = "Or drag the icon that shows past the end of the open flyout.",
@@ -202,8 +206,8 @@ local TEXT = {
     keepShuts = "Shuts it",
     keepOpen = "Keeps it open",
     -- open but for one click that shuts it all the same (issue 8)
-    keepRight = "Keeps it open, a right-click shuts it",
-    keepLeft = "Keeps it open, a left-click shuts it",
+    keepRight = "Open, a right-click shuts it",
+    keepLeft = "Open, a left-click shuts it",
     bind = "Automatic keybinds:",
     -- why its icons' keys are out of use (KeysFill)
     keysOff = "Off while \"Automatic keybinds\" is off for this flyout.",
@@ -299,7 +303,9 @@ local TIP_MODES, TIP_DROP, TIP_BOX_H = { "ability", "name", "text" }, 190, 60
 -- heading's height to the first row under it, and the room over a heading after a part; a row's height; a drop down's
 -- width and height (WowStyle1DropdownTemplate's); the room between a row's words and its drop down.
 local CONTENT_W, HEAD_H, HEAD_ABOVE, ROW_H = TIP_W - 24, 18, 8, 27
-local DROP_W, DROP_H, LABEL_GAP = 240, 24, 8
+local DROP_W, DROP_H, LABEL_GAP = 220, 24, 8
+-- the room under the red line of the keybind's and clicks' rows
+local WARN_GAP = 6
 -- how far right of the indicator's drop down its sample button stands, and the smallest it is drawn
 local SAMPLE_OUT, SAMPLE_LEAST = 12, 24
 -- the line over the icons of a flyout whose keybind casts: under the name box, clear of the list of kinds
@@ -761,12 +767,23 @@ for s = 1, F.WAIT_HIGH or 5 do SECONDS[#SECONDS + 1] = { s, TEXT.seconds:format(
 local function ClickChoices()
     return { { "open", TEXT.doesOpen }, { "cast", TEXT.doesCast }, { "win", TEXT.doesWin }, { "none", TEXT.doesNone } }
 end
+-- A click by its setting's key, as a name ("Right-click", "Shift-right-click") and as the doing of it
+local function ClickName(key, doing)
+    local base = F.MOD_BASE[key] or key
+    local words = (doing and TEXT.clickDoing or TEXT.clickNames)[base]
+    local mod = F.MOD_OF[key]
+    if not mod then return words end
+    return TEXT.modClick:format(TEXT.mods[mod], words:sub(1, 1):lower() .. words:sub(2))
+end
 -- The click that opens a flyout's window (nil: by the settings for every flyout), by its name ("Right-click"), its
 -- setting's key, and the doing of it ("right-clicking"): the right mouse button where it does, else the left, else
--- the middle, else a click with Ctrl, Alt or Shift held where one is set to; nil where no click does.
+-- the middle, else one of them with Ctrl, Alt or Shift held; nil where no click does.
 local function WinClick(flyout)
-    for _, key in ipairs({ "clickRight", "clickLeft", "clickMiddle", "clickCtrl", "clickAlt", "clickShift" }) do
-        if F.Click(flyout, key) == "win" then return TEXT.clickNames[key], key, TEXT.clickDoing[key] end
+    for m = 0, #F.MODS do
+        for _, base in ipairs({ "clickRight", "clickLeft", "clickMiddle" }) do
+            local key = F.ModKey(base, F.MODS[m])
+            if F.Click(flyout, key) == "win" then return ClickName(key), key, ClickName(key, true) end
+        end
     end
     return nil
 end
@@ -776,25 +793,41 @@ local function HeldChoices()
     for _, choice in ipairs(ClickChoices()) do out[#out + 1] = choice end
     return out
 end
-local function DoesName(does)
-    for _, choice in ipairs(HeldChoices()) do
-        if choice[1] == does then return choice[2] end
-    end
-    return tostring(does)
+-- and a keybind with one held
+local function KeyHeldChoices()
+    return { { "same", TEXT.keySame }, { "open", TEXT.doesOpen }, { "cast", TEXT.doesCast } }
 end
--- What the three keys come to for a flyout (nil: the setting for every flyout), as their row's drop down reads it:
--- "None" with each as the click alone; with one set, its key and what a click with it does; with more, their keys.
-local function HeldText(flyout)
-    local keys, does = {}, nil
-    for _, key in ipairs(F.HELD) do
-        local now = F.Click(flyout, key)
-        if now ~= "same" then keys[#keys + 1], does = TEXT.heldShort[key], now end
+-- The choices of "Modifier": none, then Shift, Ctrl and Alt, each said to be in use where something is set for it
+local function ModChoices(flyout)
+    local out = { { false, TEXT.none } }
+    for _, mod in ipairs({ "Shift", "Ctrl", "Alt" }) do
+        local used = F.KeyMod(flyout, mod) ~= "same"
+        for key in pairs(F.CLICK_KEYS) do used = used or F.Click(flyout, key .. mod) ~= "same" end
+        out[#out + 1] = { mod, used and TEXT.modSet:format(TEXT.mods[mod]) or TEXT.mods[mod] }
     end
-    if #keys == 0 then return TEXT.none end
-    if #keys == 1 then return TEXT.heldOne:format(keys[1], DoesName(does)) end
-    return table.concat(keys, ", ")
+    return out
 end
-I.ClickChoices, I.WinClick, I.HeldChoices, I.HeldText = ClickChoices, WinClick, HeldChoices, HeldText
+-- a row's words, for the setting it is of now
+local function RowWords(key, name)
+    local base = F.MOD_BASE[key] or key
+    local words = TEXT[name and base .. "Name" or base]
+    local mod = F.MOD_OF[key]
+    return mod and TEXT.modRow:format(TEXT.mods[mod], words) or words
+end
+I.ClickChoices, I.WinClick, I.HeldChoices, I.KeyHeldChoices = ClickChoices, WinClick, HeldChoices, KeyHeldChoices
+I.ModChoices, I.RowWords = ModChoices, RowWords
+-- What stands in red under those rows: nothing opens a flyout (with a controller, its keybind alone can), or no click
+-- opens a flyout's window. nil with both seen to.
+function I.ClicksWarn(flyout)
+    local out = {}
+    if not F.CanOpen(flyout) then
+        out[#out + 1] = TEXT.noOpen
+    elseif F.PadInUse() and not F.CanOpen(flyout, true) then
+        out[#out + 1] = TEXT.noOpenPad
+    end
+    if not WinClick(flyout) then out[#out + 1] = TEXT.noWin end
+    return #out > 0 and table.concat(out, "\n") or nil
+end
 -- The lines of a row's tooltip that say what its choice does now, for `flyout` (nil: the setting for every flyout):
 -- what its keybind, a click of a mouse button, a click with a key held (each key set to something of its own) or the
 -- mouse wheel does on a flyout's bar button. The same in a flyout's window, on the General page and in the
@@ -812,21 +845,28 @@ function I.ActionTip(key, flyout)
     if key == "spread" then return { TEXT.spreadTip } end
     if key == "indicator" then return { TEXT.indicatorTip } end
     if key == "wheel" then return { F.Wheel(flyout) and TEXT.wheelOnTip or TEXT.wheelOffTip } end
-    if key == "held" then
-        local out = {}
-        -- (a key whose click does as the click alone is left out: the three rows of a flyout's window say that each)
-        for _, one in ipairs(F.HELD) do
-            local does = F.Click(flyout, one)
-            local line = does ~= "same" and TEXT.doesTip[does]
-            if line then out[#out + 1] = line:format(TEXT.clickBy[one]) end
-        end
-        if #out == 0 then return { TEXT.heldNoneTip } end
-        if #out > 1 then out[#out + 1] = TEXT.heldOrder end
-        return out
+    if key == "modifier" then return { TEXT.modifierTip } end
+    local mod, base = F.MOD_OF[key], F.MOD_BASE[key]
+    if not mod then
+        local line, by = TEXT.doesTip[F.Click(flyout, key)], TEXT.clickBy[key]
+        return line and by and { line:format(by) } or {}
     end
-    local line, by = TEXT.doesTip[F.Click(flyout, key)], TEXT.clickBy[key]
-    if line and by then return { line:format(by) } end
-    return {}
+    -- with a key held: what it does, and where that key is the game's own for a cast, whom it casts on
+    local held, out = TEXT.mods[mod], {}
+    local does = base == "keyShown" and F.KeyMod(flyout, mod) or F.Click(flyout, key)
+    if base == "keyShown" then
+        out[1] = (does == "open" and TEXT.keyModOpenTip or does == "cast" and TEXT.keyModCastTip or TEXT.keyModSameTip)
+            :format(held)
+        if does ~= "same" then out[2] = TEXT.keyModTakes end
+    else
+        out[1] = TEXT.doesTip[does]:format(TEXT.modClick:format(held, TEXT.clickByMod[base]))
+        if does ~= "same" then out[2] = TEXT.heldOrder end
+    end
+    if does == "cast" and GetModifiedClick then
+        if GetModifiedClick("SELFCAST") == mod:upper() then out[#out + 1] = TEXT.selfCast:format(held) end
+        if GetModifiedClick("FOCUSCAST") == mod:upper() then out[#out + 1] = TEXT.focusCast:format(held) end
+    end
+    return out
 end
 -- choices by their names in a list, each with its words
 local function OfList(keys, words)
@@ -840,9 +880,9 @@ function I.MarkChoices()
     for _, spot in ipairs(ns.Art.MARK_ORDER) do out[#out + 1] = { spot, TEXT.ringMarks[spot] } end
     return out
 end
-local function ClickSpec(key, row, choices)
-    return { key = key, part = 4, row = row, words = TEXT[key], choices = choices or ClickChoices(),
-        name = TEXT[key .. "Name"], action = true, at = TEXT.clicksAt,
+local function ClickSpec(key, row)
+    return { key = key, part = 4, row = row, words = RowWords(key), choices = F.MOD_OF[key] and HeldChoices()
+        or ClickChoices(), name = RowWords(key, true), action = true, at = TEXT.clicksAt,
         every = function() return F.Click(nil, key) end }
 end
 local SET_SPECS = {
@@ -881,10 +921,7 @@ local SET_SPECS = {
     ClickSpec("clickLeft", 2),
     ClickSpec("clickRight", 3),
     ClickSpec("clickMiddle", 4),
-    ClickSpec("clickCtrl", 5, HeldChoices()),
-    ClickSpec("clickAlt", 6, HeldChoices()),
-    ClickSpec("clickShift", 7, HeldChoices()),
-    { key = "wheel", part = 4, row = 8, words = TEXT.wheel, choices = Choices(TEXT.wheelOn, TEXT.wheelOff),
+    { key = "wheel", part = 4, row = 5, words = TEXT.wheel, choices = Choices(TEXT.wheelOn, TEXT.wheelOff),
         name = TEXT.wheelName, action = true, page = "wheel", every = function() return F.Wheel() end },
     { key = "style", part = 3, row = 9, words = TEXT.style, name = TEXT.styleName, action = true, at = TEXT.styleAt,
         choices = OfList(F.STYLES, TEXT.styles), every = function() return F.Style() end },
@@ -907,6 +944,16 @@ local SET_SPECS = {
         choices = { { true, TEXT.hintsShown }, { false, TEXT.hintsHidden } },
         every = function() return ns.Profiles.Hints() end },
 }
+-- the keybind's and the clicks' with Ctrl, Alt or Shift held: the same rows, for the one "Modifier" picks
+for _, mod in ipairs(F.MODS) do
+    local key = F.ModKey("keyShown", mod)
+    SET_SPECS[#SET_SPECS + 1] = { key = key, part = 4, row = 1, words = RowWords(key), name = RowWords(key, true),
+        action = true, choices = KeyHeldChoices(), at = TEXT.clicksAt,
+        every = function() return F.KeyMod(nil, mod) end }
+    for row, base in ipairs({ "clickLeft", "clickRight", "clickMiddle" }) do
+        SET_SPECS[#SET_SPECS + 1] = ClickSpec(F.ModKey(base, mod), row + 1)
+    end
+end
 local SPEC = {}
 for _, spec in ipairs(SET_SPECS) do SPEC[spec.key] = spec end
 I.SET_SPECS = SET_SPECS
@@ -943,6 +990,11 @@ local function SetPicked(key, value)
     end
     if not (advanced and advanced.sets) then return end
     advanced.sets[key]:GenerateMenu()
+    -- a keybind or click: what is in use of "Modifier", and the red line under the rows
+    if key == "keyShown" or F.CLICK_KEYS[key] or F.MOD_OF[key] or key == "indicator" or key == "hover" then
+        advanced.modifier:GenerateMenu()
+        if I.Lay then I.Lay() end
+    end
     -- what its keybind does picked: the rows that go by it are in or out of use at once
     if (key == "keyShown" or key == "back") and advanced.KeyBoxes then
         advanced.KeyBoxes()
@@ -1127,6 +1179,10 @@ end
 local function Lay()
     local content = advanced and advanced.content
     if not content then return end
+    -- the red line under the rows of its keybind and clicks, as high as its words
+    local warn = target and not target.kindId and I.ClicksWarn(target) or nil
+    advanced.warn:SetText(warn or "")
+    advanced.warnPart.h = warn and (advanced.warn:GetStringHeight() or 0) + WARN_GAP or 0
     local y, first = 0, true
     for _, item in ipairs(advanced.stack) do
         local shown = item.shown == nil or item.shown()
@@ -1165,6 +1221,7 @@ local function Parts()
     advanced.opens:GenerateMenu()
     advanced.pad:GenerateMenu()
     for _, drop in pairs(advanced.sets) do drop:GenerateMenu() end
+    advanced.modifier:GenerateMenu()
     advanced.scope:GenerateMenu()
     advanced.opens:SetEnabled(target ~= nil and not target.kindId and F.UnitOf(target) ~= nil)
     -- its key pressed again is nothing to a flyout whose key casts its icons in turn
@@ -1319,6 +1376,7 @@ local function OnShow(self)
     for _, tab in ipairs(tabs) do tab:SetShown(target.kindId == nil) end
     tabs[1].art:SetTexture(self.opened)
     tipBox:SetText(target.tip or "")
+    advanced.mod = false
     TipMode(F.TipMode(target))
     Parts()
     Side(1)
@@ -1564,7 +1622,7 @@ local function BuildParts(content)
         if faces then GameTooltip:AddLine(TEXT.defaultPad:format(faces), AT_GRAY, AT_GRAY, AT_GRAY, true) end
         GameTooltip:Show()
     end
-    advanced.sets, advanced.labels = {}, {}
+    advanced.sets, advanced.labels, advanced.mod = {}, {}, false
     -- `shown`: there only while it says so (Lay)
     local function Set(key, shown)
         local spec = SPEC[key]
@@ -1602,17 +1660,34 @@ local function BuildParts(content)
     advanced.opensLabel, advanced.opens = Row(TEXT.opens, FillShapes, OpensTip, function() return not Ringed() end)
 
     -- Its bar button, a row for each thing done to it and what that does: its keybind (F.KeyShown), a click of the
-    -- left, the right and the middle mouse button (F.Click), a click with Ctrl, Alt or Shift held (a row for each
-    -- key), and the mouse wheel (F.Wheel).
+    -- left, the right and the middle mouse button (F.Click), each alone or with the key "Modifier" picks held, and the
+    -- mouse wheel (F.Wheel).
     advanced.clicksHead = Head(TEXT.clicksHead)
-    Set("keyShown")
-    Set("clickLeft")
-    Set("clickRight")
-    Set("clickMiddle")
-    Set("clickCtrl")
-    Set("clickAlt")
-    Set("clickShift")
+    advanced.modifierLabel, advanced.modifier = Row(TEXT.modifier, function(_, root)
+        for _, choice in ipairs(ModChoices(target)) do
+            root:CreateRadio(choice[2], function(mod) return advanced.mod == mod end, function(mod)
+                advanced.mod = mod
+                advanced.modifier:GenerateMenu()
+                I.Lay()
+            end, choice[1])
+        end
+    end, Plain(TEXT.modifierTip))
+    for m = 0, #F.MODS do
+        local mod = F.MODS[m] or false
+        local function Picked() return advanced.mod == mod end
+        for _, base in ipairs({ "keyShown", "clickLeft", "clickRight", "clickMiddle" }) do
+            Set(F.ModKey(base, F.MODS[m]), Picked)
+        end
+    end
     Set("wheel")
+    -- in red, what those leave undone (I.ClicksWarn)
+    advanced.warn = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    advanced.warn:SetWidth(CONTENT_W)
+    advanced.warn:SetJustifyH("LEFT")
+    advanced.warn:SetTextColor(RED_R, RED_G, RED_B)
+    stack[#stack + 1] = { frame = advanced.warn, h = 0, kind = "note",
+        shown = function() return (advanced.warn:GetText() or "") ~= "" end }
+    advanced.warnPart = stack[#stack]
     -- With all its buffs up, the one ending first: a part of casting in turn.
     local soonest = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
     soonest:SetSize(ORDER_BOX, ORDER_BOX)

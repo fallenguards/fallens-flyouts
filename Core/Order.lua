@@ -743,9 +743,12 @@ function F.OrderLay(unit)
     if not root or InCombatLockdown() then return end
     local casts = F.KeyCasts(unit.flyout)
     -- its keybind casts what its button shows: the same button, told what that is at each press (SHOWN_PICK)
-    local on = (casts or F.KeyShownOn(unit.flyout)) and Caster(unit) ~= nil
+    -- (or with a key held, F.KeyMod: then its keys alone still open it)
+    local keyed = casts or F.KeyShownOn(unit.flyout)
+    local on = (keyed or F.KeyModCasts(unit.flyout)) and Caster(unit) ~= nil
     local shown = on and not casts or nil
-    root:SetAttribute("caster" .. unit.index, on and unit.caster:GetName() or nil)
+    root:SetAttribute("caster" .. unit.index, on and keyed and unit.caster:GetName() or nil)
+    root:SetAttribute("mcaster" .. unit.index, on and unit.caster:GetName() or nil)
     root:SetAttribute("keyshown" .. unit.index, shown)
     if unit.caster then
         unit.caster:SetAttribute("ffshown", shown)

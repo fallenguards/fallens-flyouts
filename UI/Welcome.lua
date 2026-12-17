@@ -22,6 +22,8 @@ local OKAY_W, OKAY_H, FROM_TOP = 96, 22, 140
 local TOGGLE, SET_IN = 22, 26
 -- The heading's fixed-height scroll view (ns.OptionsScroller), with room for its scroll bar.
 local VIEW_H, BAR_ROOM = 250, 24
+-- a reset button's width, after a row's drop down
+local RESET_ROOM = 18
 -- the room a slider's value takes at its right, kept inside the window; how far in from its box a slider stands
 local VALUE_ROOM, SLIDER_IN = 80, 30
 -- how long after the login it comes up: the bars are placed by then
@@ -109,6 +111,13 @@ local function Build()
     local shown = Auto.Shown()
     -- the row of presets sets the width; what the heading opens stands in from the rest by SET_IN
     local row = step * (#shown - 1) + Art.ICON + GAP * 2
+    -- (or the widest of the keybind and click rows: its words with a key held, its drop down, its reset button)
+    local probe = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    probe:Hide()
+    for _, key in ipairs(ns.Arrange.CLICK_ROWS) do
+        probe:SetText(ns.Icon.RowWords(ns.Flyouts.ModKey(key, "Shift")))
+        row = math.max(row, (probe:GetStringWidth() or 0) + GAP + ns.Arrange.CLICK_W + GAP / 2 + RESET_ROOM)
+    end
     local wide = row + SET_IN + BAR_ROOM
     frame.wide = wide
     local function Line(font, above, gap, width)
@@ -158,9 +167,10 @@ local function Build()
     local words, F = ns.Arrange.TEXT, ns.Flyouts
     local function Tip(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(self.title)
         -- (a row of what a flyout's keybind or a click does: what its choice does now, UI/Icon.lua I.ActionTip)
-        for _, line in ipairs(self.tipKey and ns.Icon.ActionTip(self.tipKey, nil) or { self.tip }) do
+        local key = self.tipRow and ns.Arrange.ModKey(self.tipKey) or self.tipKey
+        GameTooltip:SetText(self.tipRow and ns.Icon.RowWords(key, true) or self.title)
+        for _, line in ipairs(key and ns.Icon.ActionTip(key, nil) or { self.tip }) do
             GameTooltip:AddLine(line, 1, 1, 1, true)
         end
         GameTooltip:Show()
@@ -193,34 +203,31 @@ local function Build()
     frame.clicksHead:SetPoint("TOPLEFT", frame.each, "BOTTOMLEFT", 0, -GAP)
     frame.clicksHead:SetText(words.clicksHead)
     frame.clicks, frame.clickLabels, frame.resets = {}, {}, {}
-    local clickRows, labelW = {}, 0
-    for i, key in ipairs(A.CLICK_ROWS) do clickRows[i] = key end
-    clickRows[#clickRows + 1] = "held"
+    local clickRows, labelW = { "modifier" }, 0
+    for _, key in ipairs(A.CLICK_ROWS) do clickRows[#clickRows + 1] = key end
     for _, key in ipairs(clickRows) do
         local label = optional:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        label:SetText(IT[key])
+        -- (as wide as a row's words with a key held)
+        label:SetText(key == "modifier" and IT[key] or ns.Icon.RowWords(F.ModKey(key, "Shift")))
         labelW = math.max(labelW, label:GetStringWidth() or 0)
         frame.clickLabels[key] = label
     end
+    A.RowWords(frame.clickLabels)
     for i, key in ipairs(clickRows) do
         local drop = CreateFrame("DropdownButton", nil, optional, "WowStyle1DropdownTemplate")
         drop:SetWidth(A.CLICK_W)
         drop:SetPoint("TOPLEFT", frame.clicksHead, "BOTTOMLEFT", labelW + GAP, -GAP / 2 - (i - 1) * A.CLICK_STEP)
         frame.clickLabels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP), 0)
         drop.title = IT[key .. "Name"]
-        drop.tipKey = key
+        drop.tipKey, drop.tipRow = key, key ~= "modifier"
         drop:HookScript("OnEnter", Tip)
         drop:HookScript("OnLeave", NoTip)
-        if key == "held" then
-            -- (what it reads is the whole of the three: the game would join each menu's own pick)
-            if drop.SetSelectionText then drop:SetSelectionText(function() return ns.Icon.HeldText(nil) end) end
-            drop:SetupMenu(A.FillHeld)
-        else
-            drop:SetupMenu(A.FillClick(key))
-        end
+        drop:SetupMenu(key == "modifier" and A.FillMod or A.FillClick(key))
         frame.clicks[key] = drop
-        frame.resets[key] = A.ResetButton(optional, key)
-        frame.resets[key]:SetPoint("LEFT", drop, "RIGHT", GAP / 2, 0)
+        if key ~= "modifier" then
+            frame.resets[key] = A.ResetButton(optional, key)
+            frame.resets[key]:SetPoint("LEFT", drop, "RIGHT", GAP / 2, 0)
+        end
     end
     frame.clicksTall = GAP / 2 + #clickRows * A.CLICK_STEP + GAP / 2
     -- Opening and closing: the settings page's boxes and slider, with its text and tips (Options/Arrange.lua).
@@ -375,6 +382,7 @@ function W.Sync()
     frame.icon:SetText(icon)
     frame.each:SetText(each)
     -- what its keybind and each click do: each drop down as the setting is now, and its reset button
+    ns.Arrange.RowWords(frame.clickLabels)
     for _, drop in pairs(frame.clicks) do drop:GenerateMenu() end
     ns.Arrange.ResetsOf(frame.resets)
     frame.last:SetChecked(F.ShowLast())

@@ -735,6 +735,7 @@ function P.Restore(snap, apart)
         end
         if copy then
             copy.host, copy.slot, copy.at, copy.lost = nil, nil, nil, nil
+            P.ClicksSplit(copy.sets)
             db.library[#db.library + 1] = copy
             have[copy.uid], flyouts = copy, flyouts + 1
         end
@@ -919,6 +920,24 @@ function P.ClicksNew(t, base)
     return true
 end
 
+-- Until 1.10.0 a click with Ctrl, Alt or Shift held had one word for all three mouse buttons (clickCtrl, clickAlt,
+-- clickShift). Each button has its own now (clickLeftCtrl, ...): that word is every button's.
+function P.ClicksSplit(t)
+    if type(t) ~= "table" then return false end
+    local changed = false
+    for held in pairs(CLICK_HELD) do
+        local value = t[held]
+        if value ~= nil then
+            for button in pairs(CLICK_BUTTONS) do
+                local key = button .. held:sub(#"click" + 1)
+                if t[key] == nil then t[key] = value end
+            end
+            t[held], changed = nil, true
+        end
+    end
+    return changed
+end
+
 -- who: id (never repeats), name, realm, class, classToken
 function P.Load(saved, who)
     db, me = saved, who
@@ -973,7 +992,13 @@ function P.Load(saved, who)
             flyout.sets = nil
         end
     end
-    for _, profile in pairs(db.profiles) do P.ClicksNew(profile) end
+    for _, profile in pairs(db.profiles) do
+        P.ClicksNew(profile)
+        P.ClicksSplit(profile)
+    end
+    for _, flyout in ipairs(db.library) do
+        if type(flyout) == "table" then P.ClicksSplit(flyout.sets) end
+    end
     TidyBin()
     -- Two of one auto kind are both kept: nothing a player has is merged with another.
     Build()

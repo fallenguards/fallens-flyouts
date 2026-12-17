@@ -195,17 +195,40 @@ A.TEXT = TEXT
 local CLICK_ROWS, CLICK_W, CLICK_STEP = { "keyShown", "clickLeft", "clickRight", "clickMiddle" }, 200, 30
 -- (the first-install window has the same rows: UI/Welcome.lua)
 A.CLICK_ROWS, A.CLICK_W, A.CLICK_STEP = CLICK_ROWS, CLICK_W, CLICK_STEP
--- One of them: what it can do (UI/Icon.lua: the keybind opens the flyout or casts, a click any of I.ClickChoices), the
--- one set ticked. A pick is every flyout's at once.
-function A.FillClick(key)
+-- The key "Modifier" picks over those rows (one of F.MODS; nil for none): what they are for now, here and in the
+-- first-install window
+local rowMod
+function A.ModKey(key) return F.ModKey(key, rowMod) end
+function A.Mod() return rowMod end
+-- those rows' words, for the key picked
+function A.RowWords(labels)
+    for _, key in ipairs(CLICK_ROWS) do
+        if labels[key] then labels[key]:SetText(ns.Icon.RowWords(A.ModKey(key))) end
+    end
+end
+function A.FillMod(_, root)
+    for _, choice in ipairs(ns.Icon.ModChoices(nil)) do
+        root:CreateRadio(choice[2], function(value) return (rowMod or false) == value end, function(value)
+            rowMod = value or nil
+            A.Refresh()
+        end, choice[1])
+    end
+end
+-- One of them: what it can do (UI/Icon.lua: the keybind opens the flyout or casts, a click any of I.ClickChoices; with
+-- a key held, those or the same as without), the one set ticked. A pick is every flyout's at once.
+function A.FillClick(row)
     return function(_, root)
-        local I = ns.Icon
+        local I, key = ns.Icon, A.ModKey(row)
+        local mod = F.MOD_OF[key]
         local choices, now, set
-        if key == "keyShown" then
+        if row == "keyShown" and mod then
+            choices = I.KeyHeldChoices()
+            now, set = function() return F.KeyMod(nil, mod) end, function(value) return F.SetKeyMod(mod, value) end
+        elseif row == "keyShown" then
             choices = { { "open", I.TEXT.doesOpen }, { "cast", I.TEXT.doesCast }, { "turn", I.TEXT.doesTurn } }
             now, set = function() return F.KeyAction() end, function(value) return F.SetKeyAction(nil, value) end
         else
-            choices = I.ClickChoices()
+            choices = mod and I.HeldChoices() or I.ClickChoices()
             now, set = function() return F.Click(nil, key) end, function(value) return F.SetClick(key, value) end
         end
         for _, choice in ipairs(choices) do
@@ -227,22 +250,6 @@ function A.EachText()
     return TEXT.eachListed:format(I.TEXT.tabAdvanced)
 end
 
--- A click with Ctrl, Alt or Shift held (F.HELD), one drop down for the three: the keys, each with a menu of its own of
--- what a click with it does (UI/Icon.lua, I.HeldChoices), the one set ticked. A pick is every flyout's at once.
-function A.FillHeld(_, root)
-    local I = ns.Icon
-    for _, key in ipairs(F.HELD) do
-        local keyed = root:CreateButton(I.TEXT.heldKeys[key])
-        for _, choice in ipairs(I.HeldChoices()) do
-            keyed:CreateRadio(choice[2], function(value) return F.Click(nil, key) == value end, function(value)
-                local ok, why = F.SetClick(key, value)
-                if not ok and why then ns.Warn(why) end
-                A.Refresh()
-            end, choice[1])
-        end
-    end
-end
-
 -- the addon's page, the Keybindings page and the Controller page, and the part of each that scrolls: what is built
 -- hangs on that
 local panel, holder, padPage, padHolder, keysPage, keysHolder
@@ -252,39 +259,39 @@ local W = {}
 local at, held = 1, nil
 
 -- THE RESET BUTTON OF A ROW of those: what the addon ships with for the row, in the row's own words; whether the row
--- has that now; and the row given it back. (The row for a click with a key held is three settings: all of them.)
-function A.ResetWords(key)
+-- has that now; and the row given it back. (A row of the keybind or a click: for the key "Modifier" picks.)
+function A.ResetWords(row)
     local IT = ns.Icon.TEXT
-    if key == "keyShown" then return IT.doesOpen end
-    if key == "spread" then return TEXT.percentOf:format(100) end
-    if key == "held" then return IT.none end
+    if row == "spread" then return TEXT.percentOf:format(100) end
+    local key = A.ModKey(row)
+    if F.MOD_OF[key] then return row == "keyShown" and IT.keySame or IT.doesSame end
+    if row == "keyShown" then return IT.doesOpen end
     for _, choice in ipairs(ns.Icon.ClickChoices()) do
         if choice[1] == F.CLICK_KEYS[key] then return choice[2] end
     end
 end
-function A.ResetIs(key)
-    if key == "keyShown" then return F.KeyAction() == "open" end
-    if key == "spread" then return F.RingSpread() == 1 end
-    if key == "held" then
-        for _, one in ipairs(F.HELD) do
-            if F.Click(nil, one) ~= "same" then return false end
-        end
-        return true
+function A.ResetIs(row)
+    if row == "spread" then return F.RingSpread() == 1 end
+    local key = A.ModKey(row)
+    local mod = F.MOD_OF[key]
+    if row == "keyShown" then
+        if mod then return F.KeyMod(nil, mod) == "same" end
+        return F.KeyAction() == "open"
     end
-    return F.Click(nil, key) == F.CLICK_KEYS[key]
+    return F.Click(nil, key) == (mod and "same" or F.CLICK_KEYS[key])
 end
-function A.Reset(key)
-    local ok, why = true, nil
-    if key == "spread" then
+function A.Reset(row)
+    local ok, why
+    local key = A.ModKey(row)
+    local mod = F.MOD_OF[key]
+    if row == "spread" then
         ok, why = F.SetRingSpread(1)
-    elseif key == "keyShown" then
+    elseif row == "keyShown" and mod then
+        ok, why = F.SetKeyMod(mod, "same")
+    elseif row == "keyShown" then
         ok, why = F.SetKeyAction(nil, "open")
-    elseif key == "held" then
-        for _, one in ipairs(F.HELD) do
-            if ok then ok, why = F.SetClick(one, "same") end
-        end
     else
-        ok, why = F.SetClick(key, F.CLICK_KEYS[key])
+        ok, why = F.SetClick(key, mod and "same" or F.CLICK_KEYS[key])
     end
     if not ok and why then ns.Warn(why) end
     A.Refresh()
@@ -640,7 +647,7 @@ function A.Refresh()
     if w then
         A.KeysRefresh()
         A.Boxes()
-        for _, drop in pairs(w.clicks or {}) do drop:GenerateMenu() end
+        A.ClicksRefresh()
         A.StyleRefresh()
         -- (the page's first line names the click that opens a flyout's window, as it is set now)
         if w.each then w.each:SetText(A.EachText()) end
@@ -754,7 +761,8 @@ function A.At() return at end
 local WARN_R, WARN_G, WARN_B = 1, 0.125, 0.125
 local function ShowTip(self)
     -- a row of what a flyout's keybind or a click does: what its choice does now (UI/Icon.lua, I.ActionTip)
-    local lines = self.tipKey and ns.Icon.ActionTip(self.tipKey, nil) or { self.tip }
+    local lines = self.tipKey and ns.Icon.ActionTip(self.tipRow and A.ModKey(self.tipKey) or self.tipKey, nil)
+        or { self.tip }
     if not lines[1] then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     -- a row with a name of its own (Flyout style, Ring style): that as the title, every line under it
@@ -1406,6 +1414,24 @@ function A.StyleRefresh()
     A.SampleLay(part.sample, radial, first and part.rows.indicator.drop or nil)
 end
 
+-- those rows as they are now: their words for the key picked, and the red line under them
+local clicksPart
+function A.ClicksRefresh()
+    local part = clicksPart
+    if not part then return end
+    A.RowWords(part.labels)
+    part.modifier:GenerateMenu()
+    for _, drop in pairs(part.clicks) do drop:GenerateMenu() end
+    local warn = ns.Icon.ClicksWarn(nil)
+    part.warn:SetText(warn or "")
+    part.warn:SetShown(warn ~= nil)
+    part.foot:ClearAllPoints()
+    if warn then
+        part.foot:SetPoint("TOPLEFT", part.warn, "BOTTOMLEFT", 0, 0)
+    else
+        part.foot:SetPoint("TOPLEFT", part.head, "BOTTOMLEFT", 0, -part.tall)
+    end
+end
 -- Top of General: Keybind action and the three click actions, drop downs labeled in one column.
 -- Returns the anchor the next part of the page stands under.
 function A.BuildClicks(page, scrolled, above)
@@ -1420,15 +1446,16 @@ function A.BuildClicks(page, scrolled, above)
     head:SetText(TEXT.clicksHead)
     ns.OptionsRule(head)
     local part = { head = head, each = each, clicks = {}, labels = {}, resets = {} }
-    -- the rows: the keybind's and the three mouse buttons', then the one for a click with a key held
-    local rows = {}
-    for i, key in ipairs(CLICK_ROWS) do rows[i] = key end
-    rows[#rows + 1] = "held"
+    -- the rows: the key held with them, the keybind's, and the three mouse buttons'
+    local rows = { "modifier" }
+    for _, key in ipairs(CLICK_ROWS) do rows[#rows + 1] = key end
     local labelW = 0
     for _, key in ipairs(rows) do
         local label = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        label:SetText(IT[key])
+        -- as wide as the longest they come to: a row's words with a key held
+        label:SetText(key == "modifier" and IT[key] or ns.Icon.RowWords(F.ModKey(key, "Shift")))
         labelW = math.max(labelW, label:GetStringWidth() or 0)
+        if key ~= "modifier" then label:SetText(ns.Icon.RowWords(A.ModKey(key))) end
         part.labels[key] = label
     end
     for i, key in ipairs(rows) do
@@ -1438,28 +1465,32 @@ function A.BuildClicks(page, scrolled, above)
         drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM,
             -GAP - (i - 1) * CLICK_STEP)
         part.labels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM), 0)
-        drop.tipKey = key
+        drop.tipKey, drop.tipRow = key, key ~= "modifier"
         drop:HookScript("OnEnter", ShowTip)
         drop:HookScript("OnLeave", HideTip)
-        if key == "held" then
-            -- (what it reads is the whole of the three: the game would join each menu's own pick)
-            if drop.SetSelectionText then drop:SetSelectionText(function() return ns.Icon.HeldText(nil) end) end
-            drop:SetupMenu(A.FillHeld)
+        drop:SetupMenu(key == "modifier" and A.FillMod or A.FillClick(key))
+        ns.OptionsSteps(drop)
+        if key == "modifier" then
+            part.modifier = drop
         else
-            drop:SetupMenu(A.FillClick(key))
+            part.clicks[key] = drop
+            -- after it, the button that gives the row back what the addon ships with
+            part.resets[key] = A.ResetButton(on, key)
+            part.resets[key]:SetPoint("LEFT", drop.forward or drop, "RIGHT", GAP, 0)
         end
-        part.clicks[key] = drop
-        -- its step arrows (a click with a key held is three menus in one: no step, ns.OptionsSteps tells why)
-        ns.OptionsSteps(drop, key == "held")
-        -- after it, the button that gives the row back what the addon ships with
-        part.resets[key] = A.ResetButton(on, key)
-        part.resets[key]:SetPoint("LEFT", drop.forward or drop, "RIGHT", GAP, 0)
     end
     ns.Log("general: its rows' reset buttons wear " .. tostring(part.resets.keyShown.shows))
+    -- in red under them, what they leave undone (I.ClicksWarn); the next part stands under it while it is there
+    part.warn = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    part.tall = GAP + #rows * CLICK_STEP
+    part.warn:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -part.tall)
+    part.warn:SetPoint("RIGHT", on, "RIGHT", -EDGE, 0)
+    part.warn:SetJustifyH("LEFT")
+    part.warn:SetTextColor(WARN_R, WARN_G, WARN_B)
     part.foot = CreateFrame("Frame", nil, on)
     part.foot:SetSize(FOOT, FOOT)
-    part.foot:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -(GAP + #rows * CLICK_STEP))
-    page.clicksPart = part
+    page.clicksPart, clicksPart = part, part
+    A.ClicksRefresh()
     return part.foot
 end
 
@@ -1544,7 +1575,7 @@ function A.Build(page, above, scrolled)
     -- the clicks on a flyout's button, built at the page's top before this (A.BuildClicks)
     local top = page.clicksPart or {}
     w.clicks, w.clickLabels, w.clicksHead, w.each = top.clicks or {}, top.labels or {}, top.head, top.each
-    w.resets = top.resets or {}
+    w.resets, w.modifier, w.warn = top.resets or {}, top.modifier, top.warn
     -- Sub-choices (mouseover key, keep-open closing click) sit under their boxes like the slider, equal width.
     local CHOICE_W = 140
     local line = w.close:GetHeight() or 0
