@@ -616,6 +616,15 @@ function I.Shove()
             end
         end
     end
+    -- One line through the three: "Choose an Icon" stands on the middle of the kinds' drop down, the tallest of them
+    -- (the game's window has the words a little lower), and the search box stands on the words' middle (SearchBox).
+    local words, kinds = border.IconSelectionText, border.IconTypeDropdown
+    local at, by = I.homes.IconSelectionText, I.homes.IconTypeDropdown
+    local tall = type(kinds) == "table" and kinds.GetHeight and kinds:GetHeight() or 0
+    if at and by and at[1] == "TOPLEFT" and by[1] == "TOPRIGHT" and tall > 0 then
+        words:ClearAllPoints()
+        words:SetPoint("LEFT", at[2], "TOPLEFT", at[4] or 0, (by[5] or 0) - tall / 2 - push)
+    end
     own:ClearAllPoints()
     own:SetPoint("TOPLEFT", popup, "TOPLEFT", GRID_X, -(GRID_Y + push))
     local list = popup.IconSelector

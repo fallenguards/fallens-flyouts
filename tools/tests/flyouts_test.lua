@@ -18632,6 +18632,20 @@ do
         return ("%d %d %d %d"):format(-Icon.own.point[5], -list.point[5], list.height, -(words.point[5] or 0))
     end
     local plain = laid()
+    -- "Choose an Icon", the search box and the kinds' drop down stand on one line: the middle of the drop down
+    do
+        local border = iconWindow.BorderBox
+        local words, kinds, box = border.IconSelectionText, border.IconTypeDropdown, Icon.search
+        local middle = -kinds.point[5] + kinds:GetHeight() / 2
+        local onWords = false
+        for _, one in ipairs(box.points) do
+            if one[1] == "LEFT" and one[2] == words and one[3] == "RIGHT" and one[5] == 0 then onWords = true end
+        end
+        check(kinds:GetHeight() > 0 and kinds.point[1] == "TOPRIGHT" and -kinds.point[5] == 68 and words.point[1] == "LEFT"
+            and words.point[3] == "TOPLEFT" and words.point[4] == 24 and -words.point[5] == middle and onWords,
+            ("the three stand on one line, the middle of the drop down (%s; the words at %s, %s)"):format(tostring(middle),
+            tostring(words.point[1]), tostring(words.point[5])))
+    end
     shut()
     F.SetKeyAction(flyout, "turn")
     Icon.Open(F.At("ActionButton9"))
