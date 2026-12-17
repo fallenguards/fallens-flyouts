@@ -66,6 +66,7 @@ local ALPHA_LOW, ALPHA_HIGH, ALPHA_STEP = 0, 100, 5
 -- the right-click window's opacity goes no lower than half: below that its words are lost over the world
 local WINDOW_LOW = 50
 local NAME_W, SLIDER_W = 170, 250
+UI.TEXT = TEXT
 -- how far in from the background's box its opacity slider's name stands, under it
 local ALPHA_IN = 4
 
@@ -650,6 +651,7 @@ panel.name = TEXT.general
 -- the page's buttons were built, so it is asked again. Any page of the addon's.
 function ns.OptionsPageShown(page)
     ns.OptionsPadDrops()
+    if ns.Search then ns.Search.On(page) end
     C_Timer.After(0, function()
         if not page:IsVisible() then return end
         Hush(true)
@@ -992,6 +994,7 @@ do
     local page = CreateFrame("Frame")
     page:Hide()
     page.name = SAY.title
+    FB.page = page
     FB.panel = page
 
     -- the link, in a box ready to copy; typing in it puts the link back

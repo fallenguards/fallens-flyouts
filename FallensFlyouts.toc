@@ -31,4 +31,5 @@ Options\Arrange.lua
 Options\Library.lua
 Options\Backups.lua
 Options\Auto.lua
+Options\Search.lua
 UI\Welcome.lua

@@ -1138,21 +1138,27 @@ do
     local scroll, content = page.scroll, page.content
     check(scroll ~= nil and scroll.otype == "ScrollFrame" and scroll.parent == page and scroll.scrollChild == content
         and content.parent == scroll, "the page holds a scroll frame, and what scrolls in it")
-    local point, to, toPoint, x, y = scroll:GetPoint()
-    check(point == "BOTTOMRIGHT" and to == page and toPoint == "BOTTOMRIGHT" and x < 0 and y == 0,
-        "the scroll frame ends at the page's own bottom, with room at the right for the bar")
+    -- (its top is moved down for the search box as the page comes up: the last word on each corner counts)
+    local corners = {}
+    for _, one in ipairs(scroll.points) do corners[one[1]] = one end
+    local low, high = corners.BOTTOMRIGHT, corners.TOPLEFT
+    check(low ~= nil and low[2] == page and low[3] == "BOTTOMRIGHT" and low[4] < 0 and low[5] == 0
+        and high[2] == page and high[4] == 0 and high[5] == -30,
+        "the scroll frame ends at the page's own bottom, with room at the right for the bar, and at its top for the "
+        .. "search box")
     check(page.bar ~= nil and page.bar.template == "MinimalScrollBar" and scroll.bar == page.bar
         and page.bar.hideIfUnscrollable == true, "with the game's own scroll bar, there only when there is somewhere to scroll to")
     -- every button, check box, slider and list of the page is inside what scrolls: the game cuts those off
     -- at the scroll frame's edge
     local inside, outside = 0, {}
     for _, f in ipairs(W.all) do
-        local up, through = f.parent, false
+        local up, through, found = f.parent, false, f == NS.Search.box or f == NS.Search.list
         while up and up ~= page do
             if up == content then through = true end
+            found = found or up == NS.Search.list
             up = up.parent
         end
-        if up == page and f ~= scroll and f ~= page.bar then
+        if up == page and f ~= scroll and f ~= page.bar and not found then
             if through or f.parent == content then
                 inside = inside + 1
             elseif f ~= content then
@@ -17820,6 +17826,112 @@ do
     NS.Arrange.Refresh()
     check(during == 0 and after == 1 and followed, ("five steps of the slider: no layout while it moves, one after "
         .. "(%d, %d), the setting kept at once (%s)"):format(during, after, tostring(followed)))
+end
+
+print("the search box over each settings page finds a setting and goes to it")
+do
+    local F, S = NS.Flyouts, NS.Search
+    local general, pad = NS.ProfileUI.panel, NS.ControllerUI.panel
+    F.SetStyle("standard")
+    F.SetBack(true)
+    general:Hide()
+    pad:Hide()
+    general:Show()
+    flushAll()
+    local box, list = S.box, S.list
+    local function type_(text)
+        box:SetText(text)
+        box.scripts.OnTextChanged(box, true)
+    end
+    local function names()
+        local out = {}
+        for _, row in ipairs(list.rows) do
+            if row:IsShown() then out[#out + 1] = row.entry.name end
+        end
+        return out
+    end
+    check(box:IsShown() and box.parent == general and box.point[1] == "TOPRIGHT" and box.point[2] == general
+        and box.Instructions.text == "Search settings" and not list:IsShown(),
+        "at the top right of the page, the game's search box; nothing typed, the page as it is")
+    type_("m")
+    local one = list:IsShown()
+    type_("mouseover")
+    local found = names()
+    check(not one and list:IsShown() and general.scroll.alpha == 0 and found[1] == "Open a flyout on mouseover"
+        and #found >= 2, "from two letters on, the settings with that word, those named so first: "
+        .. table.concat(found, " | "))
+    -- by a tooltip's words, by a choice's, and by two words in any order
+    type_("zoom")
+    local byTip = names()
+    type_("classic")
+    local byChoice = names()
+    type_("action keybind")
+    local byTwo = names()
+    check(byTip[1] == "Scroll on its button to change the ability shown", "by what its tooltip says: "
+        .. tostring(byTip[1]))
+    check(byChoice[1] == "Ring style" and byTwo[1] == "Keybind action", "by a choice of it, and by two words in any order: "
+        .. tostring(byChoice[1]) .. ", " .. tostring(byTwo[1]))
+    type_("on")
+    local all = #S.Find("on")
+    check(all > 18 and #names() == all and list.scroll:GetVerticalScrollRange() > 0,
+        ("all %d results are reachable in a scrolling list"):format(all))
+    list.scroll:SetVerticalScroll(72)
+    type_("zzzz")
+    check(list.scroll:GetVerticalScroll() == 0 and #names() == 0 and list.none:IsShown() and list.none.text == "No setting of that name.", "with none, it says so")
+    -- every one of them can be gone to: its page is one of the addon's, its control there
+    local every, lost = S.Find("e"), {}
+    for _, entry in ipairs(every) do
+        local frame = entry.at and entry.at()
+        if entry.at and not frame then lost[#lost + 1] = entry.name end
+        if not (entry.on.name and entry.open()) then lost[#lost + 1] = entry.name .. " (no page)" end
+        if entry.name:find("[:%%]$") then lost[#lost + 1] = entry.name .. " (its words)" end
+    end
+    check(#every > 35 and #lost == 0, ("each of the %d settings with an e in it has its page and its control: %s"):format(
+        #every, table.concat(lost, ", ")))
+    -- one on this page: the search is put away, the page scrolls to it, and it is lit
+    local drop = general.arrange.hover
+    local rects = { general.content.rect, drop.rect, drop.words.rect }
+    general.content.rect = { 100, 700, 900, -400 }
+    drop.rect, drop.words.rect = { 116, 142, 300, 274 }, { 146, 320, 296, 280 }
+    type_("mouseover")
+    list.rows[1].scripts.OnClick(list.rows[1])
+    local glow = general.glow
+    check(not list:IsShown() and box:GetText() == "" and general.scroll.alpha == 1 and glow ~= nil and glow:IsShown()
+        and glow.point[2] == general.content and glow.point[4] == 12 and glow.point[5] == -596 and glow.w == 212
+        and glow.h == 34, "one of this page: the page is back, scrolled to it, and it is lit")
+    general.content.rect, drop.rect, drop.words.rect = rects[1], rects[2], rects[3]
+    for _ = 1, 8 do flushAll() end
+    W.queue[#W.queue + 1] = function() end
+    for _ = 1, 4 do flushAll() end
+    -- a row not there for the style in use: said in the list, and it goes to the style's own
+    type_("ring radius")
+    local row = list.rows[1]
+    local frame = row.entry.at()
+    check(row.entry.name == "Ring radius" and row.where.text == S.TEXT.ring and frame == general.styleRows.style.drop,
+        "a ring's setting with flyouts in a row says what it needs, and goes to Flyout style")
+    -- one on another page: that page is opened, and goes to it once it is up
+    type_("new flyouts pick with")
+    W.opened = nil
+    box.scripts.OnEnterPressed(box)
+    local asked = W.opened
+    general:Hide()
+    pad:Show()
+    flushAll()
+    check(asked == "sub:Controller" and box.parent == pad and box:GetText() == "" and not list:IsShown()
+        and pad.scroll.alpha ~= 0, "Enter goes to the first, on another page here: the Controller page is opened, the box "
+        .. "over it")
+    -- not in a fight, where the game opens no page; Escape empties it
+    W.combat = true
+    type_("flyout size")
+    W.opened = nil
+    list.rows[1].scripts.OnClick(list.rows[1])
+    local kept = W.opened == nil and W.errors[#W.errors] == S.TEXT.fight and list:IsShown()
+    W.combat = false
+    box.scripts.OnEscapePressed(box)
+    box.scripts.OnTextChanged(box, true)
+    check(kept and box:GetText() == "" and not list:IsShown(), "in a fight no other page is opened, saying why; Escape "
+        .. "empties the box")
+    pad:Hide()
 end
 
 print("a flyout's keybind with Ctrl, Alt or Shift held opens it or casts, where that is set; else it is the game's")

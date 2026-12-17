@@ -1740,7 +1740,7 @@ do
 
     function UI.Register()
         if Settings and Settings.RegisterCanvasLayoutSubcategory and ns.OptionsCategory then
-            Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, page, TEXT.pad)
+            UI.category = Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, page, TEXT.pad)
         end
     end
 
