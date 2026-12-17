@@ -686,6 +686,38 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.10.0", date = "2026-12-17", parts = {
+        { name = "Added", items = {
+            "New radial flyouts. A flyout can now open as a ring of icons around its button, at your mouse, " ..
+                "or at the center of the screen. Pick one under \"Flyout style\" in the settings.",
+            "Hold a radial flyout's key, point the mouse toward an icon, and let go to cast it. A click on " ..
+                "its button opens it too.",
+            "Radial flyouts have their own looks. \"Ring style\" changes the background, \"Ring radius\" moves " ..
+                "the icons in or out, and \"Center icon\" resizes or hides the one in the middle.",
+            "A flyout's keybind can do something different with Shift, Ctrl, or Alt held. Pick the key under " ..
+                "\"Modifier\". The flyout then uses that key combination instead of whatever it was bound to.",
+            "The arrow on a flyout's button can now be hidden, or shown only on mouseover. Look for \"Flyout " ..
+                "indicator\".",
+            "Every settings page has a search box at the top right.",
+        } },
+        { name = "Changed", items = {
+            "Each mouse button now has its own Shift, Ctrl, and Alt actions. Before, one action covered all " ..
+                "three buttons.",
+            "Casting a flyout's icons in turn is now a choice under \"Keybind action\", and you can set it for " ..
+                "every flyout at once.",
+            "With \"Hide items I have none of\" on, those items now show grayed out while you edit a flyout or " ..
+                "drag something.",
+            "Tooltip hints can now be turned off for a single flyout.",
+            "On a controller, B now closes a flyout instead of picking an icon on some of them.",
+        } },
+        { name = "Fixed", items = {
+            "A click set to \"Casts the ability shown\" now runs macros too. It did nothing when the ability " ..
+                "shown was a macro.",
+            "A flyout's button showing the last item you used now shows how many you have. The number could " ..
+                "be missing.",
+            "The settings pages no longer start expanded in the Options list after every reload.",
+        } },
+    } },
     { version = "1.9.3", date = "2026-12-16", parts = {
         { name = "Fixed", items = {
             "Flyouts on ConsolePort and Bartender4 buttons that change while a trigger or modifier is held " ..
