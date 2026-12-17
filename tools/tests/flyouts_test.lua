@@ -2443,10 +2443,51 @@ do
     -- Keybindings and Automatic Flyouts have their own pages; Backups comes after Profiles.
     check(table.concat(names, ", ") == "General, Your Flyouts, Automatic Flyouts, Keybindings, Controller, Profiles, "
         .. "Backups, Feedback" and profilesAt == 6, "the pages in order: " .. table.concat(names, ", "))
-    -- Pages are listed expanded at open so a controller reaches them; the home line fills its %s.
+    -- Pages are listed shut, as any addon's. With a controller, D-pad left from the addon's row goes onto the small
+    -- button that opens them, and after a press of it the cursor is on the new row's. The home line fills its %s.
     do
-        check(W.category:IsExpanded(), "the addon's pages are listed under its name in the game's list when it opens")
         local home = NS.ProfileUI.home
+        local function Row()
+            local row = CreateFrame("Button", nil, UIParent)
+            row.Toggle = CreateFrame("Button", nil, row)
+            return row
+        end
+        local now, at = Row(), nil
+        local hadList, hadGet, hadSet = SettingsPanel.CategoryList, SmartNavigation.GetCurrentButton,
+            SmartNavigation.SetTargetButtonForFrame
+        SettingsPanel.CategoryList = { elementList = {}, GetSelectedCategoryButton = function() return now end }
+        SmartNavigation.GetCurrentButton = function() return at end
+        SmartNavigation.SetTargetButtonForFrame = function(_, panel, button) if panel == SettingsPanel then at = button end end
+        SMART_NAV_INPUT_DIRECTION = { LEFT = { dirKey = "left" }, RIGHT = { dirKey = "right" } }
+        SmartNavigation_AddJumpNavigationOverride = function(button, way, to) button["to" .. way.dirKey] = to end
+        local function frame() home.scripts.OnUpdate(home, 0.01) end
+        home:Show()
+        frame()
+        local mouse = now.toleft == nil
+        at = now
+        frame()
+        local steps = now.toleft == now.Toggle and now.Toggle.toright == now
+        -- on the button, A: the game makes the list anew, its rows other frames
+        at = now.Toggle
+        frame()
+        now, SettingsPanel.CategoryList.elementList = Row(), {}
+        frame()
+        local back = at == now.Toggle and now.toleft == now.Toggle
+        -- the list made anew with the cursor elsewhere: it is left where it is
+        at = now
+        frame()
+        local was = at
+        now, SettingsPanel.CategoryList.elementList = Row(), {}
+        frame()
+        local left = at == was and now.toleft == now.Toggle
+        home:Hide()
+        SettingsPanel.CategoryList, SmartNavigation.GetCurrentButton, SmartNavigation.SetTargetButtonForFrame = hadList,
+            hadGet, hadSet
+        SMART_NAV_INPUT_DIRECTION, SmartNavigation_AddJumpNavigationOverride = nil, nil
+        check(not W.category:IsExpanded() and mouse and steps and back and left, ("the addon's pages are shut under its "
+            .. "name in the game's list; with a controller, left from its row is the button that opens them, right the "
+            .. "row again, and after a press the cursor is on it still (%s %s %s %s)"):format(tostring(mouse),
+            tostring(steps), tostring(back), tostring(left)))
         home:Hide()
         home:Show()
         check(home.icon.text ~= nil and not home.icon.text:find("%%s") and home.icon.text:find("flyout's bar button"),

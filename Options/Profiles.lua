@@ -3,7 +3,8 @@ local _, ns = ...
 -- luacheck: globals FallensFlyouts_OnAddonCompartmentClick
 -- luacheck: read globals CreateFrame Settings MenuUtil StaticPopup_Show InCombatLockdown C_Timer
 -- luacheck: read globals OKAY CANCEL YES NO GameTooltip SettingsPanel SmartNavigation
--- luacheck: read globals MenuInputContext hooksecurefunc
+-- luacheck: read globals MenuInputContext hooksecurefunc SmartNavigation_AddJumpNavigationOverride
+-- luacheck: read globals SMART_NAV_INPUT_DIRECTION
 -- luacheck: read globals SmartNavigation_MarkFrameIgnored SmartNavigation_ClearIgnoreStatus ScrollUtil
 -- luacheck: read globals GetBuildInfo GetLocale GetPhysicalScreenSize UnitClass UnitLevel C_GamePad C_AddOns
 -- luacheck: read globals date UIParent CLOSE
@@ -744,14 +745,41 @@ end)
 home:SetScript("OnHide", ns.OptionsPageHidden)
 UI.home = home
 
+-- With a controller the small button that opens and shuts the addon's pages in the game's list is reached as by the
+-- mouse: D-pad left from the addon's row goes onto it and right goes back, A presses it. (The game's cursor passes it
+-- by: to it the row stands left of the button, and right enters the page.) The list's rows are made anew at each such
+-- press: the new row's is taken then, and the cursor put back on it. This page is up while the cursor is on the row.
+do
+    local listed, row, on
+    home:HookScript("OnUpdate", function()
+        local cursor = SmartNavigation
+        if not (SmartNavigation_AddJumpNavigationOverride and cursor.GetCurrentButton) then return end
+        local list = SettingsPanel.CategoryList
+        local at = cursor:GetCurrentButton()
+        -- (none with the mouse in use; for a moment none as the list is made anew)
+        if not (list and (at or on)) or InCombatLockdown() then return end
+        if list.elementList ~= listed or not row then
+            listed, row = list.elementList, list:GetSelectedCategoryButton()
+            local toggle = row and row.Toggle
+            if not toggle then return end
+            local way = SMART_NAV_INPUT_DIRECTION
+            SmartNavigation_AddJumpNavigationOverride(row, way.LEFT, toggle)
+            SmartNavigation_AddJumpNavigationOverride(toggle, way.RIGHT, row)
+            if on then
+                cursor:SetTargetButtonForFrame(SettingsPanel, toggle)
+                at = toggle
+            end
+        end
+        on = at == row.Toggle
+    end)
+    home:HookScript("OnHide", function() listed, row, on = nil, nil, nil end)
+end
+
 if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
     category = Settings.RegisterCanvasLayoutCategory(home, TITLE)
     Settings.RegisterAddOnCategory(category)
     -- for the pages under this one: General first
     ns.OptionsCategory = category
-    -- Subpages are listed expanded at build: the game refuses addon changes to the built list.
-    -- Such a change spoils the list for the session; expanded, a controller's cursor reaches the pages.
-    if category.SetExpanded then category:SetExpanded(true) end
     if Settings.RegisterCanvasLayoutSubcategory then
         UI.generalCategory = Settings.RegisterCanvasLayoutSubcategory(category, panel, TEXT.general)
     end
