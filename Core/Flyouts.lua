@@ -31,10 +31,14 @@ local DPAD = 4
 -- The pad's two crosses of four, each from the top round by the right, and the button on the same side
 -- of the other cross. A flyout around its button has its icons in that order, on those sides.
 local DPAD_RING = { "PADDUP", "PADDRIGHT", "PADDDOWN", "PADDLEFT" }
-local FACE_RING = { "PAD4", "PAD2", "PAD1", "PAD3" }
-local PADS_ALL = { "PADDUP", "PADDRIGHT", "PADDDOWN", "PADDLEFT", "PAD4", "PAD3", "PAD2", "PAD1" }
-local OTHER_CROSS = { PADDUP = "PAD4", PADDRIGHT = "PAD2", PADDDOWN = "PAD1", PADDLEFT = "PAD3",
-    PAD4 = "PADDUP", PAD2 = "PADDRIGHT", PAD1 = "PADDDOWN", PAD3 = "PADDLEFT" }
+-- The right face button is the game's Back, and shuts an open flyout: never an icon's. With the face buttons first the
+-- D-pad's right has its side; on the second ring that side has none.
+local PAD_BACK = "PAD2"
+local FACE_RING = { "PAD4", false, "PAD1", "PAD3" }
+local PADS_ALL = { "PADDUP", "PADDRIGHT", "PADDDOWN", "PADDLEFT", "PAD4", "PAD3", "PAD1" }
+local OTHER_CROSS = { PADDUP = "PAD4", PADDDOWN = "PAD1", PADDLEFT = "PAD3", PAD4 = "PADDUP", PAD1 = "PADDDOWN",
+    PAD3 = "PADDLEFT" }
+F.PAD_BACK = PAD_BACK
 -- the ways the four of a ring lie from the button, and the room between the button and a ring
 local RING = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }
 local RING_GAP = 6
@@ -44,7 +48,7 @@ local PLATE_PAD = 7
 local GLYPH = 11
 -- a controller's label style, as the game's key strings end
 local PAD_STYLES = { Letters = "_LTR", Shapes = "_SHP", Reverse = "_REV" }
-local CLOSE_KEYS = { "ESCAPE", "PAD2" }
+local CLOSE_KEYS = { "ESCAPE", PAD_BACK }
 local ROOT, OPENER = "FallensFlyoutsRoot", "FallensFlyoutsOpener"
 local MENU, ENTRY = "FallensFlyoutsMenu", "FallensFlyoutsEntry"
 -- the game's arrow: 18 by 7, 4 out when shut, 2 when open
@@ -57,6 +61,7 @@ local TEXT = {
     fight = "Flyouts change only out of a fight.",
     full = "That flyout is full.",
     twice = "That is in the flyout already.",
+    ranked = "\"Keep a spell's ranks in order\" is on, so its ranks stay in order.",
     -- picked up from Your Flyouts: the ability that leads it is one this character cannot pick up
     place = "This character cannot pick up %s to put the flyout on a bar.",
     noPick = "That one cannot be picked up just now.",
@@ -153,7 +158,8 @@ F.AIM_START = [[
 -- as the key is let go (in the opener's wrap: `mine`, `picked`): `aimed`, the icon pointed at
 F.AIM = [[
             do
-                local aimer = not picked and owner:GetAttribute("open") == mine and owner:GetAttribute("aim" .. mine)
+                local aimer = not picked and owner:GetAttribute("open") == mine
+                    and owner:GetAttribute("aimheld") == mine
                     and owner:GetFrameRef("aimer" .. mine)
                 local x0, y0 = owner:GetAttribute("aimx"), owner:GetAttribute("aimy")
                 local n = owner:GetAttribute("aimcount" .. mine) or 0
@@ -275,10 +281,8 @@ local SHOW = [[
     -- Asking runs one pass at once: it is counted as the half pass that the wait for the first real one comes to.
     -- The frame's attribute is given a value first, so that the game's setting of it at each pass is a change.
     -- Opened by the mouse moved onto its button (F.HOVER), it closes once the mouse has left it (the same passes).
-    -- (Not a radial flyout at the middle of the screen: the mouse leaves its button on the way to it. Opened by the
-    -- mouse, it stays open as one opened by a click.)
     local beat = (owner:GetAttribute("autoclose" .. mine)
-        or (hovered == mine and owner:GetAttribute("hoverclose") and not owner:GetAttribute("far" .. mine)))
+        or (hovered == mine and owner:GetAttribute("hoverclose")))
         and not owner:GetAttribute("binding") and owner:GetFrameRef("beat")
     if beat and RegisterUnitWatch then
         beats, beatMods = -1, nil
@@ -710,6 +714,8 @@ F.BEAT = [[
     local open = owner:GetAttribute("open")
     local limit = open and owner:GetAttribute("autoclose" .. open)
     local soon = open and hovered == open and owner:GetAttribute("hoverclose")
+    -- (a ring at the middle of the screen: longer, for the mouse to reach it from its button)
+    if soon then soon = soon * (owner:GetAttribute("far" .. open) or 1) end
     if soon and (not limit or soon < limit) then limit = soon end
     if not open or not limit or owner:GetAttribute("binding") then
         beats = nil
@@ -1365,6 +1371,8 @@ local ENTRY_WRAP = [[
     -- the icon picked last from its flyout, cast again by the flyout's key pressed twice where that is set
     local mine = self:GetAttribute("fffly")
     if mine then owner:SetAttribute("last" .. mine, self:GetName()) end
+    -- A pick has already cast. Releasing the opener must not also cast the icon under the mouse.
+    if held == mine then owner:SetAttribute("aimheld", nil) end
     -- Keep open after casting (F.Keep): the flyout stays open with its keys; its timer restarts (F.BEAT).
     -- "RightCloses"/"LeftCloses": that mouse button casts and shuts; keys keep it open either way.
     local keep = mine and owner:GetAttribute("keep" .. mine)
@@ -2649,16 +2657,19 @@ local function TopSpot(entries)
 end
 F.Spots, F.TopSpot, F.SPOTS = Spots, TopSpot, SPOTS
 -- around a button: a spot of the first ring is picked by one cross of the pad, each button on its own
--- side, a spot of the second ring by the other cross. A third ring has no cross left: none for it here.
+-- side, a spot of the second ring by the other cross. A third ring has no cross left: none for it here. (The right
+-- face button is never one: PAD_BACK.)
 local function RingPads(entries, faces)
-    local first, second = DPAD_RING, FACE_RING
-    if faces then first, second = FACE_RING, DPAD_RING end
-    local out = {}
-    for i, spot in ipairs(Spots(entries)) do
-        if spot <= DPAD then
-            out[i] = first[spot]
-        elseif spot <= 2 * DPAD then
-            out[i] = second[spot - DPAD]
+    local out, taken = {}, {}
+    local spots = Spots(entries)
+    for ring = 1, 2 do
+        local pads = ((ring == 1) == (faces == true)) and FACE_RING or DPAD_RING
+        for i, spot in ipairs(spots) do
+            local side = spot - (ring - 1) * DPAD
+            if side >= 1 and side <= DPAD then
+                local pad = pads[side] or (ring == 1 and DPAD_RING[side]) or nil
+                if pad and not taken[pad] then out[i], taken[pad] = pad, true end
+            end
         end
     end
     return out
@@ -2689,7 +2700,18 @@ function F.CircleReach(flyout, count)
     local spread = F.RingSpread(flyout)
     local axis = inner + RING_GAP + Art.ICON / 2
     if count < 2 then return axis * spread, axis * spread end
-    return math.max(axis, (Art.ICON + RING_GAP) / (2 * math.sin(math.pi / count))) * spread, axis * spread
+    local gap = Art.ICON + RING_GAP
+    local reach = math.max(axis, gap / (2 * math.sin(math.pi / count)))
+    -- Square buttons need room along at least one axis, even on a diagonal.
+    local nearest = gap
+    local x, y = F.CircleSpot(count, count, reach, axis)
+    for i = 1, count do
+        local u, v = F.CircleSpot(i, count, reach, axis)
+        nearest = math.min(nearest, math.max(math.abs(x - u), math.abs(y - v)))
+        x, y = u, v
+    end
+    spread = spread * gap / nearest
+    return reach * spread, axis * spread
 end
 -- Where icon i of `count` stands, the first at the top and the rest on clockwise: `reach` out, and further for one at a
 -- slant where `axis` is given, so that each square icon keeps the same gap from the middle's (a square at a slant
@@ -2811,7 +2833,7 @@ local function Picks(unit)
     local picks, taken = {}, {}
     for i, entry in ipairs(entries) do
         local key = type(entry.key) == "string" and entry.key or nil
-        local pad = type(entry.pad) == "string" and entry.pad or nil
+        local pad = type(entry.pad) == "string" and entry.pad ~= PAD_BACK and entry.pad or nil
         if key and taken[key] then key = nil end
         if pad and taken[pad] then pad = nil end
         if key then taken[key] = true end
@@ -2822,7 +2844,7 @@ local function Picks(unit)
     for i, pick in ipairs(picks) do
         local key, pad = Binds.Pick(i)
         if not pick.key and key and not taken[key] then pick.key, taken[key] = key, true end
-        if not pick.pad and pad and not taken[pad] then pick.pad, taken[pad] = pad, true end
+        if not pick.pad and pad and pad ~= PAD_BACK and not taken[pad] then pick.pad, taken[pad] = pad, true end
     end
     for i, pick in ipairs(picks) do
         pick.key = pick.key or Free(KEYS[i], KEYS, taken)
@@ -2840,7 +2862,7 @@ local function Defaults(unit)
     if flyout.auto or unit.radial then return out end
     for _, entry in ipairs(flyout.all or flyout.entries) do
         if type(entry.key) == "string" then taken[entry.key] = true end
-        if type(entry.pad) == "string" then taken[entry.pad] = true end
+        if type(entry.pad) == "string" and entry.pad ~= PAD_BACK then taken[entry.pad] = true end
     end
     local count = #flyout.entries
     local pads = PadsOf(unit, count)
@@ -2849,7 +2871,7 @@ local function Defaults(unit)
         local key, pad = Binds.Pick(i)
         local d = {}
         if key and not taken[key] then d.key, taken[key] = key, true end
-        if pad and not taken[pad] then d.pad, taken[pad] = pad, true end
+        if pad and pad ~= PAD_BACK and not taken[pad] then d.pad, taken[pad] = pad, true end
         out[i] = d
     end
     for i = 1, MAX do
@@ -2890,7 +2912,7 @@ function Labels(unit)
     -- with "Show keys on flyout icons" off, none: in Quick Keybind Mode all the same (F.ShowKeys)
     local shown = F.ShowKeys(unit.flyout) or (ns.Keys ~= nil and ns.Keys.On())
     -- with "Automatically keybind flyouts" off for it, no key: a controller's symbol alone (F.Bind)
-    local keyed = F.Bind(unit.flyout) or (ns.Keys ~= nil and ns.Keys.On())
+    local keyed = F.Bind(unit.flyout)
     local scale = F.WordScale(unit.flyout, unit.entries[1], unit.host)
     for i, frame in ipairs(unit.entries) do
         local pick = shown and unit.picks[i]
@@ -3519,10 +3541,10 @@ local function Lay(unit)
     local still
     if unit.radial or flyout.auto then still = true end
     root:SetAttribute("still" .. unit.index, still)
-    -- a radial flyout at the mouse is moved there as it opens; one at the middle of the screen is not shut by the mouse
-    -- leaving its button (F.SHOW)
+    -- a radial flyout at the mouse is moved there as it opens; one at the middle of the screen gives the mouse this
+    -- many times as long to come to it from its button (F.BEAT)
     root:SetAttribute("atmouse" .. unit.index, unit.circle == "mouse" or nil)
-    root:SetAttribute("far" .. unit.index, unit.circle == "center" or nil)
+    root:SetAttribute("far" .. unit.index, unit.circle == "center" and F.HOVER_FAR or nil)
     -- Ring gesture (F.AIM): a ring's count of places, how far the mouse goes before it points, and its icons by place
     local aim = unit.circle ~= nil
     root:SetAttribute("aim" .. unit.index, aim or nil)
@@ -3871,6 +3893,7 @@ local function Lacks(entry)
     return count == 0
 end
 
+F.Lacks = Lacks
 -- what a flyout shows of its whole when it leaves out what the player lacks
 function F.Held(flyout)
     local out = {}
@@ -4835,7 +4858,7 @@ end
 -- on: with it off the bar buttons stay as the game has them. Its arrow's is wrapped as the arrow is made (Unit).
 -- How long a flyout opened so stays open once the mouse is off it, its arrow and its button: half a second, counted
 -- in the game's passes of a fifth of a second (F.BEAT), so between 0.4 and 0.6 seconds.
-F.HOVER_LEFT = 0.5
+F.HOVER_LEFT, F.HOVER_FAR = 0.5, 4
 do
     local entered = {}
     -- one bar button, out of a fight, with the setting on
@@ -5586,7 +5609,7 @@ do
 end
 -- Whether a ring has a plate behind it: any look but "none" (the gamepad flyout editor turns that on and off,
 -- UI/PadBind.lua)
-function F.Plate() return F.Ring() ~= "none" end
+function F.Plate() return F.Back() and F.Ring() ~= "none" end
 
 -- Background art and its opacity: the profile's, shown and whole by default.
 -- A flyout's own setting is one number, the opacity, 0 for none.
@@ -5631,6 +5654,9 @@ function F.SetRing(ring)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not data then return false end
+    -- (taken away, the look it had is kept for F.SetPlate to give back)
+    local had = F.Ring()
+    if ring ~= "none" then data.ringWas = nil elseif had ~= "none" then data.ringWas = had end
     data.ring = ring ~= "forever" and ring or nil
     data.padBare = nil
     local was = open
@@ -5642,10 +5668,16 @@ function F.SetRing(ring)
     end
     return true
 end
--- the plate on (the round plate, where there was none) or off, from the gamepad flyout editor
+-- the plate on, as it last looked, or off: from the gamepad flyout editor
 function F.SetPlate(on)
-    if on and F.Ring() ~= "none" then return true end
-    return F.SetRing(on and "forever" or "none")
+    if not on then return F.SetRing("none") end
+    if not F.Back() then
+        local ok, why = F.SetBack(true)
+        if not ok then return ok, why end
+    end
+    if F.Ring() ~= "none" then return true end
+    local data = P.Data()
+    return F.SetRing(data and data.ringWas or "forever")
 end
 
 -- Which cross of the pad presses a button: "dpad", "face", or nil (another pad button, a key, or none).
@@ -7092,6 +7124,10 @@ function F.Place(flyout, i, spot)
     return true
 end
 
+-- an icon put in a place its spell's ranks, kept in order, did not leave it: said, not just done
+function F.RankedBack(flyout, entry, at)
+    if flyout.entries[at] ~= entry and F.Ranked(flyout) then ns.Warn(TEXT.ranked) end
+end
 -- two icons of a flyout trade places, each with its own key
 function F.Swap(flyout, a, b)
     if InCombatLockdown() then return false, TEXT.fight end
@@ -7100,9 +7136,11 @@ function F.Swap(flyout, a, b)
     if flyout.auto then return false, TEXT.auto end
     if a == b then return true end
     local shown = open ~= nil and open.flyout == flyout
-    entries[a], entries[b] = entries[b], entries[a]
+    local put = entries[a]
+    entries[a], entries[b] = entries[b], put
     Mirror(flyout)
     F.Apply()
+    F.RankedBack(flyout, put, b)
     local unit = shown and Run(flyout).unit
     if unit then F.Show(unit.index) end
     return true
@@ -7115,9 +7153,11 @@ function F.Move(flyout, from, to)
     if flyout.auto then return false, TEXT.auto end
     if from == to then return true end
     local shown = open ~= nil and open.flyout == flyout
-    table.insert(entries, to, table.remove(entries, from))
+    local put = table.remove(entries, from)
+    table.insert(entries, to, put)
     Mirror(flyout)
     F.Apply()
+    F.RankedBack(flyout, put, to)
     -- still open: it was being arranged
     local unit = shown and Run(flyout).unit
     if unit then F.Show(unit.index) end

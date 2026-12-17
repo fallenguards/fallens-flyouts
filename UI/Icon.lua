@@ -27,6 +27,8 @@ local TEXT = {
         .. "cooldown show there.",
     reset = "Reset to default icon",
     resetTip = "Back to the button's own ability and its icon.",
+    -- over the choices while its keybind casts (in turn, or help or harm)
+    nextShown = "Its button shows the icon cast next, not one picked here.",
     resetLast = "It shows the last used ability again: \"Show the last used ability on its button\" is on.",
     tabIcon = "Icon and name",
     tabAdvanced = "Settings (this flyout)",
@@ -138,7 +140,7 @@ local TEXT = {
         [false] = "Letting go of a ring's key without pointing at an icon leaves the ring open for a click or a number "
             .. "key.",
     },
-    ringShutAt = "\"On key release\"",
+    ringShutAt = "\"Close a ring when its key is let go\"",
     -- how far out a ring's icons stand (F.RingSpread): 100% the tightest fit
     spread = "Ring radius:",
     spreadName = "Ring radius",
@@ -224,6 +226,11 @@ local TEXT = {
     defaultAt = "\"Default\" follows %s on the General page (/ff).",
     defaultKeys = "\"Default\" follows %s on the Keybindings page (/ff).",
     defaultPad = "\"Default\" follows \"%s\" on the Controller page (/ff).",
+    -- a flyout on a bar of gamepad mode opens so while it has no direction of its own
+    shapeAround = "Around its button",
+    ringNeeds = "Not while this flyout's \"Background\" is \"None\".",
+    keepRing = "A ring opened by holding its key closes as the key is let go either way.",
+    twiceRing = "A ring opened by holding its key closes as the key is let go, so this is for one opened by a click.",
     defaultBar = "\"Default\" is the way its action bar opens it.",
     clicksAt = "\"Keybind and clicks on a flyout's button\"",
     sizeAt = "\"Flyout size\"",
@@ -295,6 +302,8 @@ local CONTENT_W, HEAD_H, HEAD_ABOVE, ROW_H = TIP_W - 24, 18, 8, 27
 local DROP_W, DROP_H, LABEL_GAP = 240, 24, 8
 -- how far right of the indicator's drop down its sample button stands, and the smallest it is drawn
 local SAMPLE_OUT, SAMPLE_LEAST = 12, 24
+-- the line over the icons of a flyout whose keybind casts: under the name box, clear of the list of kinds
+local CASTS_Y, CASTS_W = 61, 330
 -- the game's red, for the line over the side
 local RED_R, RED_G, RED_B = 1, 0.125, 0.125
 -- Key icons are SelectorButtonTemplate at 36 with 45-wide art: gap and insets give the art room.
@@ -654,6 +663,7 @@ local function Side(n)
     search:SetShown(icons)
     reset:SetShown(icons)
     own:SetShown(icons and own.any == true)
+    own.casts:SetShown(icons and target ~= nil and not target.kindId and F.KeyCasts(target))
     advanced:SetShown(not icons)
     -- a key waited for on the Advanced side is waited for no more once the other side is up
     local K = ns.Keys
@@ -700,7 +710,9 @@ local function FillShapes(_, root)
     for i, key in ipairs(SHAPES) do
         if i > 1 and i % 4 == 1 and root.CreateDivider then root:CreateDivider() end
         local words = TEXT.shapes[key]
-        if key == rule then words = TEXT.default:format(words) end
+        if key == rule then
+            words = TEXT.default:format(unit.pad and F.Around() and TEXT.shapeAround or words)
+        end
         local radio = root:CreateRadio(words, IsOn, PickShape, key)
         -- one that would run off the screen is not to be picked, as the grip passes it over
         if radio and radio.SetEnabled and not fits[key] and Shape() ~= key then radio:SetEnabled(false) end
@@ -932,7 +944,7 @@ local function SetPicked(key, value)
     if not (advanced and advanced.sets) then return end
     advanced.sets[key]:GenerateMenu()
     -- what its keybind does picked: the rows that go by it are in or out of use at once
-    if key == "keyShown" and advanced.KeyBoxes then
+    if (key == "keyShown" or key == "back") and advanced.KeyBoxes then
         advanced.KeyBoxes()
         -- (the box of its in-turn casting under the row is there only while it casts in turn)
         if I.Lay then I.Lay() end
@@ -1000,6 +1012,13 @@ function I.GripMark()
     if kind == "atlas" then return (" |A:%s:%d:%d|a"):format(art, GRIP_MARK, GRIP_MARK) end
     return (" |T%s:%d:%d|t"):format(art, GRIP_MARK, GRIP_MARK)
 end
+-- Whether a flyout (nil: one by the settings for every flyout) is a ring its key opens and, let go, closes
+function I.RingLetGo(flyout)
+    if not F.RingShut(flyout) or F.KeyAction(flyout) ~= "open" or (flyout and F.HelpHarm(flyout)) then return false end
+    local unit = flyout and F.UnitOf(flyout)
+    if unit then return unit.circle ~= nil end
+    return F.Style(flyout) ~= "standard"
+end
 -- the tip of a setting's drop down: the settings page's name for it and its tip, what it costs in red, and where the
 -- setting its "Default" follows is
 local function SetTip(self, spec)
@@ -1009,6 +1028,7 @@ local function SetTip(self, spec)
     if spec.action then
         -- what its choice does now for this flyout; out of use, why (below) in its place
         local off = target and ((spec.key == "keyShown" and F.HelpHarm(target))
+            or (spec.key == "ring" and not F.Back(target))
             or (spec.key == "wheel" and (F.KeyCasts(target) or not F.ShowsLast(target))))
         for _, line in ipairs(off and {} or I.ActionTip(spec.key, target)) do
             GameTooltip:AddLine(line, 1, 1, 1, true)
@@ -1021,6 +1041,10 @@ local function SetTip(self, spec)
     -- a row out of use: why
     if spec.key == "twice" and target and (F.KeyCasts(target) or F.KeyShownOn(target)) then
         GameTooltip:AddLine(TEXT.twiceNot, 1, 0.125, 0.125, true)
+    elseif spec.key == "ring" and target and not F.Back(target) then
+        GameTooltip:AddLine(TEXT.ringNeeds, 1, 0.125, 0.125, true)
+    elseif (spec.key == "keep" or spec.key == "twice") and target and I.RingLetGo(target) then
+        GameTooltip:AddLine(spec.key == "keep" and TEXT.keepRing or TEXT.twiceRing, 1, 1, 1, true)
     elseif spec.key == "keyShown" and target and F.HelpHarm(target) then
         GameTooltip:AddLine(TEXT.keybindNot, 1, 0.125, 0.125, true)
     elseif spec.key == "wheel" and target and F.KeyCasts(target) then
@@ -1567,6 +1591,14 @@ local function BuildParts(content)
     advanced.styleHead = Head(ns.Arrange.TEXT.styleHead)
     stack[#stack].shown = function() return Styled() or not Ringed() end
     Set("style", Styled)
+    -- what letting go of its key does: a ring of a Radial style only (the gamepad bars' dials pick by the pad), whose
+    -- key opens it
+    Set("ringShut", function()
+        if target == nil or target.kindId or F.KeyAction(target) ~= "open" or F.HelpHarm(target) then return false end
+        local unit = F.UnitOf(target)
+        if unit then return unit.circle ~= nil end
+        return F.Style(target) ~= "standard"
+    end)
     advanced.opensLabel, advanced.opens = Row(TEXT.opens, FillShapes, OpensTip, function() return not Ringed() end)
 
     -- Its bar button, a row for each thing done to it and what that does: its keybind (F.KeyShown), a click of the
@@ -1658,6 +1690,8 @@ local function BuildParts(content)
         advanced.sets.keyShown:SetEnabled(target ~= nil and not F.HelpHarm(target))
         -- the mouse wheel changes the one its button shows: for a flyout whose button shows the last one used
         advanced.sets.wheel:SetEnabled(target ~= nil and F.ShowsLast(target) and not F.KeyCasts(target))
+        -- a ring's look is its background's
+        advanced.sets.ring:SetEnabled(target ~= nil and F.Back(target))
     end
 
     -- its size and background, then how it looks: a ring's look while it is one, and what marks its button
@@ -1681,13 +1715,17 @@ local function BuildParts(content)
     end)
     -- what marks its button (the arrow, or a ring's dots), and where a ring's dots stand
     Set("indicator", function() return target ~= nil and not target.kindId end)
-    Set("ringMark", function() return target ~= nil and not target.kindId and Ringed() end)
+    Set("ringMark", function()
+        return target ~= nil and not target.kindId and Ringed() and ns.Art.DotsKnown()
+    end)
 
     -- its icons: ranks, items of none, keys on them, and a controller's cross
     advanced.iconsHead = Head(TEXT.iconsHead)
+    -- (one that fills itself has neither: its order and what it leaves out are its kind's)
+    local function ByHand() return target ~= nil and not target.auto end
     -- (only where the client's spells have ranks)
-    Set("ranks", F.HasRanks)
-    Set("hide")
+    Set("ranks", function() return ByHand() and F.HasRanks() end)
+    Set("hide", ByHand)
     Set("bind")
     Set("keys", Keyed)
     advanced.padLabel, advanced.pad = Row(TEXT.pad, FillFaces, PadTip, Pad)
@@ -1700,13 +1738,6 @@ local function BuildParts(content)
     Set("other")
     Set("close")
     Set("keep")
-    -- what letting go of its key does: a ring of a Radial style only (the gamepad bars' dials pick by the pad)
-    Set("ringShut", function()
-        if target == nil or target.kindId then return false end
-        local unit = F.UnitOf(target)
-        if unit then return unit.circle ~= nil end
-        return F.Style(target) ~= "standard"
-    end)
 
     -- the tooltip: its drop down, what the pick does beside it, and for words of one's own the box for them under it
     advanced.head = Head(TEXT.tipHead)
@@ -1896,6 +1927,14 @@ local function Build()
     box:SetScript("OnEscapePressed", function() popup:CancelButton_OnClick() end)
     search = SearchBox()
     own = BuildRow()
+    -- one line over the choices: none of them shows while its keybind casts
+    own.casts = popup.BorderBox:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    own.casts:SetPoint("TOPLEFT", popup, "TOPLEFT", ADV_X, -CASTS_Y)
+    own.casts:SetWidth(CASTS_W)
+    own.casts:SetJustifyH("LEFT")
+    own.casts:SetWordWrap(false)
+    own.casts:SetTextColor(RED_R, RED_G, RED_B)
+    own.casts:SetText(TEXT.nextShown)
     -- and a way back to the button's own
     reset = CreateFrame("Button", nil, popup.BorderBox, "UIPanelButtonTemplate")
     reset:SetText(TEXT.reset)

@@ -14,6 +14,7 @@ local F = ns.Flyouts
 local TEXT = {
     press = "Press a key to pick this with.",
     reset = "Backspace gives it its own key back.",
+    off = "\"Automatic keybinds\" is off for this flyout, so its icons take no keys.",
 }
 -- keys that only go with another key
 local ALONE = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true, LMETA = true,
@@ -45,6 +46,7 @@ local function Tip(frame)
     GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
     GameTooltip:SetText(TEXT.press)
     GameTooltip:AddLine(TEXT.reset, 1, 1, 1, true)
+    if frame.flyout and not F.Bind(frame.flyout) then GameTooltip:AddLine(TEXT.off, 1, 0.125, 0.125, true) end
     GameTooltip:Show()
 end
 
@@ -97,6 +99,9 @@ function K.Pressed(key, pad)
     if not (frame and frame.flyout and K.On()) then return K.Leave() end
     if ALONE[key] or (IsKeyPressIgnoredForBinding and IsKeyPressIgnoredForBinding(key)) then return end
     local flyout, i = frame.flyout, frame.entryIndex
+    -- a key its icons would not take is refused, and B is never an icon's (F.PAD_BACK)
+    if not pad and not F.Bind(flyout) then return ns.Warn(TEXT.off) end
+    if pad and key == F.PAD_BACK then return end
     before[flyout] = before[flyout] or F.Keys(flyout)
     if RESET[key] then
         F.SetKey(flyout, i, nil, false)
@@ -136,6 +141,8 @@ local function Take(key, pad)
     local w = waiting
     if not w then return end
     if ALONE[key] or (IsKeyPressIgnoredForBinding and IsKeyPressIgnoredForBinding(key)) then return end
+    -- B leaves it as it is, as Escape does
+    if pad and key == F.PAD_BACK then return K.Stop() end
     local ok, why
     if w.spot then
         -- spot i of every flyout, as the game's key menu sets it

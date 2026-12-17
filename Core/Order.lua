@@ -75,7 +75,7 @@ O.Turn = Turn
 function F.InOrder(flyout)
     if type(flyout) ~= "table" then return false end
     if flyout.order ~= nil then return flyout.order == true end
-    if flyout.helpHarm == true then return false end
+    if flyout.helpHarm == true or F.Own(flyout, "keyShown") ~= nil then return false end
     local data = ns.Profiles and ns.Profiles.Data()
     return data ~= nil and data.order == true
 end
@@ -329,6 +329,11 @@ local function Aura(unit, name)
 end
 local function Has(unit, name) return Aura(unit, name) ~= nil end
 
+-- one that can be cast at all: no item the player has none of, no spell not learned
+local function Able(entry)
+    return entry ~= nil and not F.Lacks(entry) and not (entry.kind == "spell" and F.Unlearned(entry.id))
+end
+
 -- the icon its key is to cast now, out of a fight: from its place on, the first not passed over
 local function Pick(flyout)
     local entries, turn = flyout.entries or {}, Turn(flyout)
@@ -336,9 +341,13 @@ local function Pick(flyout)
     if n == 0 then return nil end
     if turn.at > n then turn.at = 1 end
     local on = Lands()
+    local again
     for step = 0, n - 1 do
         local i = (turn.at - 1 + step) % n + 1
-        if not (turn.had[i] or Has(on, BuffName(entries[i]))) then return i end
+        if Able(entries[i]) then
+            if not (turn.had[i] or Has(on, BuffName(entries[i]))) then return i end
+            again = again or i
+        end
     end
     -- Every one of them there already. With "When all are up, renew the one ending first" ticked for the flyout: the
     -- one whose buff has the least time left (one with no end, or whose end the game keeps back, is not counted).
@@ -346,14 +355,14 @@ local function Pick(flyout)
     if F.Soonest(flyout) then
         local best, least
         for i = 1, n do
-            local aura = not turn.had[i] and Aura(on, BuffName(entries[i])) or nil
+            local aura = not turn.had[i] and Able(entries[i]) and Aura(on, BuffName(entries[i])) or nil
             local ends = aura and aura.expirationTime
             if issecretvalue and issecretvalue(ends) then ends = nil end
             if type(ends) == "number" and ends > 0 and (not least or ends < least) then best, least = i, ends end
         end
         if best then return best end
     end
-    return turn.at
+    return again or turn.at
 end
 
 -- the caster cast this icon (none: nothing), as an icon of the flyout casts it (Lay), the game's keys and Mouseover
@@ -471,7 +480,7 @@ local function Fight(unit)
     local names, list = {}, {}
     for step = 0, n - 1 do
         local i = (from - 1 + step) % n + 1
-        local name = entries[i] and Named(entries[i])
+        local name = Able(entries[i]) and Named(entries[i])
         if name then
             names[#names + 1] = name
             list[#list + 1] = i
@@ -584,6 +593,9 @@ events:SetScript("OnEvent", function(_, event, a, b, c)
     elseif event == "CVAR_UPDATE" then
         -- the game's Mouseover Cast turned on or off: a help or harm flyout's choice follows it
         if a == "enableMouseoverCast" then Each(Next) end
+    elseif event == "BAG_UPDATE_DELAYED" or event == "SPELLS_CHANGED" then
+        -- an item run out or come by, a spell learned: the next one that can be cast (read once the flyouts have it)
+        C_Timer.After(0, function() Each(Next) end)
     elseif event == "UPDATE_BINDINGS" then
         -- the key Mouseover Cast wants held is kept with the game's key bindings: the choice follows it
         Each(function(unit)
@@ -636,7 +648,7 @@ events:SetScript("OnEvent", function(_, event, a, b, c)
 end)
 local EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "UNIT_AURA",
     "UNIT_SPELLCAST_SUCCEEDED", "UI_ERROR_MESSAGE", "PLAYER_FOCUS_CHANGED", "UPDATE_MOUSEOVER_UNIT",
-    "MODIFIER_STATE_CHANGED", "CVAR_UPDATE", "UPDATE_BINDINGS" }
+    "MODIFIER_STATE_CHANGED", "CVAR_UPDATE", "UPDATE_BINDINGS", "BAG_UPDATE_DELAYED", "SPELLS_CHANGED" }
 -- heard only while a flyout on the bars casts its icons in turn
 local listening = false
 local function Listen(on)

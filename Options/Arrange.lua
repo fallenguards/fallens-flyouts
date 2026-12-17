@@ -39,6 +39,8 @@ local TEXT = {
     percentOf = "%d%%",
     -- a ring opened by its key closes as the key is let go (F.RingShut); every flyout's style a Radial one only
     ringShut = "Close a ring when its key is let go",
+    ringShutNot = "Not while \"Keybind action\" is \"Casts the ability shown\" or \"Casts its icons in turn\".",
+    ringNeeds = "Needs \"Show the flyout background\".",
     ringShutTip = "A ring opened by holding its key closes as the key is let go, casting the icon the mouse points "
         .. "at. A ring opened by a click stays open.",
     -- General page heading, in the red of "For this flyout only...": each flyout can have its own settings.
@@ -102,6 +104,7 @@ local TEXT = {
     nextTip = "The next flyout.",
     offTip = "Takes the picked icon off the flyout.",
     turn = "Turn",
+    turnNot = "Not for a flyout that opens as a ring (\"Flyout style\").",
     turnTip = "Turns the flyout to open another way: to each side of its button, straight out or lying along it.",
     ranks = "Keep a spell's ranks in order",
     ranksTip = "Ranks of one spell in a flyout stay in rank order, Rank 1 first.",
@@ -595,6 +598,16 @@ function A.Boxes()
     w.other:SetChecked(F.Other())
     w.hover:SetChecked(F.Hover() and true or false)
     w.ringShut:SetChecked(F.RingShut())
+    -- (nothing to a key that casts rather than opens)
+    w.ringShut:SetEnabled(opens)
+    w.ringShut.warn = not opens and TEXT.ringShutNot or nil
+    if w.ringShut.words then
+        local shade = opens and 1 or 0.5
+        w.ringShut.words:SetTextColor(shade, shade, shade)
+    end
+    local ring = ns.Icon.RingLetGo(nil)
+    w.keep.note = ring and ns.Icon.TEXT.keepRing or nil
+    w.twice.note = ring and ns.Icon.TEXT.twiceRing or nil
     if w.hoverWith then
         w.hoverWith:SetShown(F.Hover() and true or false)
         w.hoverWith.label:SetShown(F.Hover() and true or false)
@@ -643,7 +656,9 @@ function A.Refresh()
         p.which:SetText(flyout and TEXT.which:format(at, count, F.Name(flyout.main)) or TEXT.none)
         p.prev:SetEnabled(count > 1)
         p.next:SetEnabled(count > 1)
-        p.turn:SetEnabled(flyout ~= nil and F.UnitOf(flyout) ~= nil)
+        local unit = flyout and F.UnitOf(flyout)
+        p.turn:SetEnabled(unit ~= nil and unit.circle == nil)
+        p.turn.warn = unit and unit.circle and TEXT.turnNot or nil
         p.off:SetEnabled(held ~= nil)
         p.icon:SetEnabled(flyout ~= nil)
         p.around:SetChecked(F.Around())
@@ -750,6 +765,7 @@ local function ShowTip(self)
         GameTooltip:SetText(lines[1], 1, 1, 1, 1, true)
         for i = 2, #lines do GameTooltip:AddLine(lines[i], 1, 1, 1, true) end
     end
+    if self.note then GameTooltip:AddLine(self.note, 1, 1, 1, true) end
     if self.warn then GameTooltip:AddLine(self.warn, WARN_R, WARN_G, WARN_B, true) end
     GameTooltip:Show()
 end
@@ -1242,6 +1258,7 @@ local function MakeRows(part, on, keys, rows)
             drop:HookScript("OnEnter", ShowTip)
             drop:HookScript("OnLeave", HideTip)
             drop:SetupMenu(A.FillStyle(key))
+            if drop.SetMotionScriptsWhileDisabled then drop:SetMotionScriptsWhileDisabled(true) end
             -- its step arrows, and no menu under the pad (ns.OptionsSteps)
             ns.OptionsSteps(drop)
         end
@@ -1290,6 +1307,13 @@ function A.BuildStyle(page, scrolled, above)
     part.head:SetText(TEXT.styleHead)
     ns.OptionsRule(part.head)
     MakeRows(part, on, STYLE_ROWS, part.rows)
+    -- right of it, with a Radial style picked: whether a ring closes as its key is let go, the usual way to use one
+    local drop = part.rows.style.drop
+    W.ringShut = Check(on, TEXT.ringShut, TEXT.ringShutTip, A.RingShut, drop.forward or drop)
+    W.ringShut.words:SetPoint("RIGHT", on, "RIGHT", -EDGE, 0)
+    W.ringShut.words:SetJustifyH("LEFT")
+    -- (out of use it still shows its tip, which says why)
+    if W.ringShut.SetMotionScriptsWhileDisabled then W.ringShut:SetMotionScriptsWhileDisabled(true) end
     page.stylePart, stylePage = part, page
     A.StyleRefresh()
     return part.foot
@@ -1361,9 +1385,19 @@ function A.StyleRefresh()
         hub = not pad and F.Style() ~= "standard" and not F.HubIsButton(),
         -- (what marks a flyout's button, either way; where a ring's dots stand, for rings)
         indicator = true,
-        ringMark = radial,
+        ringMark = radial and Art.DotsKnown(),
     }
-    if page.stylePart then LayPart(page.stylePart, shows) end
+    -- a ring's look is its background's: out of use, saying why, with none shown
+    local ring = page.styleRows and page.styleRows.ring
+    if ring then
+        ring.drop:SetEnabled(F.Back())
+        ring.drop.warn = not F.Back() and TEXT.ringNeeds or nil
+        ring.over.warn = ring.drop.warn
+    end
+    if page.stylePart then
+        LayPart(page.stylePart, shows)
+        W.ringShut:SetShown(not pad and F.Style() ~= "standard")
+    end
     local part = page.lookPart
     if not part then return end
     local first = LayPart(part, shows)
@@ -1446,10 +1480,9 @@ function A.Build(page, above, scrolled)
             { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints }, { "wheel", TEXT.wheel, TEXT.wheelTip, A.Wheel } },
         } },
         { text = TEXT.closing, rows = {
-            -- what opens a flyout first, then what shuts it
-            -- (beside it, a ring's closing as its key is let go: there with a Radial style only)
-            { { "hover", TEXT.hover, TEXT.hoverTip, A.Hover },
-                { "ringShut", TEXT.ringShut, TEXT.ringShutTip, A.RingShut } },
+            -- what opens a flyout first, then what shuts it (a ring's closing as its key is let go stands by
+            -- "Flyout style": A.BuildStyle)
+            { { "hover", TEXT.hover, TEXT.hoverTip, A.Hover } },
             { { "away", TEXT.away, TEXT.awayTip, A.Away }, { "other", TEXT.other, TEXT.otherTip, A.Other } },
             -- the box for a flyout left open, its slider under it (further down); beside it, a flyout kept open
             { { "closeOn", TEXT.close, TEXT.closeTip, A.CloseOn }, { "keep", TEXT.keep, TEXT.keepTip, A.Keep } },
@@ -1457,10 +1490,7 @@ function A.Build(page, above, scrolled)
     }
     local cells, widest = {}, 0
     -- a box only some clients have a use for: there only on those (A.LayGeneral)
-    local only = { ranks = F.HasRanks, ringShut = function()
-        local pad = ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true
-        return not pad and F.Style() ~= "standard"
-    end }
+    local only = { ranks = F.HasRanks }
     for g, group in ipairs(groups) do
         for r, row in ipairs(group.rows) do
             for c, spec in ipairs(row) do
@@ -1631,6 +1661,7 @@ function A.BuildPad(page, scrolled)
     -- for those with no mouse to pull a flyout's grip
     p.turn = Button(TEXT.turn, TEXT.turnTip, A.Turn)
     p.turn:SetPoint("LEFT", p.next, "RIGHT", GAP / 2, 0)
+    if p.turn.SetMotionScriptsWhileDisabled then p.turn:SetMotionScriptsWhileDisabled(true) end
     p.which = padHolder:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     p.which:SetPoint("LEFT", p.turn, "RIGHT", GAP, 0)
     p.icons = {}

@@ -402,8 +402,10 @@ end
 local DOT, DOT_RIM, DOT_OUT, DOT_IN = 6, 1, 6, 10
 local GOLD, DARK = { 1, 0.82, 0.25 }, { 0.08, 0.05, 0.02 }
 local DOT_WAYS = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }
+-- (whether this client has the art for them; without it the arrow stands in)
+function A.DotsKnown() return A.Known(NAMES.disc) end
 function A.Dots(owner)
-    local dots = { known = A.Known(NAMES.disc), pieces = {} }
+    local dots = { known = A.DotsKnown(), pieces = {} }
     for i = 1, #DOT_WAYS do
         local rim, dot = owner:CreateTexture(nil, "OVERLAY", nil, 5), owner:CreateTexture(nil, "OVERLAY", nil, 6)
         if dots.known then

@@ -2601,6 +2601,8 @@ local function click(frame, down, button)
             W.inMacro = true
             click(delegate, false, "LeftButton")
             W.inMacro = outer
+        elseif kind == "macro" and down == onPress and not W.inMacro and (attribute("macro") or text) then
+            W.casts[#W.casts + 1] = "macro:" .. tostring(attribute("macro") or text)
         end
         if frame.scripts.PostClick then frame.scripts.PostClick(frame, named, down) end
         return
