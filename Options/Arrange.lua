@@ -1168,8 +1168,6 @@ local STYLE_ROWS, LOOK_ROWS = { "style" }, { "ring", "spread", "hub", "indicator
 local stylePage
 -- the picture: a sample bar button; always the bag icon, so only the settings change in it
 local SAMPLE_ICON = "Interface\\Icons\\INV_Misc_Bag_10"
--- how far right of the indicator's drop down the sample stands: past the radius row's value and its reset
-local SAMPLE_OUT = 96
 -- the radius slider lays the flyouts out this long after it stops (each of its steps at once made the page stutter)
 local SPREAD_WAIT = 0.3
 local spreadAsked = 0
@@ -1197,19 +1195,51 @@ function A.SampleBuild(on)
     button.arrow:SetPoint("TOP", button, "TOP", 0, 4 * less)
     button.dots = Art.Dots(button)
     button.less = less
+    button.alpha, button.held = 0, 0
     return button
 end
--- `by`: the indicator's drop down; the sample stands right of it, past the widest of the rows (a slider's value and
--- its reset), clear of every row's contents; or `out` from it. `flyout`: as that one is marked (nil: every flyout).
-function A.SampleLay(button, radial, by, flyout, out)
+-- its arrow or dots as faded as they are now
+local function SampleMark(button)
+    local on = button.alpha > 0
+    button.arrow:SetShown(not button.radial and on)
+    button.arrow:SetAlpha(button.alpha)
+    Art.LayDots(button.dots, button, button.radial and on, button.less, button.spot)
+    Art.FadeDots(button.dots, button.alpha)
+end
+-- an indicator shown on mouseover: the mouse on the sample fades it in and out, as on a flyout's button (F.MarkFade)
+local function SampleHover(button, elapsed)
+    local wanted = button:IsMouseOver()
+    if wanted ~= button.wanted then button.wanted, button.held = wanted, 0 end
+    button.held = button.held + elapsed
+    local alpha = F.MarkFade(button.alpha, wanted, button.held, elapsed)
+    if alpha == button.alpha then return end
+    button.alpha = alpha
+    SampleMark(button)
+end
+-- `by`: the indicator's drop down, whose row the sample stands in: at the right edge of `page`, or `out` from the drop
+-- down. `flyout`: as that one is marked (nil: every flyout).
+function A.SampleLay(button, radial, by, flyout, out, page)
     button:ClearAllPoints()
     button:SetShown(by ~= nil)
     if not by then return end
-    button:SetPoint("LEFT", by.forward or by, "RIGHT", (out or SAMPLE_OUT) / button:GetScale(), 0)
-    -- (shown on mouseover: the sample shows it, as the mouse on its button would)
-    local on = F.Indicator(flyout) ~= "hidden"
-    button.arrow:SetShown(not radial and on)
-    Art.LayDots(button.dots, button, radial and on, button.less, F.RingMark(flyout))
+    if page then
+        -- (the row, from the drop down to the page's edge)
+        local row = button.row or CreateFrame("Frame", nil, page)
+        button.row = row
+        row:SetHeight(by:GetHeight() or LINE)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", by, "TOPLEFT", 0, 0)
+        row:SetPoint("RIGHT", page, "RIGHT", -EDGE, 0)
+        button:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+    else
+        button:SetPoint("LEFT", by.forward or by, "RIGHT", out / button:GetScale(), 0)
+    end
+    local mode = F.Indicator(flyout)
+    local hover = mode == "hover" or mode == "anyhover"
+    if not hover then button.alpha = mode == "shown" and 1 or 0 elseif not button.hover then button.alpha = 0 end
+    button.hover, button.radial, button.spot = hover, radial, F.RingMark(flyout)
+    button:SetScript("OnUpdate", hover and SampleHover or nil)
+    SampleMark(button)
 end
 function A.FillStyle(key)
     return function(_, root)
@@ -1409,9 +1439,8 @@ function A.StyleRefresh()
     local part = page.lookPart
     if not part then return end
     local first = LayPart(part, shows)
-    -- the ring right of the look rows, past the widest of them (a slider's value and its reset); the sample button by
-    -- the indicator's row
-    A.SampleLay(part.sample, radial, first and part.rows.indicator.drop or nil)
+    -- the sample button in the indicator's row, at the page's right edge
+    A.SampleLay(part.sample, radial, first and part.rows.indicator.drop or nil, nil, nil, part.sample:GetParent())
 end
 
 -- those rows as they are now: their words for the key picked, and the red line under them

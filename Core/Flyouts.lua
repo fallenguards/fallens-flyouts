@@ -5682,6 +5682,13 @@ end
 -- Indicators shown on mouseover, as the game's own hover controls: the mouse has to rest before one fades in, and one
 -- stays a moment after the mouse has left before it fades out, so crossing the gaps of a bar changes nothing. Seconds.
 F.MARK_REST, F.MARK_STAY, F.MARK_IN, F.MARK_OUT = 0.15, 0.35, 0.15, 0.3
+-- how faded one is after `elapsed`: `was` before it, `held` since the mouse came (`wanted`) or left
+function F.MarkFade(was, wanted, held, elapsed)
+    -- (one still in sight comes back without a rest)
+    if wanted and (was > 0 or held >= F.MARK_REST) then return math.min(1, was + elapsed / F.MARK_IN) end
+    if not wanted and held >= F.MARK_STAY then return math.max(0, was - elapsed / F.MARK_OUT) end
+    return was
+end
 do
     -- where the mouse is, looked at this often; the fades run at each frame
     local LOOK = 0.05
@@ -5709,13 +5716,7 @@ do
         if wanted ~= unit.markWanted then unit.markWanted, unit.markHeld = wanted, 0 end
         unit.markHeld = unit.markHeld + elapsed
         local was = unit.markAlpha or 0
-        local alpha = was
-        -- (one still in sight comes back without a rest)
-        if wanted and (was > 0 or unit.markHeld >= F.MARK_REST) then
-            alpha = math.min(1, was + elapsed / F.MARK_IN)
-        elseif not wanted and unit.markHeld >= F.MARK_STAY then
-            alpha = math.max(0, was - elapsed / F.MARK_OUT)
-        end
+        local alpha = F.MarkFade(was, wanted, unit.markHeld, elapsed)
         if alpha == was then return end
         unit.markAlpha = alpha
         if (alpha > 0) ~= (was > 0) then return F.Marks(unit, unit.host, unit.grown) end

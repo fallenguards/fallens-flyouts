@@ -17939,7 +17939,15 @@ do
     F.SetStyle("standard")
     NS.Arrange.Refresh()
     local arrowOn = button:IsShown() and button.arrow:IsShown() and button.ring == nil
-        and button.icon:GetTexture() == "Interface\\Icons\\INV_Misc_Bag_10" and button.point[2] == (rows.indicator.drop.forward or rows.indicator.drop)
+        and button.icon:GetTexture() == "Interface\\Icons\\INV_Misc_Bag_10"
+    -- in the indicator's row, at the page's right edge
+    local function edged()
+        local row = button.row
+        local from, to = row.points[#row.points - 1], row.points[#row.points]
+        return button.point[1] == "RIGHT" and button.point[2] == row and from[2] == rows.indicator.drop
+            and from[1] == "TOPLEFT" and to[1] == "RIGHT" and to[2] == panel.content and to[4] == -16
+    end
+    arrowOn = arrowOn and edged()
     F.SetIndicator("hidden")
     NS.Arrange.Refresh()
     local arrowOff = button:IsShown() and not button.arrow:IsShown()
@@ -17948,8 +17956,7 @@ do
     F.SetStyle("button")
     for _ = 1, 4 do flushAll() end
     NS.Arrange.Refresh()
-    local shown = button:IsShown() and button.dots.spot == "TOPRIGHT" and not button.arrow:IsShown()
-        and button.point[2] == (rows.indicator.drop.forward or rows.indicator.drop)
+    local shown = button:IsShown() and button.dots.spot == "TOPRIGHT" and not button.arrow:IsShown() and edged()
     F.SetRingMark("BOTTOMLEFT")
     NS.Arrange.Refresh()
     local moved = button.dots.spot == "BOTTOMLEFT"
@@ -17958,12 +17965,42 @@ do
     local gone = not button.dots.shown
     F.SetIndicator("shown")
     F.SetRingMark("TOPRIGHT")
-    -- the rows a row apart; the sample past the widest row's contents (a slider's value and its reset)
+    -- the rows a row apart
     local step = -rows.spread.drop.point[5] - -rows.ring.drop.point[5]
-    local clear = step == 30 and button.point[4] * button:GetScale() >= 90
+    local clear = step == 30
     F.SetStyle("standard")
     for _ = 1, 4 do flushAll() end
     NS.Arrange.Refresh()
+    -- shown on mouseover: nothing on the sample until the mouse rests on it, then faded in; out again once it leaves
+    for _, mode in ipairs({ "hover", "anyhover" }) do
+        F.SetIndicator(mode)
+        NS.Arrange.Refresh()
+        local tick = button.scripts.OnUpdate
+        local off = not button.arrow:IsShown()
+        tick(button, 1)
+        off = off and not button.arrow:IsShown()
+        button.over = true
+        tick(button, 0.05)
+        local resting = not button.arrow:IsShown()
+        tick(button, 0.15)
+        tick(button, 0.05)
+        local coming = button.arrow:IsShown() and button.arrow.alpha > 0
+        tick(button, 1)
+        local full = button.arrow.alpha == 1
+        button.over = nil
+        tick(button, 0.1)
+        local stays = button.arrow.alpha == 1
+        tick(button, 0.4)
+        tick(button, 1)
+        check(off and resting and coming and full and stays and not button.arrow:IsShown(),
+            ("%s: the sample shows its arrow only with the mouse on it, fading as a flyout's button does "
+            .. "(%s %s %s %s %s)"):format(mode, tostring(off), tostring(resting), tostring(coming), tostring(full),
+            tostring(stays)))
+    end
+    F.SetIndicator("shown")
+    NS.Arrange.Refresh()
+    check(button.scripts.OnUpdate == nil and button.arrow:IsShown() and button.arrow.alpha == 1,
+        "shown at all times again: the arrow is there, and nothing runs for it")
     check(arrowOn and arrowOff and shown and moved and gone and clear,
         ("the sample button by the indicator's row shows the arrow or the dots as set, or none; no sample ring; it "
         .. "stands clear of the other rows (%s %s %s %s %s %s)"):format(tostring(arrowOn), tostring(arrowOff),
