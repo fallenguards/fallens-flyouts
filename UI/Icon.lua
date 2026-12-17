@@ -400,17 +400,17 @@ Provider.__index = Provider
 -- The game's icon list, built once and held for the session (`anchor`).
 -- Its release runs collectgarbage() (IconDataProvider_ClearIconTextures), a hitch at every close.
 local anchor
--- Each icon's index in the game's list, built once: the game's own search scans the list at every opening.
-local where
-local function Where()
-    if where then return where end
-    where = {}
-    -- the anchor has no icons of the spellbook before the list's, and every kind; its first is the "?"
-    for i = 1, anchor:GetNumIcons() do
-        local icon = anchor:GetIconByIndex(i)
-        if icon ~= nil and where[icon] == nil then where[icon] = i end
+-- Remember only icons looked up. The held list has tens of thousands of others. Its positions stay fixed,
+-- with the spellbook's icons added separately at each opening.
+local where = {}
+local function Position(icon)
+    if icon == nil then return nil end
+    local at = where[icon]
+    if at == nil then
+        at = anchor:GetIndexOfIcon(icon)
+        where[icon] = at or false
     end
-    return where
+    return at or nil
 end
 
 local function NewProvider()
@@ -443,12 +443,12 @@ function Provider:GetIndexOfIcon(icon)
     end
     local base = self.base
     if not (anchor and self.all) then return base:GetIndexOfIcon(icon) end
-    local at = Where()[icon]
-    if icon == QUESTION or at == 1 then return 1 end
+    if icon == QUESTION or icon == anchor:GetIconByIndex(1) then return 1 end
     local extras = base.ShouldShowExtraIcons and base:ShouldShowExtraIcons() and base.extraIcons or {}
     for i, other in ipairs(extras) do
         if other == icon then return 1 + i end
     end
+    local at = Position(icon)
     return at and #extras + at or nil
 end
 
@@ -654,6 +654,7 @@ function I.TabTemplate()
     end
 end
 local function Side(n)
+    local entering = n == 2 and side ~= 2
     side = n
     local icons = n == 1
     for i, tab in ipairs(tabs) do tab:SetChecked(i == n) end
@@ -670,6 +671,7 @@ local function Side(n)
     reset:SetShown(icons)
     own:SetShown(icons and own.any == true)
     own.casts:SetShown(icons and target ~= nil and not target.kindId and F.KeyCasts(target))
+    if entering then advanced.Fill() end
     advanced:SetShown(not icons)
     -- a key waited for on the Advanced side is waited for no more once the other side is up
     local K = ns.Keys
@@ -1218,6 +1220,8 @@ I.Lay = Lay
 -- Controller row only while a controller is the input in use (F.PadInUse), not merely detected.
 -- With the mouse, a line under the opening row says how the mouse turns the flyout.
 local function Parts()
+    advanced.note:SetText(TEXT.tipNotes[tipMode])
+    advanced.drop:GenerateMenu()
     advanced.opens:GenerateMenu()
     advanced.pad:GenerateMenu()
     for _, drop in pairs(advanced.sets) do drop:GenerateMenu() end
@@ -1235,7 +1239,7 @@ do
     pcall(changed.RegisterEvent, changed, "GAME_PAD_ACTIVE_CHANGED")
     changed:SetScript("OnEvent", function()
         C_Timer.After(0, function()
-            if popup and popup:IsShown() and target and advanced then Parts() end
+            if popup and popup:IsShown() and target and side == 2 then Parts() end
         end)
     end)
 end
@@ -1377,8 +1381,8 @@ local function OnShow(self)
     tabs[1].art:SetTexture(self.opened)
     tipBox:SetText(target.tip or "")
     advanced.mod = false
-    TipMode(F.TipMode(target))
-    Parts()
+    -- Okay on the icon side still keeps this flyout's tooltip. Fill the controls when the tab opens.
+    tipMode = F.TipMode(target)
     Side(1)
     -- the pad's own buttons for the window, in the game's gamepad mode
     if ns.IconPad then ns.IconPad.Shown() end
@@ -1948,6 +1952,12 @@ local function BuildParts(content)
     local widest = 0
     for _, label in ipairs(labels) do widest = math.max(widest, label:GetStringWidth() or 0) end
     advanced.dropX = widest + LABEL_GAP
+    -- The default action includes its name in parentheses. Give those choices the rest of their row.
+    for key, drop in pairs(advanced.sets) do
+        if key == "keyShown" or F.CLICK_KEYS[key] or F.MOD_OF[key] or key == "wheel" then
+            drop:SetWidth(CONTENT_W - advanced.dropX)
+        end
+    end
     advanced.stack = stack
 end
 
@@ -2072,6 +2082,7 @@ local function Build()
     advanced.view:SetPoint("BOTTOMRIGHT", advanced, "BOTTOMRIGHT")
     advanced.content = ns.OptionsScroller(advanced.view)
     BuildParts(advanced.content)
+    advanced.Fill = Parts
     I.popup, I.own, I.reset, I.search = popup, own, reset, search
     I.tabs, I.advanced, I.tipBox = tabs, advanced, tipBox
 end

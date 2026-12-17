@@ -5189,6 +5189,7 @@ do
     -- Delete in its window asks in the same window, and the flyout's window shuts with it gone
     spare = spareOne()
     NS.Icon.Open(spare)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     NS.Icon.advanced.delete.scripts.OnClick(NS.Icon.advanced.delete)
     check(asking:IsShown(), "Delete in its window asks in the same window")
     asking.yes.scripts.OnClick(asking.yes)
@@ -5966,6 +5967,7 @@ do
         local readsOwn = shift.Text.text
         W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
         NS.Icon.Open(F.At("ActionButton1"))
+        NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
         local again = adv.mod == false and adv.sets.clickLeft:IsShown()
         W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
         check(alone and swapped and again and firstUnder == "Default (Opens the editor)" and count == 5
@@ -6538,6 +6540,7 @@ do
         .. "tooltip says why in red"):format(icons))
     -- its window: with three the box is ticked and can be unticked; the in-turn box is out of use beside it
     NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local box = NS.Icon.advanced.helpHarm
     local canUntick = box:IsEnabled() and box:GetChecked() and not NS.Icon.advanced.sets.keyShown:IsEnabled()
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
@@ -6559,6 +6562,7 @@ do
     rebound()
     for _ = 1, 2 do flushAll() end
     NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local usable = box:IsEnabled() and box:GetChecked() and not NS.Icon.advanced.sets.keyShown:IsEnabled()
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
     F.SetInOrder(flyout, true)
@@ -7165,6 +7169,29 @@ do
     check(ids() == "101 501 502 503 504" and r.attrs["at" .. f .. "_2"] == "FallensFlyoutsEntry" .. f .. "_2"
         and entry(f, 2).attrs.ffspot == 2 and entry(f, 2).wraps ~= nil and entry(f, 2).wraps.OnDragStart ~= nil
         and entry(f, 2).wraps.OnReceiveDrag ~= nil, "each icon's spot is told to the secure code, which is run at an icon's drag and at a drop on one")
+    -- A second layout of the same strip leaves its twelve offsets alone. Turning it renews them, and a
+    -- button left with a cast after a move must lose it even though its place is empty now.
+    do
+        local set, writes = r.SetAttribute, 0
+        local at = f .. "_12"
+        local spare = entry(f, 12)
+        spare:SetAttribute("type", "spell")
+        spare:SetAttribute("spell", 909)
+        spare:SetAttribute("ffmark", "spell:909")
+        r.SetAttribute = function(self, key, value)
+            if key == "sx" .. at or key == "sy" .. at then writes = writes + 1 end
+            return set(self, key, value)
+        end
+        F11.Apply()
+        local same = writes == 0 and not spare.attrs.type and not spare.attrs.spell and not spare.attrs.ffmark
+        local was = unit.way
+        F11.SetShape(flyout, was == "RIGHT" and "UP" or "RIGHT")
+        local turned = writes == 2 and r.attrs["sx" .. at] == spare.point[4] and r.attrs["sy" .. at] == spare.point[5]
+        F11.SetShape(flyout, nil)
+        r.SetAttribute = set
+        check(same and turned and unit.way == was and r.attrs["sx" .. at] == spare.point[4]
+            and r.attrs["sy" .. at] == spare.point[5], "a spare button loses its old cast and follows each turn")
+    end
     -- an icon with a key of its own, which it keeps wherever it goes
     flyout.entries[3].key = "G"
     F11.Apply()
@@ -14390,12 +14417,14 @@ do
 
     -- its own window: its Keybind action row, set at once, and Cancel puts it back
     NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local window = W.frames.FallensFlyoutsIconPopup
     local ticked = NS.Icon.advanced.sets.keyShown.Text.text == "Casts its icons in turn"
     pickKeyAction("Default (Opens the flyout)")
     window:CancelButton_OnClick()
     local cancelled = F.InOrder(F.At("ActionButton9"))
     NS.Icon.Open(F.At("ActionButton9"))
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     pickKeyAction("Default (Opens the flyout)")
     window:OkayButton_OnClick()
     flyout = F.At("ActionButton9")
@@ -14406,24 +14435,28 @@ do
     check(unitOf().menu:IsShown(), "and its key opens it again")
     tap("9")
     NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     pickKeyAction("Casts its icons in turn")
     window:OkayButton_OnClick()
     check(F.InOrder(F.At("ActionButton9")) and next() ~= nil, "Casts its icons in turn and Okay, its key casts in turn again")
     -- the box under it: grayed while its key opens it, ticked and Cancel leaves it, ticked and Okay keeps it
     local soon = NS.Icon.advanced.soonest
     NS.Icon.Open(F.At("ActionButton9"))
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local usable = soon:IsEnabled() and not soon:GetChecked()
     soon.checked = true
     soon.scripts.OnClick(soon)
     window:CancelButton_OnClick()
     local cancelledSoon = F.Soonest(F.At("ActionButton9"))
     NS.Icon.Open(F.At("ActionButton9"))
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     soon.checked = true
     soon.scripts.OnClick(soon)
     window:OkayButton_OnClick()
     local kept = F.Soonest(F.At("ActionButton9"))
     F.SetInOrder(F.At("ActionButton9"), false)
     NS.Icon.Open(F.At("ActionButton9"))
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     -- (a part of casting in turn, it is not there while that is off)
     local grayed = not soon:IsShown()
     pickKeyAction("Casts its icons in turn")
@@ -15445,6 +15478,12 @@ do
     rightClick(nine)
     window:CancelButton_OnClick()
     local built, collected = W.iconListsBuilt or 0, W.iconCollections or 0
+    local adv, menus = NS.Icon.advanced, 0
+    local generate = adv.modifier.GenerateMenu
+    adv.modifier.GenerateMenu = function(...)
+        menus = menus + 1
+        return generate(...)
+    end
     for _ = 1, 3 do
         rightClick(nine)
         window:CancelButton_OnClick()
@@ -15453,12 +15492,31 @@ do
         ("opened and shut three times: the list is built no more, and no garbage is collected for it (built %d, "
         .. "collected %d, held by %d)"):format(W.iconListsBuilt - built, (W.iconCollections or 0) - collected,
         W.iconHolders))
-    -- and the window finds an icon where the game's own search does
+    -- The icon list opens alone. The cog loads this flyout's controls, with the full row for its click actions.
     rightClick(nine)
+    local hidden = menus == 0
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+    check(hidden and menus == 1 and adv:IsVisible() and adv.sets.wheel:GetWidth() > adv.sets.indicator:GetWidth()
+        and adv.sets.clickRight:GetWidth() == adv.sets.wheel:GetWidth(),
+        "the cog fills the settings when opened, and the click and wheel choices have the rest of the row")
+    adv.modifier.GenerateMenu = generate
+    NS.Icon.tabs[1].scripts.OnClick(NS.Icon.tabs[1])
+    -- and the window finds an icon where the game's own search does
     local provider, same = window.iconDataProvider, true
     for _, icon in ipairs(provider.base.icons) do
         same = same and provider:GetIndexOfIcon(icon) == provider.base:GetIndexOfIcon(icon)
     end
+    local lookup, asked = IconDataProviderMixin.GetIndexOfIcon, 0
+    IconDataProviderMixin.GetIndexOfIcon = function(...)
+        asked = asked + 1
+        return lookup(...)
+    end
+    local missing = provider:GetIndexOfIcon(98765123) == nil and provider:GetIndexOfIcon(98765123) == nil
+    provider.base.ShouldShowExtraIcons = function() return true end
+    provider.base.extraIcons = { 98765123 }
+    check(missing and asked == 1 and provider:GetIndexOfIcon(98765123) == 2
+        and provider:GetIndexOfIcon(600001) == 3, "a repeated lookup uses the remembered place, with spellbook icons first")
+    IconDataProviderMixin.GetIndexOfIcon = lookup
     window:CancelButton_OnClick()
     check(same and provider:GetIndexOfIcon(987654) == nil, "each icon is found where the game's own search finds it")
     -- Shut, the window still has a list to draw from: its list draws on show, before our code runs.
@@ -15761,6 +15819,7 @@ do
     for _ = 1, 4 do flushAll() end
     local flyout = F.At("ActionButton1")
     I.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local rows = I.advanced.sets
     local defaulted = tipOf(rows.clickRight)
     F.SetSets(flyout, { clickRight = "none" })

@@ -189,7 +189,7 @@ F.AIM = [[
                                 end
                             end
                             at = at or (floor(way * n / turn + 0.5) % n + 1)
-                            local icon = owner:GetFrameRef("aimicon" .. mine .. "_" .. at)
+                            local icon = owner:GetFrameRef(owner:GetAttribute("at" .. mine .. "_" .. at))
                             if icon and icon:IsShown() then aimed = icon end
                         end
                     end
@@ -2278,6 +2278,7 @@ local function EntryButton(unit, i)
     -- in a fight the secure code moves an icon: it knows each by its name, and is run at an icon's drag
     -- and at a drop on one
     entry.made = i
+    entry:SetAttribute("fffly", unit.index)
     root:SetFrameRef(name, entry)
     root:WrapScript(entry, "OnDragStart", LIFT)
     -- what is dropped on an icon out of a fight is the addon's to deal with; in a fight the secure code's
@@ -3380,20 +3381,25 @@ end
 -- moves icons in a fight.
 local function Spotted(unit, frame, i)
     local at = unit.index .. "_" .. i
-    local point, _, to, x, y = frame:GetPoint(1)
-    root:SetAttribute("sp" .. at, point)
-    root:SetAttribute("srp" .. at, to or point)
-    root:SetAttribute("sx" .. at, x or 0)
-    root:SetAttribute("sy" .. at, y or 0)
+    -- The twelve places on a strip are fixed relative to the menu for each direction. A combat move
+    -- changes which button occupies a place, so always restore that mapping, even on the same strip.
+    if unit.radial or unit.stripWay ~= unit.way then
+        local point, _, to, x, y = frame:GetPoint(1)
+        root:SetAttribute("sp" .. at, point)
+        root:SetAttribute("srp" .. at, to or point)
+        root:SetAttribute("sx" .. at, x or 0)
+        root:SetAttribute("sy" .. at, y or 0)
+    end
     root:SetAttribute("at" .. at, frame:GetName())
-    frame:SetAttribute("fffly", unit.index)
     frame:SetAttribute("ffspot", i)
 end
 
 local function Lay(unit)
     local flyout, host = unit.flyout, unit.host
-    local way, runs = Bars.Way(host)
-    local scale = Bars.Scale(host)
+    -- Read the bar and its neighbors once. Keep the actual location even when loading a saved direction.
+    local way, hostX, hostY, width, scale, runs = Bars.Spot(host)
+    unit.spotWay, unit.spotX, unit.spotY, unit.spotWide, unit.spotScale = way, hostX, hostY, width, scale
+    unit.placed = Bars.PlaceText(way, hostX, hostY, width, scale)
     -- At login the bars are not placed yet, and a login in a fight cannot
     -- be laid again: the way and scale last used on this button stand in.
     local last = not ready and Laid()[flyout.host]
@@ -3506,35 +3512,39 @@ local function Lay(unit)
     end
     Art.Fade(unit.strip, unit.plate, F.BackAlpha(flyout))
 
+    F.Words(unit)
     for i, frame in ipairs(unit.entries) do
         local entry = flyout.entries[i]
         frame.entry, frame.flyout = entry, flyout
-        F.Words(frame)
         F.Seat(unit, frame, i)
         -- (the classic ring look gives its icons the classic bar's own frame)
         Art.EntryLook(frame, unit.look == "classic")
         Spotted(unit, frame, i)
-        local how, attribute, casts
-        if entry then how, attribute, casts = F.Casting(entry) end
-        frame:SetAttribute("type", how)
-        frame:SetAttribute("spell", nil)
-        frame:SetAttribute("item", nil)
-        frame:SetAttribute("macro", nil)
-        frame:SetAttribute("toy", nil)
-        frame:SetAttribute("macrotext", nil)
-        frame:SetAttribute("outfit-index", nil)
-        frame:SetAttribute("action", nil)
-        if entry then
-            frame:SetAttribute(attribute, casts)
-            frame.icon:SetTexture(F.Icon(entry))
+        -- Spare buttons have their places and lettering ready for a drop in combat. Clear a previous cast
+        -- even after a combat move left the slot empty, but leave an already empty button alone.
+        if entry or frame:GetAttribute("type") or frame:GetAttribute("ffmark") then
+            local how, attribute, casts
+            if entry then how, attribute, casts = F.Casting(entry) end
+            frame:SetAttribute("type", how)
+            frame:SetAttribute("spell", nil)
+            frame:SetAttribute("item", nil)
+            frame:SetAttribute("macro", nil)
+            frame:SetAttribute("toy", nil)
+            frame:SetAttribute("macrotext", nil)
+            frame:SetAttribute("outfit-index", nil)
+            frame:SetAttribute("action", nil)
+            if entry then
+                frame:SetAttribute(attribute, casts)
+                frame.icon:SetTexture(F.Icon(entry))
+            end
+            local help, harm = Leaning(entry)
+            frame:SetAttribute("fhelp", help)
+            frame:SetAttribute("fharm", harm)
+            -- its name in what the flyout holds, for the secure code (a macro by its place in the list)
+            local marked = entry and entry.id
+            if entry and entry.kind == "macro" then marked = Macros.Find(entry) end
+            frame:SetAttribute("ffmark", marked and (entry.kind .. ":" .. tostring(marked)) or nil)
         end
-        local help, harm = Leaning(entry)
-        frame:SetAttribute("fhelp", help)
-        frame:SetAttribute("fharm", harm)
-        -- its name in what the flyout holds, for the secure code (a macro by its place in the list)
-        local marked = entry and entry.id
-        if entry and entry.kind == "macro" then marked = Macros.Find(entry) end
-        frame:SetAttribute("ffmark", marked and (entry.kind .. ":" .. tostring(marked)) or nil)
         frame:SetShown(entry ~= nil)
         -- Its reach takes in half the space to its neighbor at each end, so that what is let go between two icons
         -- lands on one of them (the secure code tells the side, F.WHERE). The game's own flyout takes the mouse
@@ -3544,6 +3554,7 @@ local function Lay(unit)
         local across, up = upright and 0 or -half, upright and -half or 0
         frame:SetHitRectInsets(across, across, up, up)
     end
+    unit.stripWay = not unit.radial and unit.way or nil
     Face(unit)
     Named(unit)
     State(unit)
@@ -3568,8 +3579,6 @@ local function Lay(unit)
     root:SetAttribute("mlong" .. unit.index, long)
     root:SetAttribute("mstep" .. unit.index, Art.ICON + Art.NEXT)
     root:SetAttribute("auto" .. unit.index, flyout.auto and true or nil)
-    unit.placed = Bars.Placed(host)
-    unit.spotWay, unit.spotX, unit.spotY, unit.spotWide, unit.spotScale = Bars.Spot(host)
     if ready then Laid()[flyout.host] = { way = way, scale = scale } end
     Hung(unit)
     -- one that fills itself, or stands around its button, has no icon moved in a fight
@@ -3585,7 +3594,6 @@ local function Lay(unit)
     root:SetAttribute("aim" .. unit.index, aim or nil)
     root:SetAttribute("aimcount" .. unit.index, aim and #flyout.entries or nil)
     root:SetAttribute("aimdead" .. unit.index, aim and unit.reach * F.AIM_DEAD or nil)
-    for i, frame in ipairs(unit.entries) do root:SetFrameRef("aimicon" .. unit.index .. "_" .. i, frame) end
     -- each icon's side of the ring's middle, across and up (-1, 0 level or in line, 1), for the quarter it is picked in
     for i = 1, aim and #flyout.entries or 0 do
         local x, y = F.CircleSpot(i, #flyout.entries, unit.reach, unit.axis)
@@ -5317,27 +5325,28 @@ function F.WordScale(flyout, frame, host)
     return math.min(1, 1 / F.Size(flyout))
 end
 -- Copies the bar button's font for a text line it has: bar addons or the client may draw it larger.
-function F.Lettering(words, theirs)
-    if not (words and words.SetFont and theirs and theirs.GetFont) then return end
+function F.Lettering(unit, key, theirs)
+    if not (theirs and theirs.GetFont) then return end
     local ok, file, size, flags = pcall(theirs.GetFont, theirs)
-    if ok and type(file) == "string" and type(size) == "number" and size > 0 then
-        words:SetFont(file, size, flags or "")
+    if not ok or type(file) ~= "string" or type(size) ~= "number" or size <= 0 then return end
+    for _, frame in ipairs(unit.entries) do
+        local words = frame[key]
+        if words and words.SetFont then words:SetFont(file, size, flags or "") end
     end
 end
-function F.Words(frame)
-    local unit = frame.flyout and Run(frame.flyout).unit
-    local host = unit and unit.host
-    local scale = F.WordScale(frame.flyout, frame, host)
-    if host then
-        F.Lettering(frame.key, host.HotKey)
-        F.Lettering(frame.count, host.Count)
+-- All twelve buttons are the same size on the same menu, including those ready for a drop during combat.
+function F.Words(unit)
+    local host = unit.host
+    F.Lettering(unit, "key", host.HotKey)
+    F.Lettering(unit, "count", host.Count)
+    local scale = F.WordScale(unit.flyout, unit.entries[1], host)
+    for _, frame in ipairs(unit.entries) do
+        if frame.key.SetTextScale then frame.key:SetTextScale(scale) end
+        if frame.count.SetTextScale then frame.count:SetTextScale(scale) end
+        local cool = frame.cooldown
+        local numbers = cool and cool.GetCountdownFontString and cool:GetCountdownFontString()
+        if numbers and numbers.SetTextScale then numbers:SetTextScale(scale) end
     end
-    for _, words in ipairs({ frame.key, frame.count }) do
-        if words.SetTextScale then words:SetTextScale(scale) end
-    end
-    local cool = frame.cooldown
-    local numbers = cool and cool.GetCountdownFontString and cool:GetCountdownFontString()
-    if numbers and numbers.SetTextScale then numbers:SetTextScale(scale) end
 end
 
 function F.SetSize(size)

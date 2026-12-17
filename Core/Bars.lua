@@ -350,17 +350,20 @@ function B.Way(host)
 end
 
 -- where a flyout was laid out; a change lays it again
+function B.PlaceText(way, x, y, width, scale)
+    local function Whole(v) return math.floor(v + 0.5) end
+    return ("%s %d %d %d %.2f"):format(way, Whole(x), Whole(y), Whole(width), scale)
+end
 function B.Placed(host)
-    local x, y = host:GetCenter()
-    local function Whole(v) return math.floor((Plain(v) or 0) + 0.5) end
-    return ("%s %d %d %d %.2f"):format((B.Way(host)), Whole(x), Whole(y), Whole(host:GetWidth()), B.Scale(host))
+    return B.PlaceText(B.Spot(host))
 end
 
 -- The same as numbers, for telling whether a button is still where its flyout was laid out for (F.Elsewhere): the way
 -- the flyout opens, and the button's middle, width and scale.
 function B.Spot(host)
     local x, y = host:GetCenter()
-    return (B.Way(host)), Plain(x) or 0, Plain(y) or 0, Plain(host:GetWidth()) or 0, B.Scale(host)
+    local way, runs = B.Way(host)
+    return way, Plain(x) or 0, Plain(y) or 0, Plain(host:GetWidth()) or 0, B.Scale(host), runs
 end
 
 -- Macros. A macro is known by its name and its text. Names are shared freely (a name of one space, to
