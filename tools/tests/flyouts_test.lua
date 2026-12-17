@@ -4005,8 +4005,8 @@ do
     press("PAD1")
     check(NS.Flyouts.Faces(made) == true and made.face == true and prompts.add.label == "Use D-Pad" and up(),
         "A again: this flyout picks with the face buttons, and the bar offers the D-pad back")
-    check(view:IsShown() and view.tokens[1].pad == "PAD4" and view.tokens[2].pad == "PADDRIGHT" and view.tokens[1].icon.texture == 702,
-        "and the picture changes with it: the flyout as it now is, each icon under its face button, the D-pad's right for B")
+    check(view:IsShown() and view.tokens[1].pad == "PAD4" and view.tokens[2].pad == "PAD2" and view.tokens[1].icon.texture == 702,
+        "and the picture changes with it: the flyout as it now is, each icon under its face button")
     press("PAD1")
     check(NS.Flyouts.Faces(made) == false and prompts.add.label == "Use Face Buttons", "and again: the D-pad once more")
     dialog:ExitBindingMode()
@@ -4673,7 +4673,7 @@ do
         tap("PAD1")
         check(Edit.Editing().mark == 1, "A again, past the last: the first one round, the icon on the right")
         tap("PAD4")
-        check(NS.Flyouts.Faces(target) == true and prompts.edit.label == "Use D-Pad" and tokens[1].pad == "PADDRIGHT",
+        check(NS.Flyouts.Faces(target) == true and prompts.edit.label == "Use D-Pad" and tokens[1].pad == "PAD2",
             "Y: this flyout picks with the face buttons, the picture with it")
         tap("PAD4")
         tap("PADLSHOULDER")
@@ -8003,7 +8003,7 @@ do
         NS.Profiles.Data().padCross = nil
         F2.Apply()
     end
-    check(F2.SetCross("face") == true and pads() == "PAD4 PADDRIGHT PAD1 PAD3 PADDUP",
+    check(F2.SetCross("face") == true and pads() == "PAD4 PAD2 PAD1 PAD3 PADDUP",
         "with the face buttons picked in the settings they come first, each on its side, and the D-pad takes the fifth: " .. pads())
     -- one flyout's own word, as the quick swap in the bind dialog gives it
     F2.SetFace(flyout, false)
@@ -8017,7 +8017,7 @@ do
     check(unit.arrow:IsShown() and unit.dots.shown == false and not unit.plate.rim.shown and not unit.hub.shown,
         "a strip has the bar's arrow again, and neither dots nor plate")
     F2.SetCross("face")
-    check(pads() == table.concat({ "PAD1", "PAD3", "PADDRIGHT", "PAD4", "PADDUP" }, " "),
+    check(pads() == table.concat({ "PAD1", "PAD3", "PAD2", "PAD4", "PADDUP" }, " "),
         "a strip picked with the face buttons takes the one on the same side as each D-pad button was: " .. pads())
     usual()
     F2.SetAround(true)
@@ -18185,7 +18185,7 @@ do
         tostring(noPad)))
 end
 
-print("settings with no effect say why, or are away; a center ring opened by the mouse closes; B is never an icon's")
+print("settings with no effect say why, or are away; a center ring opened by the mouse closes; B picks its icon")
 do
     local F, Icon, Arrange = NS.Flyouts, NS.Icon, NS.Arrange
     local function says(frame, words)
@@ -18220,25 +18220,52 @@ do
         .. "it, then closes (%s %s %s)"):format(tostring(opened), tostring(waits), tostring(unit.menu:IsShown())))
     F.SetHover(false)
 
-    -- B is the game's Back: no pick, whoever asked for it
+    -- With the face buttons first each icon has its own side's, B the right one's, and no ring has both crosses. B
+    -- picks that icon; with none on it, it shuts the flyout, as its button pressed again does either way.
     F.SetStyle("standard")
     for _ = 1, 4 do flushAll() end
     local flyout = F.At("ActionButton9")
-    flyout.entries[2].pad = "PAD2"
-    F.SetFace(flyout, true)
-    F.Apply()
-    unit = F.UnitOf(flyout)
-    local free = true
-    for _, pick in ipairs(unit.picks) do free = free and pick.pad ~= "PAD2" and pick.pad ~= nil end
-    for count = 1, F.MAX do
-        for _, pad in pairs(F.PadsOf(unit, count)) do free = free and pad ~= "PAD2" end
+    local whole = true
+    for count = 1, 8 do
+        local entries = {}
+        for i = 1, count do entries[i] = {} end
+        for _, faces in ipairs({ true, false }) do
+            local first = {}
+            for i, pad in pairs(F.RingPads(entries, faces)) do
+                local face = pad:find("^PAD%d") ~= nil
+                whole = whole and face == ((i <= 4) == faces)
+                if i <= 4 then first[#first + 1] = pad end
+            end
+            whole = whole and #first == math.min(4, count)
+        end
     end
-    flyout.entries[2].pad = nil
-    F.SetFace(flyout, nil)
+    local hadPads = { flyout.entries[1].pad, flyout.entries[2].pad }
+    flyout.entries[2].pad = "PAD2"
+    F.Apply()
+    unit = F.UnitOf(F.At("ActionButton9"))
+    local f = unit.index
+    local function shows() return F.UnitOf(F.At("ActionButton9")).menu:IsShown() end
+    F.Show(f)
+    local casts = #W.casts
+    tap("PAD2")
+    local picked = #W.casts == casts + 1 and W.casts[#W.casts] == "spell:9802" and not shows()
+    tap("9")
+    local opens = shows()
+    tap("9")
+    local again = opens and not shows() and #W.casts == casts + 1
+    flyout.entries[1].pad, flyout.entries[2].pad = hadPads[1], hadPads[2]
+    F.Apply()
+    F.Show(F.UnitOf(F.At("ActionButton9")).index)
+    local before = shows()
+    tap("PAD2")
+    local byB = before and not shows() and #W.casts == casts + 1
     NS.Keys.Listen(flyout, 1, UIParent)
     NS.Keys.Heard("PAD2", true)
-    check(free and NS.Keys.Waiting() == nil and flyout.entries[1].pad == nil,
-        "B never picks an icon, saved as one's own or not; pressed while a key is waited for, it leaves it as it is")
+    local setAs = flyout.entries[1].pad == "PAD2" and NS.Keys.Waiting() == nil
+    F.SetKey(flyout, 1, nil, true)
+    check(whole and picked and again and byB and setAs, ("no ring mixes the pad's crosses; B picks the icon it is on, shuts "
+        .. "a flyout with none on it, and can be set as an icon's; the flyout's own key pressed again shuts it (%s %s %s "
+        .. "%s %s)"):format(tostring(whole), tostring(picked), tostring(again), tostring(byB), tostring(setAs)))
 
     -- a ring's look is its background's; what letting go of its key does is nothing to a key that casts
     F.SetStyle("button")

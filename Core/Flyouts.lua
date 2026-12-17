@@ -31,14 +31,10 @@ local DPAD = 4
 -- The pad's two crosses of four, each from the top round by the right, and the button on the same side
 -- of the other cross. A flyout around its button has its icons in that order, on those sides.
 local DPAD_RING = { "PADDUP", "PADDRIGHT", "PADDDOWN", "PADDLEFT" }
--- The right face button is the game's Back, and shuts an open flyout: never an icon's. With the face buttons first the
--- D-pad's right has its side; on the second ring that side has none.
-local PAD_BACK = "PAD2"
-local FACE_RING = { "PAD4", false, "PAD1", "PAD3" }
-local PADS_ALL = { "PADDUP", "PADDRIGHT", "PADDDOWN", "PADDLEFT", "PAD4", "PAD3", "PAD1" }
-local OTHER_CROSS = { PADDUP = "PAD4", PADDDOWN = "PAD1", PADDLEFT = "PAD3", PAD4 = "PADDUP", PAD1 = "PADDDOWN",
-    PAD3 = "PADDLEFT" }
-F.PAD_BACK = PAD_BACK
+local FACE_RING = { "PAD4", "PAD2", "PAD1", "PAD3" }
+local PADS_ALL = { "PADDUP", "PADDRIGHT", "PADDDOWN", "PADDLEFT", "PAD4", "PAD3", "PAD2", "PAD1" }
+local OTHER_CROSS = { PADDUP = "PAD4", PADDRIGHT = "PAD2", PADDDOWN = "PAD1", PADDLEFT = "PAD3",
+    PAD4 = "PADDUP", PAD2 = "PADDRIGHT", PAD1 = "PADDDOWN", PAD3 = "PADDLEFT" }
 -- the ways the four of a ring lie from the button, and the room between the button and a ring
 local RING = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }
 local RING_GAP = 6
@@ -48,7 +44,8 @@ local PLATE_PAD = 7
 local GLYPH = 11
 -- a controller's label style, as the game's key strings end
 local PAD_STYLES = { Letters = "_LTR", Shapes = "_SHP", Reverse = "_REV" }
-local CLOSE_KEYS = { "ESCAPE", PAD_BACK }
+-- (the right face button, where it is no icon's: an icon's pick goes over it)
+local CLOSE_KEYS = { "ESCAPE", "PAD2" }
 local ROOT, OPENER = "FallensFlyoutsRoot", "FallensFlyoutsOpener"
 local MENU, ENTRY = "FallensFlyoutsMenu", "FallensFlyoutsEntry"
 -- the game's arrow: 18 by 7, 4 out when shut, 2 when open
@@ -2693,19 +2690,16 @@ local function TopSpot(entries)
 end
 F.Spots, F.TopSpot, F.SPOTS = Spots, TopSpot, SPOTS
 -- around a button: a spot of the first ring is picked by one cross of the pad, each button on its own
--- side, a spot of the second ring by the other cross. A third ring has no cross left: none for it here. (The right
--- face button is never one: PAD_BACK.)
+-- side, a spot of the second ring by the other cross. A third ring has no cross left: none for it here.
 local function RingPads(entries, faces)
-    local out, taken = {}, {}
-    local spots = Spots(entries)
-    for ring = 1, 2 do
-        local pads = ((ring == 1) == (faces == true)) and FACE_RING or DPAD_RING
-        for i, spot in ipairs(spots) do
-            local side = spot - (ring - 1) * DPAD
-            if side >= 1 and side <= DPAD then
-                local pad = pads[side] or (ring == 1 and DPAD_RING[side]) or nil
-                if pad and not taken[pad] then out[i], taken[pad] = pad, true end
-            end
+    local first, second = DPAD_RING, FACE_RING
+    if faces then first, second = FACE_RING, DPAD_RING end
+    local out = {}
+    for i, spot in ipairs(Spots(entries)) do
+        if spot <= DPAD then
+            out[i] = first[spot]
+        elseif spot <= 2 * DPAD then
+            out[i] = second[spot - DPAD]
         end
     end
     return out
@@ -2869,7 +2863,7 @@ local function Picks(unit)
     local picks, taken = {}, {}
     for i, entry in ipairs(entries) do
         local key = type(entry.key) == "string" and entry.key or nil
-        local pad = type(entry.pad) == "string" and entry.pad ~= PAD_BACK and entry.pad or nil
+        local pad = type(entry.pad) == "string" and entry.pad or nil
         if key and taken[key] then key = nil end
         if pad and taken[pad] then pad = nil end
         if key then taken[key] = true end
@@ -2880,7 +2874,7 @@ local function Picks(unit)
     for i, pick in ipairs(picks) do
         local key, pad = Binds.Pick(i)
         if not pick.key and key and not taken[key] then pick.key, taken[key] = key, true end
-        if not pick.pad and pad and pad ~= PAD_BACK and not taken[pad] then pick.pad, taken[pad] = pad, true end
+        if not pick.pad and pad and not taken[pad] then pick.pad, taken[pad] = pad, true end
     end
     for i, pick in ipairs(picks) do
         pick.key = pick.key or Free(KEYS[i], KEYS, taken)
@@ -2898,7 +2892,7 @@ local function Defaults(unit)
     if flyout.auto or unit.radial then return out end
     for _, entry in ipairs(flyout.all or flyout.entries) do
         if type(entry.key) == "string" then taken[entry.key] = true end
-        if type(entry.pad) == "string" and entry.pad ~= PAD_BACK then taken[entry.pad] = true end
+        if type(entry.pad) == "string" then taken[entry.pad] = true end
     end
     local count = #flyout.entries
     local pads = PadsOf(unit, count)
@@ -2907,7 +2901,7 @@ local function Defaults(unit)
         local key, pad = Binds.Pick(i)
         local d = {}
         if key and not taken[key] then d.key, taken[key] = key, true end
-        if pad and pad ~= PAD_BACK and not taken[pad] then d.pad, taken[pad] = pad, true end
+        if pad and not taken[pad] then d.pad, taken[pad] = pad, true end
         out[i] = d
     end
     for i = 1, MAX do

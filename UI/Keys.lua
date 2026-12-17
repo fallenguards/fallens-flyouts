@@ -99,9 +99,8 @@ function K.Pressed(key, pad)
     if not (frame and frame.flyout and K.On()) then return K.Leave() end
     if ALONE[key] or (IsKeyPressIgnoredForBinding and IsKeyPressIgnoredForBinding(key)) then return end
     local flyout, i = frame.flyout, frame.entryIndex
-    -- a key its icons would not take is refused, and B is never an icon's (F.PAD_BACK)
+    -- a key its icons would not take is refused
     if not pad and not F.Bind(flyout) then return ns.Warn(TEXT.off) end
-    if pad and key == F.PAD_BACK then return end
     before[flyout] = before[flyout] or F.Keys(flyout)
     if RESET[key] then
         F.SetKey(flyout, i, nil, false)
@@ -141,8 +140,6 @@ local function Take(key, pad)
     local w = waiting
     if not w then return end
     if ALONE[key] or (IsKeyPressIgnoredForBinding and IsKeyPressIgnoredForBinding(key)) then return end
-    -- B leaves it as it is, as Escape does
-    if pad and key == F.PAD_BACK then return K.Stop() end
     local ok, why
     if w.spot then
         -- spot i of every flyout, as the game's key menu sets it
