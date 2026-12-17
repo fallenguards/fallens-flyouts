@@ -5,7 +5,7 @@ local _, ns = ...
 -- luacheck: read globals C_SpellBook Enum hooksecurefunc IsEquippedAction IsEquippedItem IsEquippableItem
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
 -- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo GetBuildInfo GetCursorPosition
--- luacheck: read globals GetMouseFoci
+-- luacheck: read globals GetMouseFoci UnitCanAssist UnitCanAttack
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
 -- luacheck: read globals RED_FONT_COLOR RANGE_INDICATOR UnitExists C_ActionBar IsActionInRange IsUsableAction
 -- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal IsControlKeyDown IsAltKeyDown IsShiftKeyDown
@@ -1970,8 +1970,8 @@ do
 
     -- One icon's range on its key, as a bar button shows it: the key red out of range, and with no key
     -- the game's dot for an ability that asks a range.
-    local function Ranged(frame, kind, id)
-        local far = Far(kind, id)
+    local function Ranged(frame, who, kind, id)
+        local far = Far(kind, id, who)
         local key = frame.key
         local text = key:GetText()
         if text == nil or text == "" or text == RANGE_DOT then key:SetText(far ~= nil and RANGE_DOT or "") end
@@ -1997,11 +1997,12 @@ do
     function Ranges(unit)
         if not unit.flyout then return end
         local any, ours = false, nil
+        local over, key = F.CastWay()
         for _, frame in ipairs(unit.entries) do
             local entry = frame.entry
             if entry then
                 ours = ours or frame.icon
-                if Ranged(frame, Casts(entry)) then any = true end
+                if Ranged(frame, F.LandsOn(entry, over, key), Casts(entry)) then any = true end
             end
         end
         -- the flyout's own button first: it is the one next to these icons
@@ -2108,10 +2109,10 @@ do
             unit.faceAsk = nil
         else
             local kind, id = Casts(entry)
-            local who = F.FaceUnit and F.FaceUnit(unit) or "target"
+            local who = F.FaceUnit(unit, entry)
             unit.faceFar = Far(kind, id, who)
             unit.faceAsk = unit.faceAsk or {}
-            unit.faceAsk[1], unit.faceAsk[2], unit.faceAsk[3] = kind, id, who
+            unit.faceAsk[1], unit.faceAsk[2], unit.faceAsk[3], unit.faceAsk[4] = kind, id, who, entry
         end
         unit.faceRanged, unit.faceHost, unit.faceHot = true, host, hot
         keyOf[hot] = unit
@@ -2139,15 +2140,21 @@ do
         if unit.faceRanged and unit.faceHot then Paint(unit, unit.faceHot) end
     end
     -- Range of every such button; returns whether any. Repaints only on a changed answer.
-    -- Ability and unit come from the last F.FaceRange, not worked out on every pass.
+    -- Ability and unit come from the last F.FaceRange, not worked out on every pass: the unit anew only while something
+    -- other than the target may have it (F.CastWay), and once after.
+    local turned = false
     local function Pass()
         local any = false
+        local over, key = F.CastWay()
+        local anew = turned or over or key ~= nil
+        turned = over or key ~= nil
         for f = 1, used do
             local unit = units[f]
             if unit and unit.faceRanged then
                 any = true
                 local ask = unit.faceAsk
                 if ask and unit.faceHot then
+                    if anew then ask[3] = F.FaceUnit(unit, ask[4]) end
                     local far = Far(ask[1], ask[2], ask[3])
                     if far ~= unit.faceFar then
                         unit.faceFar = far
@@ -2237,6 +2244,36 @@ local function Leaning(entry)
     if help ~= true then help = nil end
     if harm ~= true then harm = nil end
     return help, harm
+end
+
+-- Whom a cast lands on now, for its range, as the game picks it on a press (SecureButton_GetModifiedUnit, and
+-- MOUSECAST): with Mouseover Cast on, the unit under the mouse the ability is for; with the Self Cast key held, the
+-- player for a helpful one; with the Focus Cast key held, the focus; else the target. A macro says that for itself.
+do
+    local function Yes(ask, ...)
+        local word = ask(...)
+        return not Hidden(word) and word == true
+    end
+    -- what there is of that now, once for all the icons asked after: a unit under the mouse, and "player" or "focus"
+    function F.CastWay()
+        local over = root ~= nil and root:GetAttribute("mousecast") == true
+            and (root:GetAttribute("mousefree") == true or IsModifiedClick("MOUSEOVERCAST"))
+            and Yes(UnitExists, "mouseover")
+        if IsModifiedClick("SELFCAST") then return over, "player" end
+        if IsModifiedClick("FOCUSCAST") and Yes(UnitExists, "focus") then return over, "focus" end
+        return over, nil
+    end
+    function F.LandsOn(entry, over, key)
+        if not (over or key) then return "target" end
+        local help, harm = Leaning(entry)
+        if over and ((help and harm) or (help and Yes(UnitCanAssist, "player", "mouseover"))
+            or (harm and Yes(UnitCanAttack, "player", "mouseover"))) then
+            return "mouseover"
+        end
+        if key == "player" then return help and "player" or "target" end
+        if key and (help or harm) then return key end
+        return "target"
+    end
 end
 
 -- The game's Mouseover Cast setting and whether it wants a key held, kept where a click can read them.

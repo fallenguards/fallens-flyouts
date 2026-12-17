@@ -1045,6 +1045,57 @@ do
     drawn()
     check(keyColor(2) == RED and tint(2) == "1,0.3,0.1" and #W.caught == caught, "in a fight the range shows the same")
     W.combat = false
+    -- Whom the cast lands on is who the range is asked of. The flyout's 501 is for a friend, 502 for a foe, 101 the
+    -- button's own.
+    local helpful, harmful = C_Spell.IsSpellHelpful, C_Spell.IsSpellHarmful
+    C_Spell.IsSpellHelpful = function(id) return id == 501 end
+    C_Spell.IsSpellHarmful = function(id) return id == 502 end
+    W.far = { [101] = true, [501] = true, [502] = true }
+    local function keys()
+        drawn()
+        return (keyColor(2) == RED and "far" or "near") .. " " .. (keyColor(3) == RED and "far" or "near")
+    end
+    local plain = keys()
+    W.modHeld = { SELFCAST = true }
+    local self = keys()
+    W.modHeld = { FOCUSCAST = true }
+    local noFocus = keys()
+    W.focusUnit, W.farOf = "focus", { focus = { [502] = true } }
+    local focus = keys()
+    W.modHeld = nil
+    local after = keys()
+    check(plain == "far far" and self == "near far" and noFocus == "far far" and focus == "near far"
+        and after == "far far", ("the Self Cast key held, a helpful icon's range is the player's; the Focus Cast key, "
+        .. "the focus's; let go, the target's again (%s | %s | %s | %s | %s)"):format(plain, self, noFocus, focus, after))
+    W.focusUnit, W.farOf = nil, nil
+    -- Mouseover Cast: the friend or the foe under the mouse, before the Self Cast key, as the game has it
+    local cvars = W.cvars
+    W.cvars = { enableMouseoverCast = "1" }
+    NS.Flyouts.CastSettings()
+    W.mouseover, W.mouseoverFriend = "friend", true
+    local friend = keys()
+    W.farOf = { mouseover = { [501] = true } }
+    local friendFar = keys()
+    W.modHeld = { SELFCAST = true }
+    local both = keys()
+    W.modHeld, W.farOf = nil, nil
+    W.modKeys = { MOUSEOVERCAST = "ALT" }
+    NS.Flyouts.CastSettings()
+    local keyed = keys()
+    W.modHeld = { MOUSEOVERCAST = true }
+    local held = keys()
+    W.modHeld, W.modKeys = nil, nil
+    W.mouseover, W.mouseoverFriend = nil, nil
+    local gone = keys()
+    W.cvars = cvars
+    NS.Flyouts.CastSettings()
+    check(friend == "near far" and friendFar == "far far" and both == "far far" and keyed == "far far"
+        and held == "near far" and gone == "far far", ("Mouseover Cast on, the friend under the mouse is who a helpful "
+        .. "icon's range is asked of, with its key held where it wants one (%s | %s | %s | %s | %s | %s)"):format(friend,
+        friendFar, both, keyed, held, gone))
+    C_Spell.IsSpellHelpful, C_Spell.IsSpellHarmful = helpful, harmful
+    W.far = { [101] = true, [501] = true }
+    drawn()
     -- shut and opened: right at once
     mouse(host)
     W.far = { [502] = true }

@@ -294,12 +294,12 @@ function F.HelpHarmNow(flyout)
     end
     return help, "player"
 end
--- the unit a press of a flyout's bar button's ability lands on, for its range: a help or harm flyout's by its
--- choice, any other's the target, as the game's bar asks of the ability in a slot
-function F.FaceUnit(unit)
+-- the unit a press of a flyout's bar button's ability (`entry`) lands on, for its range: a help or harm flyout's by
+-- its choice, any other's as the game picks it for the ability (F.LandsOn)
+function F.FaceUnit(unit, entry)
     local flyout = unit and unit.flyout
     if F.HelpHarmOn(flyout) then return select(2, F.HelpHarmNow(flyout)) end
-    return "target"
+    return F.LandsOn(entry, F.CastWay())
 end
 
 -- the unit a helpful icon lands on, as the game picks it with no key held: a friendly target, else the player
