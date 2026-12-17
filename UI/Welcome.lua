@@ -686,6 +686,13 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.10.1", date = "2026-12-17", parts = {
+        { name = "Fixed", items = {
+            "On a controller, B picks the icon on the right of a flyout that uses the face buttons again. In " ..
+                "1.10.0 that icon was on the D-pad's right. Cast from the flyout or press its button again to " ..
+                "close it.",
+        } },
+    } },
     { version = "1.10.0", date = "2026-12-17", parts = {
         { name = "Added", items = {
             "New radial flyouts. A flyout can now open as a ring of icons around its button, at your mouse, " ..

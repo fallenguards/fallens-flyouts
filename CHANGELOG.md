@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.10.1] - 2026-12-17
+
+### Fixed
+- On a controller, B picks the icon on the right of a flyout that uses the face buttons again. In 1.10.0 that icon was on the D-pad's right. Cast from the flyout or press its button again to close it.
+
 ## [1.10.0] - 2026-12-17
 
 ### Added
