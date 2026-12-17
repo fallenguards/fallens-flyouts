@@ -14381,6 +14381,67 @@ do
     went(5555)
     check(next() == 9801, "a cast of another spell moves nothing on")
 
+    -- One with a cast time: the game takes a press just before a cast is over and casts it right after. From the
+    -- cast's beginning the key has the next icon, the bar button still showing the one being cast.
+    local function began(spell, guid) fire("UNIT_SPELLCAST_START", "player", guid or "cast-" .. spell, spell) end
+    local function ended(spell, how) fire("UNIT_SPELLCAST_" .. (how or "STOP"), "player", "cast-" .. spell, spell) end
+    began(9801)
+    local queued, seen = next(), shows()
+    check(queued == 9802 and seen == 9801, ("being cast: a press now is the next one's, the button shows the one "
+        .. "being cast (%s, %s)"):format(tostring(queued), tostring(seen)))
+    fire("BAG_UPDATE_DELAYED")
+    fire("UNIT_AURA", "player", { isFullUpdate = true })
+    flushAll()
+    check(next() == 9802 and shows() == 9801, "other news during the cast changes neither")
+    went(9801)
+    ended(9801)
+    flushAll()
+    check(next() == 9802 and shows() == 9802, "it went off: the next one's turn, on the key and on the button")
+    -- spammed through: each begins as the one before it goes off
+    local order = {}
+    for _ = 1, 6 do
+        local spell = next()
+        order[#order + 1] = spell
+        began(spell)
+        went(spell)
+        ended(spell)
+        flushAll()
+    end
+    check(table.concat(order, " ") == "9802 9803 9801 9802 9803 9801", "pressed all the while, each is cast once in "
+        .. "its turn: " .. table.concat(order, " "))
+    -- stopped or interrupted: that one is the key's again
+    for _, how in ipairs({ "STOP", "INTERRUPTED" }) do
+        local spell = next()
+        began(spell)
+        ended(spell, how)
+        -- (a press during it that the game refused is another cast's end)
+        flushAll()
+        check(next() == spell and shows() == spell, how .. ", not cast: the same one is set again: " .. tostring(next()))
+    end
+    began(9802)
+    ended(5555)
+    flushAll()
+    check(next() == 9803 and shows() == 9802, "the end of another cast changes nothing for the one being cast: "
+        .. tostring(next()) .. " " .. tostring(shows()))
+    ended(9802)
+    flushAll()
+    -- a buff the unit has is passed over for the one after it too
+    buffs("player", { 9803 })
+    began(9802)
+    check(next() == 9801, "the one after it is there already: the next not up is on the key: " .. tostring(next()))
+    -- a fight begins during the cast: its /castsequence starts with the one after it
+    fire("PLAYER_REGEN_DISABLED")
+    local inFight = caster().attrs.macrotext
+    check(inFight == "/castsequence reset=combat Spell 9801, Spell 9802, Spell 9803",
+        "a fight beginning during a cast starts with the one after it: " .. tostring(inFight))
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    buffs("player", {})
+    -- one icon alone that can be cast is the next one after itself
+    F.SetInOrder(flyout, false)
+    F.SetInOrder(flyout, true)
+    check(next() == 9801, "turned off and on, the first again: " .. tostring(next()))
+
     -- with no friendly target the buffs are the player's: one the player has is passed over
     buffs("player", { 9801 })
     check(next() == 9802, "a buff the player has is passed over with no friendly target: " .. tostring(next()))

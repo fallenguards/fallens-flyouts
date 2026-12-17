@@ -57,8 +57,9 @@ local SHOWN_PICK = [[
 ]]
 
 -- Each flyout's turn, for the session: `at` its place, `pick` the icon set on its caster, `had` icons passed over for
--- a stronger buff the game named; in a fight `text` its /castsequence, `list` the icons of it in its order and
--- `shown` the one the game says is next.
+-- a stronger buff the game named; `cast` the one being cast now (its place `at`, its icon `entry`, the game's `guid`
+-- for the cast); in a fight `text` its /castsequence, `list` the icons of it in its order and `shown` the one the game
+-- says is next.
 local turns = setmetatable({}, { __mode = "k" })
 local function Turn(flyout)
     local turn = turns[flyout]
@@ -335,17 +336,19 @@ local function Able(entry)
 end
 
 -- the icon its key is to cast now, out of a fight: from its place on, the first not passed over
-local function Pick(flyout)
+-- (`past`: the one being cast now, taken as cast: the one after it)
+local function Pick(flyout, past)
     local entries, turn = flyout.entries or {}, Turn(flyout)
     local n = #entries
     if n == 0 then return nil end
     if turn.at > n then turn.at = 1 end
+    local from = past and past % n + 1 or turn.at
     local on = Lands()
     local again
     for step = 0, n - 1 do
-        local i = (turn.at - 1 + step) % n + 1
+        local i = (from - 1 + step) % n + 1
         if Able(entries[i]) then
-            if not (turn.had[i] or Has(on, BuffName(entries[i]))) then return i end
+            if not (i == past or turn.had[i] or Has(on, BuffName(entries[i]))) then return i end
             again = again or i
         end
     end
@@ -355,14 +358,14 @@ local function Pick(flyout)
     if F.Soonest(flyout) then
         local best, least
         for i = 1, n do
-            local aura = not turn.had[i] and Able(entries[i]) and Aura(on, BuffName(entries[i])) or nil
+            local aura = i ~= past and not turn.had[i] and Able(entries[i]) and Aura(on, BuffName(entries[i])) or nil
             local ends = aura and aura.expirationTime
             if issecretvalue and issecretvalue(ends) then ends = nil end
             if type(ends) == "number" and ends > 0 and (not least or ends < least) then best, least = i, ends end
         end
         if best then return best end
     end
-    return again or turn.at
+    return again or from
 end
 
 -- the caster cast this icon (none: nothing), as an icon of the flyout casts it (Lay), the game's keys and Mouseover
@@ -426,13 +429,18 @@ local function Next(unit, fresh)
         return
     end
     local turn = Turn(flyout)
-    local i = Pick(flyout)
-    local entry = i and flyout.entries[i]
+    -- The game takes a press a moment before a cast is over and casts it right after. So while an icon is being cast
+    -- its key has the one after it already; the bar button shows the one being cast until it is done.
+    local cast = turn.cast
+    if cast and flyout.entries[cast.at] ~= cast.entry then cast, turn.cast = nil, nil end
+    local i = cast and cast.at or Pick(flyout)
+    local set = cast and Pick(flyout, i) or i
+    local entry = set and flyout.entries[set]
     if not fresh and i == turn.pick and entry == turn.armed then return end
-    turn.pick, turn.armed = i, entry
+    turn.pick, turn.set, turn.armed = i, set, entry
     ArmBoth(unit, entry)
-    ns.Log(("order: flyout %d casts %s next (%s)"):format(unit.index, entry and F.Name(entry) or "nothing",
-        tostring(i)))
+    ns.Log(("order: flyout %d casts %s next (%s)%s"):format(unit.index, entry and F.Name(entry) or "nothing",
+        tostring(set), cast and (", %s being cast (%d)"):format(F.Name(cast.entry), i) or ""))
     F.Face(unit)
 end
 
@@ -476,6 +484,8 @@ local function Fight(unit)
     if F.HelpHarm(unit.flyout) then return end
     local flyout, turn = unit.flyout, Turn(unit.flyout)
     local entries = flyout.entries or {}
+    -- (one being cast as it begins is taken as cast)
+    if turn.cast then turn.cast, turn.pick = nil, turn.set end
     local n, from = #entries, turn.pick or 1
     local names, list = {}, {}
     for step = 0, n - 1 do
@@ -524,8 +534,8 @@ function F.OrderNext(unit)
     return i and flyout.entries[i] or nil
 end
 
--- a cast that went off is the one set: the turn moves on past it (out of a fight)
-local function Went(spell)
+-- fn(unit, turn) for every flyout in turn whose icon set now casts this spell (out of a fight)
+local function EachOf(spell, fn)
     Each(function(unit)
         if F.HelpHarm(unit.flyout) then return end
         local flyout, turn = unit.flyout, Turn(unit.flyout)
@@ -540,8 +550,38 @@ local function Went(spell)
         if not its then return end
         local base = C_SpellBook and C_SpellBook.FindBaseSpellByID
         if spell ~= its and not (base and base(spell) == base(its)) then return end
-        turn.at = turn.pick % #flyout.entries + 1
+        fn(unit, turn)
+    end)
+end
+-- a cast of the one set has begun: its key has the one after it from now on
+local function Began(guid, spell)
+    if issecretvalue and issecretvalue(guid) then guid = nil end
+    EachOf(spell, function(unit, turn)
+        turn.cast = { at = turn.pick, entry = unit.flyout.entries[turn.pick], guid = guid }
         Next(unit)
+    end)
+end
+-- a cast that went off is the one set: the turn moves on past it
+local function Went(spell)
+    EachOf(spell, function(unit, turn)
+        turn.cast = nil
+        turn.at = turn.pick % #unit.flyout.entries + 1
+        Next(unit)
+    end)
+end
+-- A cast is over: one that did not go off (stopped, interrupted) is the one set again. Looked at a frame on, the
+-- game's word that it went off having come by then.
+local function Ended(guid)
+    if issecretvalue and issecretvalue(guid) then guid = nil end
+    C_Timer.After(0, function()
+        if InCombatLockdown() then return end
+        Each(function(unit)
+            local turn = Turn(unit.flyout)
+            if turn.cast and turn.cast.guid == guid then
+                turn.cast = nil
+                Next(unit)
+            end
+        end)
     end)
 end
 
@@ -609,7 +649,7 @@ events:SetScript("OnEvent", function(_, event, a, b, c)
     elseif event == "PLAYER_TARGET_CHANGED" then
         Each(function(unit)
             local turn = Turn(unit.flyout)
-            turn.at, turn.had = 1, {}
+            turn.at, turn.had, turn.cast = 1, {}, nil
             Next(unit)
         end)
     elseif event == "UNIT_AURA" then
@@ -633,6 +673,10 @@ events:SetScript("OnEvent", function(_, event, a, b, c)
         end)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         if a == "player" and type(c) == "number" then Went(c) end
+    elseif event == "UNIT_SPELLCAST_START" then
+        if a == "player" and type(c) == "number" then Began(b, c) end
+    elseif event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED" then
+        if a == "player" then Ended(b) end
     elseif event == "UI_ERROR_MESSAGE" then
         -- the game would not cast it: the unit has a stronger buff of the kind. That one is passed over.
         if b ~= SPELL_FAILED_AURA_BOUNCED or not pressedAt or GetTime() - pressedAt > BOUNCE_WAIT then return end
@@ -649,6 +693,8 @@ end)
 local EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_TARGET_CHANGED", "UNIT_AURA",
     "UNIT_SPELLCAST_SUCCEEDED", "UI_ERROR_MESSAGE", "PLAYER_FOCUS_CHANGED", "UPDATE_MOUSEOVER_UNIT",
     "MODIFIER_STATE_CHANGED", "CVAR_UPDATE", "UPDATE_BINDINGS", "BAG_UPDATE_DELAYED", "SPELLS_CHANGED" }
+-- (of the player's own casts alone)
+local OWN_EVENTS = { "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_INTERRUPTED" }
 -- heard only while a flyout on the bars casts its icons in turn
 local listening = false
 local function Listen(on)
@@ -657,6 +703,9 @@ local function Listen(on)
     if not on then hovered:Hide() end
     for _, event in ipairs(EVENTS) do
         if on then pcall(events.RegisterEvent, events, event) else events:UnregisterEvent(event) end
+    end
+    for _, event in ipairs(OWN_EVENTS) do
+        if on then pcall(events.RegisterUnitEvent, events, event, "player") else events:UnregisterEvent(event) end
     end
 end
 
