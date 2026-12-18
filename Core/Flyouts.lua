@@ -383,6 +383,8 @@ local BIND = [[
 -- A held pick key clicks as "own<i>" so its release comes back here; after release it is the pick's.
 local OPENER_WRAP = [[
     local mine = self:GetAttribute("ffindex")
+    -- its keybind set to open its window (the addon's own code, at its PostClick) or to do nothing
+    if button == "win" or button == "none" then return false end
     if not down then
         local aimed
         if held == mine then
@@ -493,8 +495,8 @@ local HOST_WRAP = [[
         local by = owner:GetFrameRef("clicker" .. mine)
         local name = owner:GetAttribute("clickname" .. mine)
         if not (by and name) then return end
-        -- (one whose keybind casts what its button shows has a caster too, told the same at each press: "keyshown")
-        if not owner:GetAttribute("caster" .. mine) or owner:GetAttribute("keyshown" .. mine) then
+        -- (one that casts its icons in turn, or by help or harm, has its clicker set already: "inturn")
+        if not owner:GetAttribute("inturn" .. mine) then
             -- the one used last: the clicker is told what that icon casts, as the icon is (Lay)
             local last = owner:GetAttribute("showslast" .. mine) and owner:GetAttribute("last" .. mine)
             local icon = last and owner:GetFrameRef(last)
@@ -574,6 +576,7 @@ local HOME = [[
                 for p = 1, owner:GetAttribute("pkeys" .. mine) or 0 do
                     if owner:GetAttribute("pkey" .. mine .. "_" .. p) == key then how = "own" .. i end
                 end
+                how = owner:GetAttribute("kbtn" .. mine) or how
                 owner:SetAttribute("okey" .. mine .. "_" .. i, key)
                 owner:SetAttribute("obtn" .. mine .. "_" .. i, how)
             end
@@ -593,7 +596,8 @@ local HOME = [[
                             .. ((mod == "CTRL" or strmatch(had, "CTRL")) and "CTRL-" or "")
                             .. ((mod == "SHIFT" or strmatch(had, "SHIFT")) and "SHIFT-" or "") .. plain)
                         owner:SetAttribute("mocast" .. at, owner:GetAttribute("kmodcast" .. mine .. "_" .. m))
-                        owner:SetAttribute("mobtn" .. at, "mod" .. count)
+                        owner:SetAttribute("mobtn" .. at,
+                            owner:GetAttribute("kmodbtn" .. mine .. "_" .. m) or ("mod" .. count))
                     end
                 end
             end
@@ -2503,6 +2507,8 @@ local function Unit(f)
         if down and root:GetAttribute("aimheld") == f then F.AimLook(unit) end
         -- an icon cast at the release (F.AIM) is the one used last, as a pick of it is
         if not down then F.NoteLast(unit) end
+        -- its keybind set to open its window: at the key's release, as a click set to it (HostClicked)
+        if button == "win" and not down and unit.flyout and not GetCursorInfo() then ns.Icon.Open(unit.flyout) end
     end)
     unit.opener = opener
     root:SetFrameRef("grip" .. f, opener)
@@ -3860,11 +3866,16 @@ local function Rebind()
             if does ~= "same" then
                 kinds = kinds + 1
                 root:SetAttribute("kmod" .. f .. "_" .. kinds, mod:upper())
-                root:SetAttribute("kmodcast" .. f .. "_" .. kinds, does == "cast" or nil)
+                -- (in turn: what its button shows is the next of them, so the same cast)
+                local cast = does == "cast" or does == "turn"
+                -- its window, or nothing: its arrow clicked by that name (OPENER_WRAP)
+                local named = (does == "win" or does == "none") and does or nil
+                root:SetAttribute("kmodcast" .. f .. "_" .. kinds, cast or nil)
+                root:SetAttribute("kmodbtn" .. f .. "_" .. kinds, named)
                 for _, key in ipairs(wake or unit.keys) do
                     local with = F.WithMod(key, mod)
                     if with then
-                        modded[#modded + 1] = { key = with, cast = does == "cast" }
+                        modded[#modded + 1] = { key = with, cast = cast, named = named }
                         if does == "open" then mods[with:match("^(.*%-).")] = true end
                     end
                 end
@@ -3921,7 +3932,7 @@ local function Rebind()
         for i, key in ipairs(unit.keys) do
             -- a key that is a pick while open says so in its click's name: held, it is kept from its
             -- icon until it is let go, so that its release comes to the opener
-            local how = plain[key] and ("own" .. i) or "LeftButton"
+            local how = root:GetAttribute("kbtn" .. f) or (plain[key] and ("own" .. i) or "LeftButton")
             root:SetAttribute("okey" .. f .. "_" .. i, key)
             root:SetAttribute("obtn" .. f .. "_" .. i, how)
             -- a flyout whose key casts its icons in turn: the button that casts them (Core/Order.lua), as BIND has it
@@ -3931,7 +3942,7 @@ local function Rebind()
         for i, one in ipairs(modded) do
             root:SetAttribute("mokey" .. f .. "_" .. i, one.key)
             root:SetAttribute("mocast" .. f .. "_" .. i, one.cast or nil)
-            root:SetAttribute("mobtn" .. f .. "_" .. i, "mod" .. i)
+            root:SetAttribute("mobtn" .. f .. "_" .. i, one.named or ("mod" .. i))
         end
         root:SetAttribute("mokeys" .. f, #modded)
         root:SetAttribute("pkeys" .. f, listed)
@@ -5331,10 +5342,13 @@ function F.SetsLay(unit)
     root:SetAttribute("hover" .. f, F.Hover(flyout) or nil)
     root:SetAttribute("keep" .. f, F.Keep(flyout) or nil)
     for key, told in pairs({ clickLeft = "clkleft", clickRight = "clkright", clickMiddle = "clkmiddle" }) do
-        root:SetAttribute(told .. f, F.Click(flyout, key))
+        -- (in turn is told as a cast: what its button shows is the next of them, HOST_WRAP)
+        local alone = F.Click(flyout, key)
+        root:SetAttribute(told .. f, alone == "turn" and "cast" or alone)
         -- with a key held: told only where it is not what the click does alone
         for _, mod in ipairs(F.MODS) do
             local does = F.Click(flyout, key .. mod)
+            if does == "turn" then does = "cast" end
             root:SetAttribute(told .. mod:lower() .. f, does ~= "same" and does or nil)
         end
     end
@@ -5374,6 +5388,7 @@ function F.SetSets(flyout, changes)
     if InCombatLockdown() then return false, TEXT.fight end
     if not (list and flyout and type(changes) == "table") then return false end
     local sets, laid, changed = type(flyout.sets) == "table" and flyout.sets or {}, false, false
+    local turned = F.InOrder ~= nil and F.InOrder(flyout)
     for _, key in ipairs(F.SETS) do
         local value = changes[key]
         if value == F.DEFAULT then value = nil end
@@ -5385,6 +5400,8 @@ function F.SetSets(flyout, changes)
     end
     flyout.sets = next(sets) ~= nil and sets or nil
     if not changed then return true end
+    -- into or out of casting its icons in turn (a click set so): its caster and its keys are set afresh
+    if F.InOrder ~= nil and F.InOrder(flyout) ~= turned then laid = true end
     if laid then
         -- laid out again, and left open if it was, to be seen as it changes (its window sets each at once)
         local unit = Run(flyout).unit
@@ -6058,7 +6075,7 @@ end
 -- first in that order.
 F.CLICK_KEYS = P.CLICK_DOES
 F.CLICK_BUTTONS = { LeftButton = "clickLeft", RightButton = "clickRight", MiddleButton = "clickMiddle" }
-F.CLICK_DOES = { open = true, cast = true, win = true, none = true }
+F.CLICK_DOES = { open = true, cast = true, turn = true, win = true, none = true }
 F.MODS = { "Ctrl", "Alt", "Shift" }
 F.MOD_DOWN = { Ctrl = IsControlKeyDown, Alt = IsAltKeyDown, Shift = IsShiftKeyDown }
 -- each setting for a key held: which key, and the setting without it
@@ -6088,8 +6105,10 @@ function F.SetClick(key, value)
     local held = F.MOD_OF[key] ~= nil
     local shipped = held and "same" or F.CLICK_KEYS[key]
     if not (data and shipped and (F.CLICK_DOES[value] or (held and value == "same"))) then return false end
+    local was = data[key]
     data[key] = value ~= shipped and value or nil
-    F.TellSets()
+    -- into or out of casting in turn: each flyout's caster and keys are set afresh
+    if was == "turn" or value == "turn" then F.Apply() else F.TellSets() end
     return true
 end
 -- What a click of this mouse button, with the keys held now, does on the flyout's bar button: "open", "cast", "win" or
@@ -6111,7 +6130,7 @@ end
 -- What a flyout's keybind does with Ctrl, Alt or Shift held: "open" the flyout, "cast" what its button shows (the next
 -- in turn of one that casts so), or "same", as shipped: nothing of the addon's, the combination is whatever it is
 -- bound to. Its own word, else the profile's.
-F.KEY_MOD_DOES = { open = true, cast = true, same = true }
+F.KEY_MOD_DOES = { open = true, cast = true, turn = true, win = true, none = true, same = true }
 function F.KeyMod(flyout, mod)
     local own = F.Own(flyout, "key" .. mod)
     if F.KEY_MOD_DOES[own] then return own end
@@ -6130,7 +6149,21 @@ end
 -- whether a key held with its keybind casts
 function F.KeyModCasts(flyout)
     for _, mod in ipairs(F.MODS) do
-        if F.KeyMod(flyout, mod) == "cast" then return true end
+        local does = F.KeyMod(flyout, mod)
+        if does == "cast" or does == "turn" then return true end
+    end
+    return false
+end
+-- a click on its button, or its keybind or a click with a key held, is set to cast its icons in turn
+function F.Turned(flyout)
+    for _, mod in ipairs(F.MODS) do
+        if F.KeyMod(flyout, mod) == "turn" then return true end
+    end
+    for key in pairs(F.CLICK_KEYS) do
+        if F.Click(flyout, key) == "turn" then return true end
+        for _, mod in ipairs(F.MODS) do
+            if F.Click(flyout, key .. mod) == "turn" then return true end
+        end
     end
     return false
 end
@@ -6199,7 +6232,7 @@ F.WHEEL_TURN = [[
     local root = self:GetFrameRef("root")
     local f = self:GetAttribute("ffindex")
     if not (root and f) or not root:GetAttribute("showslast" .. f) then return end
-    if root:GetAttribute("caster" .. f) and not root:GetAttribute("keyshown" .. f) then return end
+    if root:GetAttribute("inturn" .. f) then return end
     local count = root:GetAttribute("count" .. f) or 0
     if count < 1 then return end
     local last, at = root:GetAttribute("last" .. f), 0
@@ -7448,6 +7481,9 @@ F.StillWhile(LayerHeld)
 function FallensFlyouts_KeyTarget(buttonName, key)
     local _, unit = F.At(buttonName)
     if not unit then return nil end
+    -- its keybind set to its window or to nothing: its arrow by that name
+    local named = root and root:GetAttribute("kbtn" .. unit.index)
+    if named then return OPENER .. unit.index, named end
     local how = "LeftButton"
     for _, pick in ipairs(unit.picks or {}) do
         if pick.key == key or pick.pad == key then how = "tap" end

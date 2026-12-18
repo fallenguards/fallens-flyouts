@@ -5854,6 +5854,114 @@ do
         and sequence:find("^/castsequence") ~= nil and turnFight == "macro:" .. sequence,
         ("casting its icons in turn: a cast click casts the next in turn (%s), in a fight its /castsequence (%s)")
         :format(tostring(turnCast), tostring(sequence)))
+    -- The keybind and every click have the same choices. A click set to cast its icons in turn makes the flyout one
+    -- that does, its keybind left as it is; its keybind can open its window, or do nothing.
+    do
+        local at = F.At("ActionButton1")
+        local function told(name) return root().attrs[name .. unitOn().index] end
+        local function went()
+            local spell = tonumber((W.casts[#W.casts] or ""):match("^spell:(%d+)"))
+            if spell then fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", spell) end
+            for _ = 1, 2 do flushAll() end
+            return spell or "none"
+        end
+        local function bound(key) return GetBindingAction(key, true) end
+        local key = unitOn().keys[1]
+        local set = F.SetSets(at, { clickLeft = "turn" })
+        for _ = 1, 4 do flushAll() end
+        check(set and F.InOrder(at) and F.KeyAction(at) == "open" and told("inturn") == true and told("caster") == nil
+            and told("clkleft") == "cast" and bound(key):find("^CLICK FallensFlyoutsOpener") ~= nil,
+            ("a click set to cast its icons in turn: the flyout casts them in turn, and its keybind is its arrow's "
+            .. "still (%s: %s)"):format(tostring(key), tostring(bound(key))))
+        local count, order = #at.entries, {}
+        for i = 1, count + 1 do
+            casts = #W.casts
+            press("LeftButton")
+            order[i] = #W.casts == casts + 1 and went() or "none"
+        end
+        local each, seen = true, {}
+        for i = 1, count do
+            if order[i] == "none" or seen[order[i]] then each = false end
+            seen[order[i]] = true
+        end
+        casts = #W.casts
+        tap(key)
+        local keyOpens = shown() and #W.casts == casts
+        shut()
+        check(count >= 2 and each and order[count + 1] == order[1] and keyOpens,
+            ("that click casts each of its %d icons once and begins again, and its keybind opens it: %s"):format(count,
+            table.concat(order, " ")))
+        -- in a fight the same click is its /castsequence
+        fire("PLAYER_REGEN_DISABLED")
+        W.combat = true
+        casts = #W.casts
+        press("LeftButton")
+        local inFight = W.casts[casts + 1]
+        W.combat = false
+        fire("PLAYER_REGEN_ENABLED")
+        for _ = 1, 4 do flushAll() end
+        check(type(inFight) == "string" and inFight:find("^macro:/castsequence") ~= nil,
+            "in a fight that click runs its /castsequence: " .. tostring(inFight))
+        -- set for every flyout the same, and back
+        F.SetSets(at, { clickLeft = F.DEFAULT })
+        for _ = 1, 4 do flushAll() end
+        local own = not F.InOrder(at) and told("inturn") == nil
+        local every = F.SetClick("clickMiddle", "turn")
+        for _ = 1, 4 do flushAll() end
+        every = every and F.InOrder(at) and told("inturn") == true and told("clkmiddle") == "cast"
+        F.SetClick("clickMiddle", "win")
+        for _ = 1, 4 do flushAll() end
+        check(own and every and not F.InOrder(at) and told("inturn") == nil and told("clkmiddle") == "win",
+            "taken back it is none; set for every flyout each casts in turn by that click, and none once it is not")
+        -- its keybind with a key held, the same way
+        local held = F.SetSets(at, { keyShift = "turn" })
+        for _ = 1, 4 do flushAll() end
+        local shifted = "SHIFT-" .. key
+        held = held and F.InOrder(at) and bound(shifted):find("^CLICK FallensFlyoutsCaster") ~= nil
+            and bound(key):find("^CLICK FallensFlyoutsOpener") ~= nil
+        F.SetSets(at, { keyShift = F.DEFAULT })
+        for _ = 1, 4 do flushAll() end
+        check(held and not F.InOrder(at), "its keybind with Shift held set so: that combination casts the next in turn, "
+            .. "the key alone still its arrow's")
+        -- its keybind opens its window, or does nothing
+        local win = F.SetKeyAction(at, "win")
+        for _ = 1, 4 do flushAll() end
+        win = win and F.KeyAction(at) == "win" and F.KeyActionOwn(at) == "win"
+            and bound(key) == "CLICK FallensFlyoutsOpener" .. unitOn().index .. ":win"
+        casts = #W.casts
+        tap(key)
+        for _ = 1, 2 do flushAll() end
+        local windowUp = window() and not shown() and #W.casts == casts
+        shut()
+        local none = F.SetKeyAction(at, "none")
+        for _ = 1, 4 do flushAll() end
+        none = none and F.KeyAction(at) == "none"
+            and bound(key) == "CLICK FallensFlyoutsOpener" .. unitOn().index .. ":none"
+        tap(key)
+        for _ = 1, 2 do flushAll() end
+        local nothing = not window() and not shown() and #W.casts == casts
+        -- with a key held
+        F.SetSets(at, { keyShift = "win" })
+        for _ = 1, 4 do flushAll() end
+        local heldWin = bound(shifted) == "CLICK FallensFlyoutsOpener" .. unitOn().index .. ":win"
+        F.SetSets(at, { keyShift = F.DEFAULT })
+        F.SetKeyAction(at, F.DEFAULT)
+        for _ = 1, 4 do flushAll() end
+        tap(key)
+        local back = shown() and F.KeyAction(at) == "open" and F.KeyActionOwn(at) == nil
+        shut()
+        check(win and windowUp and none and nothing and heldWin and back,
+            ("its keybind set to its window opens that and no flyout, set to nothing does nothing, with Shift held "
+            .. "its window; Default, it opens the flyout again (%s %s %s %s %s %s)"):format(tostring(win),
+            tostring(windowUp), tostring(none), tostring(nothing), tostring(heldWin), tostring(back)))
+        -- for every flyout
+        local all = F.SetKeyAction(nil, "win") and F.KeyAction() == "win" and F.KeyAction(at) == "win"
+        F.SetKeyAction(nil, "none")
+        all = all and F.KeyAction() == "none" and not F.KeyClicks(at)
+        F.SetKeyAction(nil, "open")
+        for _ = 1, 4 do flushAll() end
+        check(all and F.KeyAction() == "open", "and for every flyout, where it is set for them all")
+    end
     -- Mouse wheel on a show-last button: an addon frame takes the wheel; down next, up back, wrapping.
     -- Off, not showing last used, or key casting: the frame is away and the wheel is the game's.
     do
@@ -6001,12 +6109,13 @@ do
     end
     row(leftDrop, "Casts the ability shown").pick()
     NS.Arrange.Refresh()
-    check(table.concat(listed, " | ") == "Opens the flyout | Casts the ability shown | Opens the editor | Does nothing"
+    check(table.concat(listed, " | ") == "Opens the flyout | Casts the ability shown | Casts its icons in sequence | "
+        .. "Opens the editor | Does nothing"
         and not grayed and F.Click(nil, "clickLeft") == "cast" and leftDrop.Text.text == "Casts the ability shown"
         and page.clicks.clickRight.Text.text == "Opens the editor"
         and page.clicks.clickMiddle.Text.text == "Opens the flyout"
         and not row(page.clicks.clickRight, "Casts the ability shown").off,
-        "the settings page: a mouse button's drop down lists the four things its click can do, none grayed; picked, "
+        "the settings page: a mouse button's drop down lists the five things its click can do, none grayed; picked, "
         .. "the left casts for every flyout: " .. table.concat(listed, " | "))
     -- The modifier picker over the keybind and click rows.
     do
@@ -6035,9 +6144,10 @@ do
             and plain == "Keybind action: Left-click action: Right-click action: Middle-click action:"
             and with == "Shift + Keybind action: Shift + Left-click action: Shift + Right-click action: Shift + "
                 .. "Middle-click action:"
-            and leftRows == "Same as without | Opens the flyout | Casts the ability shown | Opens the editor | Does "
-                .. "nothing"
-            and keyRows == "Not used | Opens the flyout | Casts the ability shown"
+            and leftRows == "Same as without | Opens the flyout | Casts the ability shown | Casts its icons in "
+                .. "sequence | Opens the editor | Does nothing"
+            and keyRows == "Not used | Opens the flyout | Casts the ability shown | Casts its icons in sequence | "
+                .. "Opens the editor | Does nothing"
             and reads == "Opens the editor" and other == "Same as without"
             and inUse == "None | Shift (in use) | Ctrl | Alt"
             and F.Click(nil, "clickLeftShift") == "win" and F.Click(nil, "clickRightCtrl") == "open"
@@ -6063,7 +6173,7 @@ do
         NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
         local again = adv.mod == false and adv.sets.clickLeft:IsShown()
         W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
-        check(alone and swapped and again and firstUnder == "Default (Opens the editor)" and count == 5
+        check(alone and swapped and again and firstUnder == "Default (Opens the editor)" and count == 6
             and readsDefault == "Default (Opens the editor)" and ownShift == "same" and readsOwn == "Same as without"
             and F.Own(F.At("ActionButton1"), "clickLeftShift") == nil,
             ("its window: the same picker, the rows for the key picked, each from %s; a pick the flyout's at once (%s, "
@@ -6146,7 +6256,7 @@ do
     row(adv.sets.clickLeft, "Opens the editor").pick()
     local own = F.Own(F.At("ActionButton1"), "clickLeft")
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
-    check(defaultLeft == "Default (Casts the ability shown)" and #leftRows == 4 and own == "win"
+    check(defaultLeft == "Default (Casts the ability shown)" and #leftRows == 5 and own == "win"
         and F.Own(F.At("ActionButton1"), "clickLeft") == nil and adv.labels.clickLeft.text == "Left-click action:"
         and adv.labels.clickRight.text == "Right-click action:"
         and adv.labels.clickMiddle.text == "Middle-click action:",
@@ -14566,8 +14676,8 @@ do
     check(shut, "with that setting on, its key pressed with the flyout open shuts it")
 
     -- the status report says so
-    check(NS.FeedbackUI.Text(false):find("its key casts its icons in turn", 1, true) ~= nil,
-        "the status report says which flyout's key casts its icons in turn")
+    check(NS.FeedbackUI.Text(false):find("it casts its icons in turn", 1, true) ~= nil,
+        "the status report says which flyout casts its icons in turn")
 
     -- its own window: its Keybind action row, set at once, and Cancel puts it back
     NS.Icon.Open(flyout)
@@ -15020,8 +15130,9 @@ do
     -- at the left edge. Its key pressed again is nothing to it, and says so.
     NS.Icon.Open(flyout())
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
-    local rowOn = row:IsEnabled() and #row.rows == 3 and row.rows[1].label == "Default (Casts the ability shown)"
+    local rowOn = row:IsEnabled() and #row.rows == 5 and row.rows[1].label == "Default (Casts the ability shown)"
         and row.rows[2].label == "Opens the flyout" and row.rows[3].label == "Casts its icons in sequence"
+        and row.rows[4].label == "Opens the editor" and row.rows[5].label == "Does nothing"
         and adv.labels.keyShown.text == "Keybind action:"
         and adv.clicksHead.text == "Keybind and clicks"
     local at, kinds = {}, {}
@@ -15054,9 +15165,10 @@ do
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
     local drop, first = w.clicks.keyShown, w.clicks.clickLeft
-    local page = drop ~= nil and drop.template == "WowStyle1DropdownTemplate" and #drop.rows == 3
+    local page = drop ~= nil and drop.template == "WowStyle1DropdownTemplate" and #drop.rows == 5
         and drop.rows[1].label == "Opens the flyout" and drop.rows[2].label == "Casts the ability shown"
-        and drop.rows[3].label == "Casts its icons in sequence"
+        and drop.rows[3].label == "Casts its icons in sequence" and drop.rows[4].label == "Opens the editor"
+        and drop.rows[5].label == "Does nothing"
         and drop.Text.text == "Casts the ability shown" and w.clickLabels.keyShown.text == "Keybind action:"
         and w.clicksHead.text == "Keybind and clicks on a flyout's button"
     local placed = page and drop.point[2] == w.clicksHead and drop.point[4] == first.point[4]
@@ -18370,9 +18482,10 @@ do
         and adv.view.glow:IsShown(), "one picked: the settings are back, scrolled to it, and it is lit")
     -- what is typed as it stands: a tooltip that has its words apart from each other is not found by them
     local turn, seq, macro, two = type_("in turn"), type_("sequence"), type_("castsequence"), type_("cast sequence")
-    check(#turn == 1 and turn[1] == "Keybind action" and seq[1] == "Keybind action" and macro[1] == "Keybind action"
-        and two[1] == "Keybind action", ("the keybind's row is found by \"in turn\", alone, and by the game's word for "
-        .. "it, whatever its choice is now: %s | %s | %s | %s"):format(table.concat(turn, ", "), tostring(seq[1]),
+    check(table.concat(turn, ", ") == "Keybind action, Left-click action, Right-click action, Middle-click action"
+        and seq[1] == "Keybind action" and macro[1] == "Keybind action" and two[1] == "Keybind action",
+        ("the keybind's and the clicks' rows, and no other, are found by \"in turn\", and by the game's word for it, "
+        .. "whatever their choices are now: %s | %s | %s | %s"):format(table.concat(turn, ", "), tostring(seq[1]),
         tostring(macro[1]), tostring(two[1])))
     -- found by a choice of it: the row says which, after its name; found by its name, its name alone
     local function reads(text)
@@ -18453,15 +18566,20 @@ do
     local byMacro = names()
     type_("cast sequence")
     local byTwo2 = names()
-    check(#inTurn == 1 and inTurn[1] == "Keybind action" and bySeq[1] == "Keybind action" and byMacro[1] == "Keybind action"
-        and byTwo2[1] == "Keybind action", ("\"in turn\" finds the keybind's row alone; \"sequence\", \"castsequence\" "
-        .. "and \"cast sequence\" find it first: %s | %s | %s | %s"):format(table.concat(inTurn, ", "), tostring(bySeq[1]),
-        tostring(byMacro[1]), tostring(byTwo2[1])))
+    check(table.concat(inTurn, ", ") == "Keybind action, Left-click action, Right-click action, Middle-click action"
+        and bySeq[1] == "Keybind action" and byMacro[1] == "Keybind action" and byTwo2[1] == "Keybind action",
+        ("\"in turn\" finds the keybind's and the clicks' rows and no other; \"sequence\", \"castsequence\" and "
+        .. "\"cast sequence\" find the keybind's first: %s | %s | %s | %s"):format(table.concat(inTurn, ", "),
+        tostring(bySeq[1]), tostring(byMacro[1]), tostring(byTwo2[1])))
     -- the choice is named so wherever it is named, and its tooltip says both
     do
         local IT, AT, named = NS.Icon.TEXT, NS.Arrange.TEXT, true
-        for _, words in ipairs({ IT.wheelNot, IT.helpHarmNot, AT.ringShutNot, AT.twiceNot, AT.wheelTurn }) do
+        for _, words in ipairs({ IT.wheelNot, IT.helpHarmNot, AT.wheelTurn }) do
             named = named and words:find('"' .. IT.doesTurn .. '"', 1, true) ~= nil
+        end
+        -- (and what goes by its keybind opening it names that choice)
+        for _, words in ipairs({ AT.ringShutNot, AT.twiceNot }) do
+            named = named and words:find('"' .. IT.doesOpen .. '"', 1, true) ~= nil
         end
         check(IT.doesTurn == "Casts its icons in sequence" and named and IT.keyTurnTip:find("in turn", 1, true) ~= nil
             and IT.keyTurnTip:find("/castsequence", 1, true) ~= nil, "the choice is \"Casts its icons in sequence\" "

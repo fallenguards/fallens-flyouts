@@ -71,14 +71,20 @@ local function Turn(flyout)
 end
 O.Turn = Turn
 
--- this flyout's own word: its key casts its icons in turn, or opens it as every flyout's does
--- (its own word, true or false, else the profile's; help or harm, a box of its own, never goes in turn by the profile)
-function F.InOrder(flyout)
-    if type(flyout) ~= "table" then return false end
+-- its keybind's word is its icons in turn: its own word, true or false, else the profile's (help or harm, a box of
+-- its own, never goes in turn by the profile)
+local function KeyTurn(flyout)
     if flyout.order ~= nil then return flyout.order == true end
     if flyout.helpHarm == true or F.Own(flyout, "keyShown") ~= nil then return false end
     local data = ns.Profiles and ns.Profiles.Data()
     return data ~= nil and data.order == true
+end
+-- A flyout casts its icons in turn where its keybind is set to, or a click on its button, or either with a key held
+-- (F.Turned). Help or harm stands over the clicks and the keys held.
+function F.InOrder(flyout)
+    if type(flyout) ~= "table" then return false end
+    if KeyTurn(flyout) then return true end
+    return flyout.helpHarm ~= true and F.Turned(flyout)
 end
 function F.SetInOrder(flyout, on)
     if InCombatLockdown() then return false, F.TEXT.fight end
@@ -136,31 +142,47 @@ function F.HelpHarmDead(flyout)
 end
 F.HELP_HARM_BROKEN = "\"Help a friend, harm an enemy\" is on, and this flyout does not hold exactly two spells, one "
     .. "helpful and one harmful. Its key casts nothing until it does."
--- its key casts rather than opens it: its icons in turn, or help or harm (ticked, whatever it holds)
+-- its caster is set by a turn or by help or harm (ticked, whatever it holds): its button shows what that casts next
 function F.KeyCasts(flyout) return F.InOrder(flyout) or F.HelpHarm(flyout) end
 -- Key casts what the bar button shows (F.KeyShown), unless the flyout is in-turn or help/harm.
 function F.KeyShownOn(flyout)
     return type(flyout) == "table" and F.KeyShown(flyout) and not F.KeyCasts(flyout)
 end
--- What a flyout's keybind does ("Keybind action"): "open" it, "cast" the ability its button shows, or "turn" (its
--- icons in turn); its own word, else the profile's. Help or harm, a box of its own, stands over it (F.KeyCasts).
-F.KEY_ACTIONS = { "open", "cast", "turn" }
+-- What a flyout's keybind does ("Keybind action"): "open" it, "cast" the ability its button shows, "turn" (its icons
+-- in turn), "win" (its window) or "none"; its own word, else the profile's. Help or harm, a box of its own, stands
+-- over it (F.KeyCasts). keyShown holds true for "cast", and the word itself for "win" and "none".
+F.KEY_ACTIONS = { "open", "cast", "turn", "win", "none" }
+local KEY_WORDS = { win = true, none = true }
+local function KeyWord(shown)
+    if shown == true then return "cast" end
+    return KEY_WORDS[shown] and shown or "open"
+end
 function F.KeyAction(flyout)
+    local data = ns.Profiles and ns.Profiles.Data()
     if flyout == nil then
-        local data = ns.Profiles and ns.Profiles.Data()
         if data and data.order == true then return "turn" end
-        return F.KeyShown() and "cast" or "open"
+        return KeyWord(data and data.keyShown)
     end
-    if F.InOrder(flyout) then return "turn" end
-    return F.KeyShown(flyout) and "cast" or "open"
+    if type(flyout) == "table" and KeyTurn(flyout) then return "turn" end
+    local own = F.Own(flyout, "keyShown")
+    if own ~= nil then return KeyWord(own) end
+    return KeyWord(data and data.keyShown)
 end
 -- its own word on it, or nil for the profile's
 function F.KeyActionOwn(flyout)
     if type(flyout) ~= "table" then return nil end
     if flyout.order == true then return "turn" end
     local shown = F.Own(flyout, "keyShown")
-    if flyout.order == false or shown ~= nil then return shown == true and "cast" or "open" end
+    if flyout.order == false or shown ~= nil then return KeyWord(shown) end
     return nil
+end
+-- Its keybind alone clicks its caster: help or harm, or set to cast (in one that casts its icons in turn, what its
+-- button shows is the next of them).
+function F.KeyClicks(flyout)
+    if type(flyout) ~= "table" then return false end
+    if F.HelpHarm(flyout) then return true end
+    local does = F.KeyAction(flyout)
+    return does == "turn" or does == "cast"
 end
 -- `flyout` nil: the profile's. F.DEFAULT gives a flyout the profile's again.
 function F.SetKeyAction(flyout, value)
@@ -169,7 +191,13 @@ function F.SetKeyAction(flyout, value)
         local data = ns.Profiles and ns.Profiles.Data()
         if not data then return false end
         if value == "turn" then data.order = true else data.order = nil end
-        if value == "cast" then data.keyShown = true else data.keyShown = nil end
+        if value == "cast" then
+            data.keyShown = true
+        elseif KEY_WORDS[value] then
+            data.keyShown = value
+        else
+            data.keyShown = nil
+        end
         for one in pairs(turns) do turns[one] = nil end
         F.Apply()
         return true
@@ -180,7 +208,8 @@ function F.SetKeyAction(flyout, value)
     elseif value == "turn" then
         flyout.order, flyout.helpHarm, sets.keyShown = true, nil, nil
     else
-        flyout.order, sets.keyShown = false, value == "cast"
+        flyout.order = false
+        if KEY_WORDS[value] then sets.keyShown = value else sets.keyShown = value == "cast" end
     end
     flyout.sets = next(sets) ~= nil and sets or nil
     turns[flyout] = nil
@@ -792,13 +821,18 @@ function F.OrderLay(unit)
     if not root or InCombatLockdown() then return end
     local casts = F.KeyCasts(unit.flyout)
     -- its keybind casts what its button shows: the same button, told what that is at each press (SHOWN_PICK)
-    -- (or with a key held, F.KeyMod: then its keys alone still open it)
-    local keyed = casts or F.KeyShownOn(unit.flyout)
-    local on = (keyed or F.KeyModCasts(unit.flyout)) and Caster(unit) ~= nil
+    -- (or a click on its button does, or either with a key held: then its keys alone still do their own)
+    local keyed = F.KeyClicks(unit.flyout)
+    local on = (casts or keyed or F.KeyModCasts(unit.flyout)) and Caster(unit) ~= nil
     local shown = on and not casts or nil
     root:SetAttribute("caster" .. unit.index, on and keyed and unit.caster:GetName() or nil)
     root:SetAttribute("mcaster" .. unit.index, on and unit.caster:GetName() or nil)
     root:SetAttribute("keyshown" .. unit.index, shown)
+    -- one that casts its icons in turn, or by help or harm: a click set to cast is its clicker's as that stands
+    root:SetAttribute("inturn" .. unit.index, on and casts or nil)
+    -- its keybind set to its window or to nothing: its keys click its arrow by that name (OPENER_WRAP)
+    local does = F.KeyAction(unit.flyout)
+    root:SetAttribute("kbtn" .. unit.index, not keyed and (does == "win" or does == "none") and does or nil)
     if unit.caster then
         unit.caster:SetAttribute("ffshown", shown)
         unit.caster:SetAttribute("ffindex", unit.index)

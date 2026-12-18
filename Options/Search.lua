@@ -65,14 +65,13 @@ local function Gather()
         end).find = I.ActionWords(key)
     end
     -- its keybind and clicks
-    local does = Joined(IT, { "doesOpen", "doesCast", "doesWin", "doesNone" })
-    local turns = Joined(IT, { "doesOpen", "doesCast", "doesTurn" })
+    local does = Joined(IT, { "doesOpen", "doesCast", "doesTurn", "doesWin", "doesNone" })
     Adds(IT.modifierName, IT.modifierTip, Joined(IT.mods, F.MODS), function()
         return w.modifier, w.clickLabels.modifier
     end)
     for _, key in ipairs(A.CLICK_ROWS) do
         Adds(IT[key .. "Name"], function() return table.concat(I.ActionTip(key), " ") end,
-            key == "keyShown" and turns or does,
+            does,
             function() return w.clicks[key], w.clickLabels[key] end).find = I.ActionWords(key)
     end
     -- the size and the background

@@ -39,7 +39,7 @@ local TEXT = {
     percentOf = "%d%%",
     -- a ring opened by its key closes as the key is let go (F.RingShut); every flyout's style a Radial one only
     ringShut = "Close a ring when its key is let go",
-    ringShutNot = "Not while \"Keybind action\" is \"Casts the ability shown\" or \"Casts its icons in sequence\".",
+    ringShutNot = "Only while \"Keybind action\" is \"Opens the flyout\".",
     ringNeeds = "Needs \"Show the flyout background\".",
     ringShutTip = "A ring opened by holding its key closes as the key is let go, casting the icon the mouse points "
         .. "at. A ring opened by a click stays open.",
@@ -125,8 +125,9 @@ local TEXT = {
         .. "button does.",
     twiceAsk = "%s\n\n%s\n\n|cffff2020%s|r",
     -- why it is grayed: no flyout's key opens it, so its key is never pressed again on an open one
-    twiceNot = "Not while \"Keybind action\" is \"Casts the ability shown\" or \"Casts its icons in sequence\".",
-    wheelTurn = "Not while \"Keybind action\" is \"Casts its icons in sequence\": the button shows the icon cast next.",
+    twiceNot = "Only while \"Keybind action\" is \"Opens the flyout\".",
+    wheelTurn = "Not while the keybind or a click is set to \"Casts its icons in sequence\": the button shows the "
+        .. "icon cast next.",
     twiceOn = "Turn On",
     last = "Show the last used ability on its button",
     lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
@@ -239,8 +240,8 @@ function A.FillMod(_, root)
         end, choice[1])
     end
 end
--- One of them: what it can do (UI/Icon.lua: the keybind opens the flyout or casts, a click any of I.ClickChoices; with
--- a key held, those or the same as without), the one set ticked. A pick is every flyout's at once.
+-- One of them: what it can do (UI/Icon.lua: any of I.ClickChoices, the keybind's and each click's the same; with a
+-- key held, those or the same as without), the one set ticked. A pick is every flyout's at once.
 function A.FillClick(row)
     return function(_, root)
         local I, key = ns.Icon, A.ModKey(row)
@@ -250,7 +251,7 @@ function A.FillClick(row)
             choices = I.KeyHeldChoices()
             now, set = function() return F.KeyMod(nil, mod) end, function(value) return F.SetKeyMod(mod, value) end
         elseif row == "keyShown" then
-            choices = { { "open", I.TEXT.doesOpen }, { "cast", I.TEXT.doesCast }, { "turn", I.TEXT.doesTurn } }
+            choices = I.ClickChoices()
             now, set = function() return F.KeyAction() end, function(value) return F.SetKeyAction(nil, value) end
         else
             choices = mod and I.HeldChoices() or I.ClickChoices()
@@ -617,8 +618,8 @@ function A.Boxes()
     w.last:SetChecked(F.ShowLast())
     -- the wheel changes the one a button shows: out of use, saying why, while no button shows the last one used
     w.wheel:SetChecked(F.Wheel())
-    -- (nor while every flyout's key casts its icons in turn: the button shows the one cast next)
-    local turning = F.KeyAction() == "turn"
+    -- (nor while every flyout casts its icons in turn, by its key or a click: the button shows the one cast next)
+    local turning = F.KeyAction() == "turn" or F.Turned(nil)
     w.wheel:SetEnabled(F.ShowLast() and not turning)
     w.wheel.warn = (not F.ShowLast() and TEXT.wheelNeeds) or (turning and TEXT.wheelTurn) or nil
     -- (its words grayed with it: white, they would read as in use)
