@@ -16044,6 +16044,17 @@ do
         if event == "GLOBAL_MOUSE_UP" then self:SetIconFromMouse() end
     end
     ValidIconSelectorCursorTypes = { "item", "spell", "macro", "mount" }
+    -- its spellbook: no skill lines to ask for; tabs, read by the game's older calls
+    local lines, lineInfo, bookItem = C_SpellBook.GetNumSpellBookSkillLines, C_SpellBook.GetSpellBookSkillLineInfo,
+        C_SpellBook.GetSpellBookItemInfo
+    C_SpellBook.GetNumSpellBookSkillLines, C_SpellBook.GetSpellBookSkillLineInfo = nil, nil
+    C_SpellBook.GetSpellBookItemInfo = nil
+    GetNumSpellTabs = function() return 2 end
+    GetSpellTabInfo = function(tab) return "Tab " .. tab, 1, (tab - 1) * 3, 3 end
+    GetSpellBookItemName = function(slot, kind)
+        if kind == "spell" then return "Old Spell " .. slot, "Rank 1", 700 + slot end
+    end
+    GetSpellBookItemTexture = function(slot, kind) return kind == "spell" and 700 + slot or nil end
     boot()
     flushAll()
     -- (after the login: a new session starts the test client's world afresh)
@@ -16056,6 +16067,12 @@ do
     local opened, err = pcall(I.Open, flyout)
     local popup = W.frames.FallensFlyoutsIconPopup
     local list = popup and popup.IconSelector
+    local found = popup and I.Search("old spell 5")
+    local spell = found == 1 and list.get(1) == 705
+    local far = popup and I.Search("old spell 6") == 1 and list.get(1) == 706
+    if popup then I.Search("") end
+    check(spell and far, "its search finds a spell by name in the classic spellbook's tabs, the last place of the "
+        .. "last tab too (" .. tostring(found) .. ")")
     local tab1, tab2 = I.tabs and I.tabs[1], I.tabs and I.tabs[2]
     local tabbed = tab1 ~= nil and tab2 ~= nil and tab1.tabTemplate == "SpellBookSkillLineTabTemplate"
         and tab2.tabTemplate == "SpellBookSkillLineTabTemplate" and tab1:IsShown() and tab2:IsShown()
@@ -16079,6 +16096,9 @@ do
         tostring(tab1 and tab1.tabTemplate), tostring(advanced), tostring(stays), tostring(back)))
     -- as before this
     mixin.UpdateStateFromCursorType, mixin.OnEvent = update, onEvent
+    C_SpellBook.GetNumSpellBookSkillLines, C_SpellBook.GetSpellBookSkillLineInfo = lines, lineInfo
+    C_SpellBook.GetSpellBookItemInfo = bookItem
+    GetNumSpellTabs, GetSpellTabInfo, GetSpellBookItemName, GetSpellBookItemTexture = nil, nil, nil, nil
     W.noTemplate = nil
     boot()
     flushAll()
@@ -18668,20 +18688,30 @@ do
     Arrange.Refresh()
     check(no and turn:IsEnabled() and not says(turn, Arrange.TEXT.turnNot), "Turn is out of use for a ring, saying why")
 
-    -- with no art for a ring's dots, no row for where they stand
+    -- a client with no disc art (the classic kind): a ring's plate and dots are the game's round file, and where
+    -- the dots stand is asked as on any client
     F.SetStyle("button")
     for _ = 1, 4 do flushAll() end
-    local known = NS.Art.DotsKnown
-    Arrange.Refresh()
-    local there = NS.ProfileUI.panel.styleRows.ringMark.drop:IsShown()
-    NS.Art.DotsKnown = function() return false end
+    W.noArt = "common-mask-circle"
+    local holder = CreateFrame("Frame", nil, UIParent)
+    local plate, marks, DISC = NS.Art.Disc(holder), NS.Art.Dots(holder), NS.Art.DISC_FILE
+    NS.Art.LayDisc(plate, holder, 80, "forever")
+    NS.Art.LayDots(marks, holder, true)
+    -- (a drawn wheel of four sections: its dark plate with no rim of the disc's)
+    NS.Art.LayDisc(plate, holder, 80, "gamepad", 60, 4)
+    local dark = plate.fill.shown and not plate.rim.shown
+    NS.Art.LayDisc(plate, holder, 80, "classic")
     Arrange.Refresh()
     adv = window(F.At("ActionButton9"))
-    local gone = not NS.ProfileUI.panel.styleRows.ringMark.drop:IsShown() and not adv.sets.ringMark:IsShown()
+    local asked = NS.ProfileUI.panel.styleRows.ringMark.drop:IsShown() and adv.sets.ringMark:IsShown()
     shut()
-    NS.Art.DotsKnown = known
-    Arrange.Refresh()
-    check(there and gone, "where the client has no art for a ring's dots, where they stand is not asked")
+    W.noArt = nil
+    check(DISC ~= nil and plate.rim.texture == DISC and plate.fill.texture == DISC and plate.fill.atlas == nil
+        and plate.rim.shown and plate.fill.shown and dark and marks.shown == true
+        and marks.pieces[1].dot.texture == DISC and marks.pieces[1].rim.texture == DISC and marks.pieces[4].dot.shown
+        and asked,
+        "where the client has no disc art, a ring's plate and its button's dots are drawn from the game's round "
+        .. "file, and where the dots stand is asked")
     F.SetStyle("standard")
     for _ = 1, 4 do flushAll() end
 
@@ -18936,18 +18966,32 @@ for _, file in ipairs(tocFiles()) do
         and not text:find("[^%w_.]print%("), file .. " writes nothing to chat")
 end
 
--- The toc's clients: Forever (16xxx) and Retail (11xxxx and up) only; a classic client added goes out to its players
+-- The toc's clients: Forever (16xxx), Retail (11xxxx and up), Classic Era (115xx), TBC Anniversary (205xx) and
+-- MoP Classic (505xx), each listed, and no other; a release goes out to the players of every client listed
 do
     local line
     for l in io.lines("FallensFlyouts.toc") do
         line = line or l:gsub("\r", ""):match("^## Interface:%s*(.+)$")
     end
-    local others = {}
+    local CLIENTS = { forever = { 16000, 17000 }, retail = { 110000, 1000000 }, era = { 11500, 11600 },
+        tbc = { 20500, 20600 }, mists = { 50500, 50600 } }
+    local seen, others = {}, {}
     for n in (line or ""):gmatch("%d+") do
-        local v = tonumber(n)
-        if not ((v >= 16000 and v < 17000) or v >= 110000) then others[#others + 1] = n end
+        local v, known = tonumber(n), false
+        for name, span in pairs(CLIENTS) do
+            if v >= span[1] and v < span[2] then seen[name], known = true, true end
+        end
+        if not known then others[#others + 1] = n end
     end
-    check(line ~= nil and #others == 0, "the toc lists Forever and Retail clients only: " .. tostring(line))
+    local lacking = {}
+    for name in pairs(CLIENTS) do
+        if not seen[name] then lacking[#lacking + 1] = name end
+    end
+    table.sort(lacking)
+    check(line ~= nil and #others == 0 and #lacking == 0,
+        ("the toc lists Forever, Retail, Classic Era, TBC Anniversary and MoP Classic, and no other client: %s "
+        .. "(not one of them: %s; not listed: %s)"):format(tostring(line), table.concat(others, " "),
+        table.concat(lacking, " ")))
 end
 
 print(fails == 0 and "FLYOUTS TEST: PASS" or ("FLYOUTS TEST: FAIL (" .. fails .. ")"))

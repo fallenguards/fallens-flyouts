@@ -1448,7 +1448,7 @@ function A.StyleRefresh()
         hub = not pad and F.Style() ~= "standard" and not F.HubIsButton(),
         -- (what marks a flyout's button, either way; where a ring's dots stand, for rings)
         indicator = true,
-        ringMark = radial and Art.DotsKnown(),
+        ringMark = radial,
     }
     -- a ring's look is its background's: out of use, saying why, with none shown
     local ring = page.styleRows and page.styleRows.ring

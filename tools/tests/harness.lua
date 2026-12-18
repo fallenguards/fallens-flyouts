@@ -234,7 +234,16 @@ function Frame:SetScale(v) self.scale = v end
 function Frame:GetScale() return self.scale or 1 end
 function Frame:SetTexture(v) self.texture = v end
 function Frame:GetTexture() return self.texture end
-function Frame:SetText(v) self.text = v end
+-- (a box told its text tells its script of it, as the game does)
+function Frame:SetText(v)
+    self.text = v
+    local told = self.scripts and self.scripts.OnTextChanged
+    if told and not self.telling then
+        self.telling = true
+        told(self, false)
+        self.telling = nil
+    end
+end
 function Frame:SetVertexColor(r, g, b, a) self.color = { r, g, b, a } end
 function Frame:SetBlendMode(mode) self.blend = mode end
 function Frame:SetColorTexture(r, g, b, a) self.colorTexture = { r, g, b, a } end

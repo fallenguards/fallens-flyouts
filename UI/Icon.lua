@@ -5,6 +5,7 @@ local _, ns = ...
 -- luacheck: read globals IconDataProviderMixin IconDataProviderExtraType CreateAndInitFromMixin GenerateClosure
 -- luacheck: read globals C_SpellBook C_Spell C_Item C_Container GetNumMacros GetMacroInfo NUM_BAG_SLOTS GameTooltip
 -- luacheck: read globals GetModifiedClick hooksecurefunc geterrorhandler GetCursorInfo C_Timer StaticPopup_Show CANCEL
+-- luacheck: read globals GetNumSpellTabs GetSpellTabInfo GetSpellBookItemName GetSpellBookItemTexture BOOKTYPE_SPELL
 -- luacheck: globals FallensFlyouts_TooltipHint StaticPopupDialogs
 
 -- The game's own icon window, for the icon a flyout shows on its bar button.
@@ -372,6 +373,15 @@ local function Named(flyout)
             for slot = offset + 1, offset + (info and info.numSpellBookItems or 0) do
                 local item = C_SpellBook.GetSpellBookItemInfo(slot, BANK)
                 if item then Add(item.name, item.iconID) end
+            end
+        end
+    elseif GetNumSpellTabs and GetSpellTabInfo and GetSpellBookItemName and GetSpellBookItemTexture then
+        -- a client of the classic kind: its spellbook by tabs, every rank a place of its own
+        local book = BOOKTYPE_SPELL or "spell"
+        for tab = 1, GetNumSpellTabs() or 0 do
+            local _, _, offset, count = GetSpellTabInfo(tab)
+            for slot = (offset or 0) + 1, (offset or 0) + (count or 0) do
+                Add(GetSpellBookItemName(slot, book), GetSpellBookItemTexture(slot, book))
             end
         end
     end
@@ -1940,9 +1950,7 @@ local function BuildParts(content)
     end)
     -- what marks its button (the arrow, or a ring's dots), and where a ring's dots stand
     Set("indicator", function() return target ~= nil and not target.kindId end)
-    Set("ringMark", function()
-        return target ~= nil and not target.kindId and Ringed() and ns.Art.DotsKnown()
-    end)
+    Set("ringMark", function() return target ~= nil and not target.kindId and Ringed() end)
 
     -- its icons: ranks, items of none, keys on them, and a controller's cross
     advanced.iconsHead = Head(TEXT.iconsHead)

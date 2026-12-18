@@ -71,6 +71,12 @@ function A.Known(atlas)
     return C_Texture ~= nil and C_Texture.GetAtlasInfo ~= nil and C_Texture.GetAtlasInfo(atlas) ~= nil
 end
 
+-- The game's disc on a texture; a client with no such art has the round file its portraits are cut by, as white.
+A.DISC_FILE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+function A.Round(texture)
+    if A.Known(NAMES.disc) then texture:SetAtlas(NAMES.disc) else texture:SetTexture(A.DISC_FILE) end
+end
+
 -- The game's green border of an equipped item on a bar button (ActionButtonTemplate.xml, "Border"; ActionButton.lua,
 -- Update, shows it in this green while its slot holds one that is worn). On a small button it is sized as the game
 -- sizes a small button's (SmallActionButtonMixin); a client without that art has the file of its own template, 62 on
@@ -189,13 +195,10 @@ function A.Disc(owner)
         wheel = owner:CreateTexture(nil, "BACKGROUND", nil, -6),
         lit = owner:CreateTexture(nil, "BACKGROUND", nil, -5),
     }
-    disc.known = A.Known(NAMES.disc)
-    if disc.known then
-        disc.rim:SetAtlas(NAMES.disc)
-        disc.fill:SetAtlas(NAMES.disc)
-        disc.rim:SetVertexColor(RIM[1], RIM[2], RIM[3])
-        disc.fill:SetVertexColor(PLATE[1], PLATE[2], PLATE[3])
-    end
+    A.Round(disc.rim)
+    A.Round(disc.fill)
+    disc.rim:SetVertexColor(RIM[1], RIM[2], RIM[3])
+    disc.fill:SetVertexColor(PLATE[1], PLATE[2], PLATE[3])
     disc.rim:Hide()
     disc.fill:Hide()
     disc.wheel:Hide()
@@ -269,7 +272,7 @@ function A.LayDisc(disc, frame, radius, look, reach, count, hub)
         end
     end
     local wheel = look == "gamepad" and radius ~= nil and not drawn and A.Known(A.WHEEL)
-    local round = disc.known and radius ~= nil and not wheel
+    local round = radius ~= nil and not wheel
     disc.rim:SetShown(round and look ~= "gamepad")
     -- (a drawn wheel's plate: inside its rim)
     if drawn then radius = radius - WHEEL_BAND + A.RIM_W end
@@ -326,13 +329,11 @@ function A.LitSpot(disc, icon, on)
         else
             lit:SetSize(A.ICON * LIT_SIZE, A.ICON * LIT_SIZE)
         end
-    elseif disc.known then
-        lit:SetAtlas(NAMES.disc)
+    else
+        A.Round(lit)
         lit:SetVertexColor(LIT_GOLD[1], LIT_GOLD[2], LIT_GOLD[3])
         lit:SetAlpha(LIT_ALPHA)
         lit:SetSize(A.ICON * LIT_SIZE, A.ICON * LIT_SIZE)
-    else
-        return lit:Hide()
     end
     lit:Show()
 end
@@ -402,18 +403,14 @@ end
 local DOT, DOT_RIM, DOT_OUT, DOT_IN = 6, 1, 6, 10
 local GOLD, DARK = { 1, 0.82, 0.25 }, { 0.08, 0.05, 0.02 }
 local DOT_WAYS = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }
--- (whether this client has the art for them; without it the arrow stands in)
-function A.DotsKnown() return A.Known(NAMES.disc) end
 function A.Dots(owner)
-    local dots = { known = A.DotsKnown(), pieces = {} }
+    local dots = { pieces = {} }
     for i = 1, #DOT_WAYS do
         local rim, dot = owner:CreateTexture(nil, "OVERLAY", nil, 5), owner:CreateTexture(nil, "OVERLAY", nil, 6)
-        if dots.known then
-            rim:SetAtlas(NAMES.disc)
-            dot:SetAtlas(NAMES.disc)
-            rim:SetVertexColor(DARK[1], DARK[2], DARK[3])
-            dot:SetVertexColor(GOLD[1], GOLD[2], GOLD[3])
-        end
+        A.Round(rim)
+        A.Round(dot)
+        rim:SetVertexColor(DARK[1], DARK[2], DARK[3])
+        dot:SetVertexColor(GOLD[1], GOLD[2], GOLD[3])
         rim:SetSize(DOT + 2 * DOT_RIM, DOT + 2 * DOT_RIM)
         dot:SetSize(DOT, DOT)
         rim:Hide()
@@ -433,7 +430,7 @@ function A.LayDots(dots, host, on, grown, spot)
     grown = grown or 1
     if not A.MARK_WAYS[spot] then spot = "TOPRIGHT" end
     local way = A.MARK_WAYS[spot]
-    dots.shown = on == true and dots.known
+    dots.shown = on == true
     dots.spot = dots.shown and spot or nil
     for i, piece in ipairs(dots.pieces) do
         piece.rim:SetShown(dots.shown)

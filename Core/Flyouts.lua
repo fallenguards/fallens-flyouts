@@ -5675,7 +5675,7 @@ function F.Marks(unit, host, grown)
     local alpha = unit.markAlpha or 0
     Art.LayDots(unit.dots, host, unit.radial and alpha > 0, grown, F.RingMark(unit.flyout))
     Art.FadeDots(unit.dots, alpha)
-    unit.arrow:SetShown((not unit.radial or not unit.dots.known) and alpha > 0)
+    unit.arrow:SetShown(not unit.radial and alpha > 0)
     unit.arrow:SetAlpha(alpha)
     if unit.markHover then F.hoverWatch:Show() end
 end
