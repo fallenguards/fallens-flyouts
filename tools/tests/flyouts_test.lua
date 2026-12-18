@@ -16025,6 +16025,57 @@ do
         tostring(open), tostring(atlas)))
 end
 
+print("the addon's row in the game's options list, on a client with no art for its toggle: a plus shut, a minus open")
+do
+    boot()
+    flushAll()
+    local UI, files = NS.ProfileUI, NS.Welcome.TOGGLE_FILE
+    local category = NS.OptionsCategory
+    local function listRow(of)
+        local row = { Toggle = CreateFrame("Button", nil, UIParent) }
+        function row:GetElementData() return { data = { category = self.of } } end
+        row.of = of
+        -- (the game's own minus, as its template has it)
+        row.Toggle:SetNormalTexture("Interface\\Buttons\\UI-MinusButton-UP")
+        return row
+    end
+    local other = { IsExpanded = function() return false end }
+    local mine, theirs, plainRow = listRow(category), listRow(other), { GetElementData = function() return {} end }
+    local rows = { plainRow, mine, theirs }
+    local list = SettingsPanel.CategoryList
+    SettingsPanel.CategoryList = { ScrollBox = { ForEachFrame = function(_, fn)
+        for _, row in ipairs(rows) do fn(row) end
+    end } }
+    local function art(row) return row.Toggle:GetNormalTexture().texture end
+    local with = not UI.ListPlain()
+    W.noArt = "common-button-dropdown-closed"
+    local without = UI.ListPlain()
+    category:SetExpanded(false)
+    UI.ListToggle()
+    local shut, shutDown, left = art(mine), mine.Toggle:GetPushedTexture().texture, art(theirs)
+    category:SetExpanded(true)
+    UI.ListToggle()
+    local open = art(mine)
+    -- the game draws its own over it as the list is made anew: set again at the next look
+    mine.Toggle:SetNormalTexture("Interface\\Buttons\\UI-MinusButton-UP")
+    category:SetExpanded(false)
+    UI.ListToggle()
+    local again = art(mine)
+    -- the game gives the row to another addon: that one gets the game's minus back
+    mine.of = other
+    UI.ListToggle()
+    local given = art(mine)
+    W.noArt = nil
+    SettingsPanel.CategoryList = list
+    category:SetExpanded(false)
+    check(with and without and shut == files.closed and shutDown == files.closedDown and open == files.open
+        and again == files.closed and left == "Interface\\Buttons\\UI-MinusButton-UP" and given == files.open,
+        ("asked only where the client lacks the art (%s, %s); shut a plus (%s), open a minus (%s), a plus again after "
+        .. "the game drew over it (%s); another addon's row is left alone (%s), and a row given to another gets the "
+        .. "minus back (%s)"):format(tostring(with), tostring(without), tostring(shut), tostring(open), tostring(again),
+        tostring(left), tostring(given)))
+end
+
 print("a flyout's window on a client of the classic kind: no error, the game's list its full size, classic side tabs")
 do
     -- TBC Anniversary's window: no UpdateStateFromCursorType (OnEvent shows parts), no list size,

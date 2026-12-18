@@ -802,6 +802,57 @@ do
     home:HookScript("OnHide", function() listed, row, on = nil, nil, nil end)
 end
 
+-- The game's list draws the small button that opens and shuts an addon's pages with art a client of the classic kind
+-- lacks: there its minus stays, open or shut. On such a client the addon's own row wears a plus while its pages are
+-- shut and the minus while they are open. Its two pictures alone are set, looked at while the game's options are up;
+-- a row the game has since given to another addon gets the game's minus back.
+do
+    local ours = setmetatable({}, { __mode = "k" })
+    local function Wear(toggle, open)
+        local files = ns.Welcome.TOGGLE_FILE
+        toggle:SetNormalTexture(open and files.open or files.closed)
+        toggle:SetPushedTexture(open and files.openDown or files.closedDown)
+        local worn = toggle.GetNormalTexture and toggle:GetNormalTexture()
+        return worn and worn.GetTexture and worn:GetTexture() or true
+    end
+    -- whether this client lacks the game's art for it
+    function UI.ListPlain()
+        local art = ns.Welcome and ns.Welcome.TOGGLE_ART
+        return art ~= nil and not ns.Art.Known(art.closed)
+    end
+    function UI.ListToggle()
+        local list = SettingsPanel and SettingsPanel.CategoryList
+        local box = list and list.ScrollBox
+        if not (category and box and box.ForEachFrame) then return end
+        box:ForEachFrame(function(row)
+            local toggle = row.Toggle
+            if not (toggle and row.GetElementData) then return end
+            local data = row:GetElementData()
+            local own = type(data) == "table" and type(data.data) == "table" and data.data.category == category
+            if own then
+                local open = category:IsExpanded() == true
+                local worn = toggle.GetNormalTexture and toggle:GetNormalTexture()
+                local now = worn and worn.GetTexture and worn:GetTexture()
+                local was = ours[row]
+                -- (set again when the game has drawn its own over it)
+                if not was or was.open ~= open or was.art ~= now then
+                    ours[row] = { open = open, art = Wear(toggle, open) }
+                end
+            elseif ours[row] then
+                ours[row] = nil
+                Wear(toggle, true)
+            end
+        end)
+    end
+    if type(SettingsPanel) == "table" and SettingsPanel.HookScript then
+        local watch = CreateFrame("Frame", nil, SettingsPanel)
+        watch:SetScript("OnUpdate", function(self)
+            if not UI.ListPlain() then return self:SetScript("OnUpdate", nil) end
+            UI.ListToggle()
+        end)
+    end
+end
+
 if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
     category = Settings.RegisterCanvasLayoutCategory(home, TITLE)
     Settings.RegisterAddOnCategory(category)
