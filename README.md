@@ -1,6 +1,6 @@
 # Fallen's Flyouts
 
-Make your own flyouts on your action bars, for World of Warcraft: Forever. Put up to twelve spells, items, toys, mounts, battle pets, gear sets or macros on one button and pick the one you want when you press it.
+Make your own flyouts on your action bars, for World of Warcraft: Forever. It also runs on Retail, Classic Era, TBC Anniversary and MoP Classic. Put up to twelve spells, items, toys, mounts, battle pets, gear sets or macros on one button and pick the one you want when you press it.
 
 1. Drag a spell, an item or a macro onto the plus that appears on any action bar button that already has something on it.
 2. Press that button's key, or click it. Its flyout opens.
@@ -24,6 +24,6 @@ Automatic flyouts fill themselves from your bags: Food, Drink, Potions, Elixirs,
 
 `/ff` opens the General page. "Search settings" at the top right finds settings across pages and takes you to the one you pick.
 
-On General you can choose what each click on a flyout's button does, set the size and appearance of your flyouts, and choose when they open and close. Under "Keybind action", you can also set the key to cast the ability shown or cast the icons in turn. The Controller page has the settings for gamepad mode and a way to move icons without dragging. On the Profiles page you can choose which characters share settings. The game's Keybindings options have a Fallen's Flyouts section with a row for each of the twelve spots of every flyout. A key for one icon of one flyout is set in the settings, under Flyout keybindings, or by hovering the icon in Quick Keybind Mode.
+On General you can choose what a flyout's keybind and each click on its button do. Each can open the flyout, cast the ability shown, cast its icons in sequence, open the editor, or do nothing. You can also set the size and appearance of your flyouts, and choose when they open and close. The Controller page has the settings for gamepad mode and a way to move icons without dragging. On the Profiles page you can choose which characters share settings. The game's Keybindings options have a Fallen's Flyouts section with a row for each of the twelve spots of every flyout. A key for one icon of one flyout is set in the settings, under Flyout keybindings, or by hovering the icon in Quick Keybind Mode.
 
 Report a problem or ask for something under **Issues**.

@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.11.0] - 2026-12-18
+
+### Added
+- Fallen's Flyouts now runs on Classic Era (Season of Discovery and Hardcore too), TBC Anniversary, and MoP Classic.
+- A new "Reset All Settings" button at the top of the settings puts every setting back to its default. Your flyouts stay, with their own settings and keybinds.
+- A flyout's "Settings (this flyout)" tab has a "Reset Settings" button for that flyout alone, and a search box.
+
+### Changed
+- A flyout's keybind and each click on its button now offer the same five choices. A click can cast its icons in sequence while the keybind opens the flyout, and the keybind can open the editor or do nothing.
+- "Casts its icons in turn" is now named "Casts its icons in sequence".
+- Settings search now looks for what you type as a whole. It also finds a setting by one of its choices and shows which one, like "Keybind action -> Casts its icons in sequence".
+
+### Fixed
+- Spamming a keybind set to "Casts its icons in sequence" could start a spell with a cast time a second time before moving on. It now moves to the next icon as soon as the cast begins.
+- The red out-of-range tint on a flyout now checks whoever the cast will land on. That is you with the Self Cast key held, your focus with the Focus Cast key held, or your mouseover with Mouseover Cast on.
+- Conjured items that do not stack, such as Mana Gems and Healthstones, now show their count on a flyout's icons and on its button, as they do on an action bar.
+
 ## [1.10.1] - 2026-12-17
 
 ### Fixed
