@@ -17725,6 +17725,111 @@ do
         tostring(said)))
 end
 
+print("an item that never stacks and is used up has its number, as on a bar button: a mana gem in a flyout")
+do
+    local F = NS.Flyouts
+    KEEP_BIND.Start()
+    local t = { hiding = F.Hiding() }
+    F.SetHiding(false)
+    -- a ruby held and an agate with none left, both conjured; a hearthstone, which lasts; none of them stacks
+    W.items = { [8008] = { sub = 0, conjured = true }, [5514] = { sub = 0, conjured = true },
+        [6948] = { sub = 0, lasts = true } }
+    W.bags, W.counts, W.tipReads = { 8008, 6948 }, nil, 0
+    NS.Bars.usedUp, F.conjured = {}, {}
+    local host = W.frames.ActionButton9
+    local flyout = F.At("ActionButton9")
+    t.base = flyout and #F.Full(flyout) or 1
+    for _, id in ipairs({ 8008, 5514, 6948 }) do F.Stack(host, { kind = "item", id = id }) end
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton9")
+    local unit = F.UnitOf(flyout)
+    -- an item's number on its icon of the open flyout
+    local function number(id)
+        F.Show(unit.index)
+        flush()
+        local out
+        for i, frame in ipairs(unit.entries) do
+            local entry = flyout.entries[i]
+            if entry and entry.kind == "item" and entry.id == id then out = frame.count.text or "" end
+        end
+        F.Shut()
+        return out
+    end
+    check(number(8008) == "1" and number(5514) == "0" and number(6948) == "",
+        ("in the open flyout a conjured item that never stacks has its number, 0 with none left; one that lasts has "
+        .. "none ([%s] [%s] [%s])"):format(tostring(number(8008)), tostring(number(5514)), tostring(number(6948))))
+    -- on its button, showing each as the one used last
+    local function shown(id)
+        flyout.showLast = true
+        flyout.last = { kind = "item", id = id }
+        F.Face(unit)
+        return unit.lastCount:IsShown() and unit.lastCount.text or ""
+    end
+    check(shown(8008) == "1" and shown(5514) == "0" and shown(6948) == "",
+        ("and on its button, showing it as the one used last ([%s] [%s] [%s])"):format(tostring(shown(8008)),
+        tostring(shown(5514)), tostring(shown(6948))))
+    -- the one with none left is dimmed there as a bar button holding it is, the one held in full color
+    shown(5514)
+    t.gone = unit.face:GetVertexColor()
+    shown(8008)
+    t.held = unit.face:GetVertexColor()
+    check(t.gone < 0.5 and t.held > 0.9, ("its button is dimmed while it shows one the bags hold none of (%s, %s)")
+        :format(tostring(t.gone), tostring(t.held)))
+    -- each item's tooltip is read once, however often it is drawn
+    t.reads = W.tipReads
+    for _ = 1, 3 do shown(8008); shown(5514); shown(6948) end
+    check(t.reads == 3 and W.tipReads == 3, ("each item's tooltip is read once (%s, then %s)"):format(tostring(t.reads),
+        tostring(W.tipReads)))
+    -- a client with no tooltip data: off a tooltip of the addon's own, made with no template of the game's
+    F.conjured, W.noTipData = {}, true
+    check(shown(8008) == "1" and shown(5514) == "0" and shown(6948) == "" and F.itemTip ~= nil
+        and F.itemTip.template == nil and F.itemTip.name == F.ITEM_TIP and not F.itemTip:IsShown(),
+        ("on a client that gives no tooltip data the same, read off a tooltip of the addon's own ([%s] [%s] [%s])")
+        :format(tostring(shown(8008)), tostring(shown(5514)), tostring(shown(6948))))
+    W.noTipData = nil
+    -- An item's data not come yet: no number, and nothing kept of it; asked again once it has come.
+    W.items[8010] = { sub = 0, conjured = true, unknown = true }
+    W.bags[#W.bags + 1] = 8010
+    t.early = F.UsedUp(8010)
+    W.items[8010].unknown = nil
+    check(t.early == false and F.UsedUp(8010) == true, "an item whose data has not come is asked again when it has")
+    -- The bar's own word, of an item a slot holds: one used up that is not conjured gets its number, and a conjured
+    -- one that lasts gets none.
+    W.items[7302], W.items[8009] = { sub = 0 }, { sub = 0, conjured = true, lasts = true }
+    W.bags[#W.bags + 1], W.bags[#W.bags + 2] = 7302, 8009
+    F.Stack(host, { kind = "item", id = 7302 })
+    F.Stack(host, { kind = "item", id = 8009 })
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    t.before = number(7302) == "" and number(8009) == "1"
+    W.placed = W.placed or {}
+    t.was20, t.was21 = W.placed[20], W.placed[21]
+    W.placed[20], W.placed[21] = { "item", 7302 }, { "item", 8009 }
+    NS.Bars.ActionAt(20)
+    NS.Bars.ActionAt(21)
+    check(t.before and number(7302) == "1" and number(8009) == "",
+        ("the game's word on a bar slot holding the item is taken over the tooltip's: used up and not conjured, its "
+        .. "number; conjured and lasting, none (%s [%s] [%s])"):format(tostring(t.before), tostring(number(7302)),
+        tostring(number(8009))))
+    W.placed[20], W.placed[21] = t.was20, t.was21
+    -- one with charges: more uses than there are of it
+    W.items[7303], W.uses = { sub = 0 }, { [7303] = 3 }
+    W.bags[#W.bags + 1] = 7303
+    F.Stack(host, { kind = "item", id = 7303 })
+    for _ = 1, 4 do flushAll() end
+    flyout = F.At("ActionButton9")
+    unit = F.UnitOf(flyout)
+    check(number(7303) == "3", ("an item with charges has the number of its uses ([%s])"):format(tostring(number(7303))))
+    flyout.showLast, flyout.last = nil, nil
+    while #F.Full(flyout) > t.base do F.Remove(flyout, #flyout.entries) end
+    W.items, W.bags, W.counts, W.uses, W.tipReads = nil, nil, nil, nil, nil
+    NS.Bars.usedUp, F.conjured = {}, {}
+    F.SetHiding(t.hiding)
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+end
+
 print("a right-click set to cast the ability shown runs a macro shown from its own click")
 do
     local F = NS.Flyouts

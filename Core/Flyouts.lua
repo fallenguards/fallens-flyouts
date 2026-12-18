@@ -5,7 +5,7 @@ local _, ns = ...
 -- luacheck: read globals C_SpellBook Enum hooksecurefunc IsEquippedAction IsEquippedItem IsEquippableItem
 -- luacheck: read globals Settings IsModifiedClick GetModifiedClick PickupSpell PickupItem PickupMacro IsMouseButtonDown
 -- luacheck: read globals PlaceAction ClearCursor GetCursorInfo GetActionInfo GetBuildInfo GetCursorPosition
--- luacheck: read globals GetMouseFoci UnitCanAssist UnitCanAttack
+-- luacheck: read globals GetMouseFoci UnitCanAssist UnitCanAttack ITEM_CONJURED C_TooltipInfo WorldFrame
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
 -- luacheck: read globals RED_FONT_COLOR RANGE_INDICATOR UnitExists C_ActionBar IsActionInRange IsUsableAction
 -- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal IsControlKeyDown IsAltKeyDown IsShiftKeyDown
@@ -2174,12 +2174,71 @@ do
     end)
 end
 
--- whether an item's number is shown: one that is used up or comes in stacks, as on a bar button
-local function Counted(id)
+-- Whether an item is a conjured one (a mana gem, a healthstone), by the line the game writes on its tooltip: read
+-- from the tooltip's data where the client gives it, else off a tooltip of the addon's own that is never shown. nil
+-- while the item's data has not come.
+F.ITEM_TIP = "FallensFlyoutsItemTip"
+function F.Conjured(id)
+    local word = ITEM_CONJURED
+    if type(word) ~= "string" or word == "" then return false end
+    local cached = C_Item.IsItemDataCachedByID and C_Item.IsItemDataCachedByID(id)
+    if Hidden(cached) or cached == false then return nil end
+    local get = C_TooltipInfo and C_TooltipInfo.GetItemByID
+    if get then
+        local data = get(id)
+        local lines = type(data) == "table" and data.lines
+        if type(lines) ~= "table" or #lines == 0 then return nil end
+        for _, line in ipairs(lines) do
+            local text = line.leftText
+            if not Hidden(text) and text == word then return true end
+        end
+        return false
+    end
+    local tip = F.itemTip
+    if not tip then
+        -- Named, with its first line given and no template: the client adds the lines after it under the tooltip's
+        -- name, and none of the game's tooltip scripts run for it.
+        tip = CreateFrame("GameTooltip", F.ITEM_TIP)
+        tip:AddFontStrings(tip:CreateFontString("$parentTextLeft1", nil, "GameTooltipText"),
+            tip:CreateFontString("$parentTextRight1", nil, "GameTooltipText"))
+        F.itemTip = tip
+    end
+    tip:SetOwner(WorldFrame, "ANCHOR_NONE")
+    tip:SetHyperlink("item:" .. id)
+    local found, count = false, tip:NumLines() or 0
+    for i = 1, count do
+        local left = _G[F.ITEM_TIP .. "TextLeft" .. i]
+        if left and left:GetText() == word then found = true end
+    end
+    tip:Hide()
+    if count == 0 then return nil end
+    return found
+end
+-- Whether an item that never stacks is used up by its use. The game says so of a bar slot alone (Bars.usedUp), and
+-- its call for an item names none: of one no slot has held, more uses than there are of it (charges), or a conjured
+-- one.
+F.conjured = {}
+function F.UsedUp(id)
+    local bar = Bars.usedUp[id]
+    if bar ~= nil then return bar end
     local eaten = C_Item.IsConsumableItem and C_Item.IsConsumableItem(id)
     if not Hidden(eaten) and eaten == true then return true end
+    local have, uses = C_Item.GetItemCount(id), C_Item.GetItemCount(id, false, true)
+    if type(have) == "number" and type(uses) == "number" and not Hidden(have) and not Hidden(uses) and uses > have then
+        return true
+    end
+    local known = F.conjured[id]
+    if known == nil then
+        known = F.Conjured(id)
+        F.conjured[id] = known
+    end
+    return known == true
+end
+-- whether an item's number is shown: one that comes in stacks or is used up, as on a bar button
+local function Counted(id)
     local most = C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(id)
-    return type(most) == "number" and not Hidden(most) and most > 1
+    if type(most) == "number" and not Hidden(most) and most > 1 then return true end
+    return F.UsedUp(id)
 end
 
 -- How many there are, in the icon's corner as a bar button has it: of an item, those in the bags; of a

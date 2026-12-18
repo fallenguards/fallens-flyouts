@@ -2,6 +2,7 @@ local _, ns = ...
 -- luacheck: read globals UIParent GetTime GetBindingAction EnumerateFrames HasAction GetActionInfo GetActionText
 -- luacheck: read globals issecretvalue GetNumMacros GetMacroInfo GetMacroSpell C_Spell C_MountJournal PlayerHasToy
 -- luacheck: read globals C_PetJournal C_ToyBox C_EquipmentSet C_TransmogOutfitInfo C_ActionBar Constants
+-- luacheck: read globals C_Item IsConsumableAction
 
 -- Action buttons, whoever made them, found by what they are.
 local B = {}
@@ -511,9 +512,28 @@ B.Kinds = KINDS
 
 -- a slot's action as kind and id; a macro goes by its name, and by its text with it; a mount and a battle
 -- pet as kinds of their own (the slot says "summonmount" and the mount's number, "summonpet" and the pet's)
+-- Whether an item is used up by its use, as the game says of a bar slot holding it (it says so of a slot alone): by
+-- item, true or false, kept from each slot read. A no is kept only once the item's data has come.
+B.usedUp = {}
+local function Learn(slot, id)
+    local ask = C_ActionBar and C_ActionBar.IsConsumableAction or IsConsumableAction
+    if not ask then
+        B.usedUp[id] = false
+        return
+    end
+    local eaten = ask(slot)
+    if Secret(eaten) then return end
+    if eaten == true then
+        B.usedUp[id] = true
+    elseif not C_Item.IsItemDataCachedByID or C_Item.IsItemDataCachedByID(id) == true then
+        B.usedUp[id] = false
+    end
+end
+
 local function Read(slot)
     local kind, id = GetActionInfo(slot)
     if Secret(kind) or Secret(id) then return nil end
+    if kind == "item" and id and B.usedUp[id] == nil then Learn(slot, id) end
     if kind == "macro" then
         local entry = M.OnSlot(slot)
         if not entry then return nil end

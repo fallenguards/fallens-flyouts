@@ -1048,6 +1048,52 @@ RING_W, RING_H = 46, 45
 ACTIONBAR_HOTKEY_FONT_COLOR = { GetRGB = function() return 0.8, 0.8, 0.8 end }
 -- the red the game writes a bar key in out of range, and its dot for the range of a button with no key
 RED_FONT_COLOR = { GetRGB = function() return 1, 0.1, 0.1 end }
+-- An item's tooltip: its name, and the game's line for a conjured one (W.items[id].conjured). As data on the later
+-- clients (C_TooltipInfo); the earlier ones have a tooltip frame alone (W.noTipData: Frame:SetHyperlink).
+ITEM_CONJURED = "Conjured Item"
+WorldFrame = {}
+function Frame:SetOwner(owner, anchor) self.tipOwner, self.tipAnchor = owner, anchor end
+-- (on Frame: this chunk has no local names to spare)
+function Frame.TipText(id)
+    local item = W.items and W.items[id]
+    if item and item.unknown then return {} end
+    local lines = { "Item " .. tostring(id) }
+    if item and item.conjured then lines[#lines + 1] = ITEM_CONJURED end
+    return lines
+end
+C_TooltipInfo = setmetatable({}, { __index = function(_, key)
+    if key ~= "GetItemByID" or W.noTipData then return nil end
+    return function(id)
+        W.tipReads = (W.tipReads or 0) + 1
+        local out = { lines = {} }
+        for i, text in ipairs(Frame.TipText(id)) do out.lines[i] = { leftText = text } end
+        return out
+    end
+end })
+-- A tooltip made with no template: it has a name, its first line is given to it, and the client makes the lines
+-- after that itself, each a global under the tooltip's name. Hidden, it has no owner.
+function Frame:AddFontStrings(left)
+    assert(self.otype == "GameTooltip" and type(self.name) == "string", "TEST: a tooltip with no name takes no lines")
+    self.tipLines = { left }
+    _G[self.name .. "TextLeft1"] = left
+end
+function Frame:NumLines() return self.tipCount or 0 end
+function Frame:SetHyperlink(link)
+    assert(self.otype == "GameTooltip" and self.tipOwner ~= nil, "TEST: a tooltip filled with no owner set")
+    assert(self.template == nil, "TEST: a tooltip made from the game's template runs the game's scripts")
+    assert(self.tipLines, "TEST: a tooltip with no first line of its own shows nothing")
+    W.tipReads = (W.tipReads or 0) + 1
+    local lines = Frame.TipText(tonumber(link:match("^item:(%d+)$")))
+    for i, text in ipairs(lines) do
+        if not self.tipLines[i] then
+            self.tipLines[i] = self:CreateFontString()
+            _G[self.name .. "TextLeft" .. i] = self.tipLines[i]
+        end
+        self.tipLines[i]:SetText(text)
+    end
+    self.tipCount = #lines
+    self.shown = true
+end
 RANGE_INDICATOR = "\226\151\143"
 -- whether this client has a template: every one asked of, but those a test takes away (W.noTemplate)
 C_XMLUtil = { GetTemplateInfo = function(name)
@@ -1614,10 +1660,8 @@ C_Item = {
     -- W.counts: how many of an item; W.stacks: stack size (1: none); with bags set, an item not in them is none.
     -- An unloaded item reads uncached, not consumable, unusable and stackless until ITEM_DATA_LOAD_RESULT.
     IsItemDataCachedByID = function(id) return not (W.items and W.items[id] and W.items[id].unknown) end,
-    IsConsumableItem = function(id)
-        if W.items and W.items[id] and W.items[id].unknown then return false end
-        return W.items ~= nil and W.items[id] ~= nil
-    end,
+    -- (the clients' call names no item used up, a potion in the bags included: seen on five of them)
+    IsConsumableItem = function() return false end,
     -- an item's range to the target; in a fight the client keeps this call from addons
     IsItemInRange = function(id, unit)
         assert(not W.combat, "TEST: an item's range asked in a fight")
@@ -1629,7 +1673,9 @@ C_Item = {
         if W.items and W.items[id] and W.items[id].unknown then return nil end
         return W.stacks and W.stacks[id] or 1
     end,
-    GetItemCount = function(id)
+    -- (W.uses: an item's charges, counted when its uses are asked for)
+    GetItemCount = function(id, _, uses)
+        if uses and W.uses and W.uses[id] ~= nil then return W.uses[id] end
         if W.counts and W.counts[id] ~= nil then return W.counts[id] end
         if not W.bags then return 1 end
         for _, held in ipairs(W.bags) do
@@ -1671,6 +1717,8 @@ C_Item = {
         -- gear with no use of its own, as the client says of it (W.wearable: items that can be put on)
         if W.wearable and W.wearable[id] then return false, false end
         if W.items and W.items[id] and W.items[id].unknown then return false, false end
+        -- one the bags hold none of cannot be used (seen: an item with none in the bags reads unusable)
+        if C_Item.GetItemCount(id) == 0 then return false, false end
         return true, false
     end,
     -- the game's names for its kinds of consumable; one it keeps only for old items says so
@@ -1734,6 +1782,11 @@ end
 C_ActionBar = { IsCurrentAction = function(slot)
     local kind, id = GetActionInfo(slot)
     return kind == "spell" and W.going ~= nil and W.going[id] == true
+end, IsConsumableAction = function(slot)
+    -- the bar's word on a slot: a consumable (W.items) is used up, unless it is one that lasts (W.items[id].lasts)
+    local kind, id = GetActionInfo(slot)
+    local item = kind == "item" and W.items and W.items[id] or nil
+    return item ~= nil and not item.unknown and not item.lasts
 end, IsUsableAction = function(slot)
     local kind, id = GetActionInfo(slot)
     if kind ~= "spell" then return true, false end
