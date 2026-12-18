@@ -10,6 +10,7 @@ local F, A, I = ns.Flyouts, ns.Arrange, ns.Icon
 local TEXT = {
     prompt = "Search settings",
     none = "No setting of that name.",
+    byChoice = "%s -> %s",
     ring = "Needs a Radial \"Flyout style\"",
     fight = "The options open out of a fight.",
 }
@@ -26,14 +27,14 @@ local page, going
 -- `page` under the list, `find` (what is found for a text) and `go` (what a click on one does).
 local main = {}
 
--- WHAT CAN BE FOUND. Each: `name`; `tip`, its tooltip's words (`find`: more of those, looked through and not shown);
--- `more`, its choices; `on`, its page; `open`, that page's
--- place in the game's list; `at`, the control it goes to now and the words beside it (none: the page's top), with why
--- it is not there while it is not.
+-- WHAT CAN BE FOUND. Each: `name`; `tip`, its tooltip's words; `more`, its choices, each its own words (a list), or
+-- words to find it by (a text; `also`: such words beside a list); `find`, each choice with its tooltip's line
+-- (I.ActionWords); `on`, its page; `open`, that page's place in the game's list; `at`, the control it goes to now and
+-- the words beside it (none: the page's top), with why it is not there while it is not.
 local function Joined(words, keys)
     local out = {}
     for _, key in ipairs(keys) do out[#out + 1] = tostring(words[key]) end
-    return table.concat(out, " ")
+    return out
 end
 local function Plain(words) return (tostring(words or ""):gsub(":$", "")) end
 local entries
@@ -65,12 +66,13 @@ local function Gather()
     end
     -- its keybind and clicks
     local does = Joined(IT, { "doesOpen", "doesCast", "doesWin", "doesNone" })
+    local turns = Joined(IT, { "doesOpen", "doesCast", "doesTurn" })
     Adds(IT.modifierName, IT.modifierTip, Joined(IT.mods, F.MODS), function()
         return w.modifier, w.clickLabels.modifier
     end)
     for _, key in ipairs(A.CLICK_ROWS) do
         Adds(IT[key .. "Name"], function() return table.concat(I.ActionTip(key), " ") end,
-            key == "keyShown" and Joined(IT, { "doesOpen", "doesCast", "doesTurn" }) or does,
+            key == "keyShown" and turns or does,
             function() return w.clicks[key], w.clickLabels[key] end).find = I.ActionWords(key)
     end
     -- the size and the background
@@ -95,11 +97,11 @@ local function Gather()
     if F.HasRanks() then Adds(AT.ranks, AT.ranksTip, nil, function() return w.ranks, w.ranks.words end) end
     local keys = {}
     for i, choice in ipairs(A.HoverKeys()) do keys[i] = choice[2] end
-    Adds(AT.hover .. ": " .. Plain(AT.hoverWith):lower(), AT.hoverWithTip, table.concat(keys, " "), function()
+    Adds(AT.hover .. ": " .. Plain(AT.hoverWith):lower(), AT.hoverWithTip, keys, function()
         if w.hoverWith:IsShown() then return w.hoverWith, w.hoverWith.label end
         return w.hover, w.hover.words
     end)
-    Adds(AT.keep .. ": " .. Plain(AT.keepExcept):lower(), AT.keepExceptTip, AT.keepRight, function()
+    Adds(AT.keep .. ": " .. Plain(AT.keepExcept):lower(), AT.keepExceptTip, { AT.keepRight }, function()
         if w.keepExcept:IsShown() then return w.keepExcept, w.keepExcept.label end
         return w.keep, w.keep.words
     end)
@@ -120,7 +122,7 @@ local function Gather()
     local UT, L, B, FB = U.TEXT, ns.LibraryUI, ns.BackupsUI, ns.FeedbackUI
     local auto = {}
     for i, kind in ipairs(ns.Auto.Shown()) do auto[i] = kind.name end
-    Add(U.panel, function() return U.category end, UT.title, UT.intro, table.concat(auto, " "))
+    Add(U.panel, function() return U.category end, UT.title, UT.intro, auto)
     Add(U.panel, function() return U.category end, UT.ownHead, UT.ownIntro, UT.create, function()
         return U.panel.create
     end)
@@ -139,42 +141,67 @@ local function Tip(entry)
     if type(tip) == "function" then tip = tip() end
     return type(tip) == "string" and tip or nil
 end
+-- the choice of one found that what is typed is found by: the one holding the whole of it, else the most of its words
+local function Choice(entry, whole, words)
+    local best, most = nil, 0
+    for _, choice in ipairs(type(entry.more) == "table" and entry.more or {}) do
+        local low = tostring(choice):lower()
+        if low:find(whole, 1, true) then return choice end
+        local n = 0
+        for _, word in ipairs(words) do
+            if low:find(word, 1, true) then n = n + 1 end
+        end
+        if n > most then best, most = choice, n end
+    end
+    return best
+end
 -- What is typed is looked for as it stands, and word by word. Found: by its name or its choices holding every word, in
 -- any order; by its tooltip only where that holds the whole of what is typed (single words scattered through a tooltip
 -- find nothing). First those named so, the ones beginning with it before the rest; then by a choice; then by a tooltip.
+-- Gives those found and, for each found by a choice of it and not by its name, that choice.
 -- (`among`: these; else every page's)
 function S.Find(text, among)
     local words = {}
     for word in tostring(text or ""):lower():gmatch("%S+") do words[#words + 1] = word end
-    local found = {}
-    if #words == 0 then return found end
+    local found, by = {}, {}
+    if #words == 0 then return found, by end
     local whole = table.concat(words, " ")
     for at, entry in ipairs(among or Gather()) do
-        local name, more = entry.name:lower(), (entry.more or ""):lower()
+        local name, more = entry.name:lower(), entry.more or ""
+        if type(more) == "table" then more = table.concat(more, " ") end
+        more = (more .. " " .. (entry.also or "")):lower()
         local named, listed = true, true
         for _, word in ipairs(words) do
             local inName = name:find(word, 1, true) ~= nil
             named = named and inName
             listed = listed and (inName or more:find(word, 1, true) ~= nil)
         end
-        local rank
+        local rank, choice
         if name:find(whole, 1, true) == 1 then
             rank = 1
         elseif named then
             rank = name:find(whole, 1, true) and 2 or 3
         elseif listed then
             rank = more:find(whole, 1, true) and 4 or 5
-        elseif ((Tip(entry) or "") .. " " .. (entry.find or "")):lower():find(whole, 1, true) then
-            rank = 6
+            choice = Choice(entry, whole, words)
+        else
+            -- by the tooltip's line of one of its choices, then by its tooltip as it is now
+            for _, part in ipairs(entry.find or {}) do
+                if not rank and tostring(part[2]):lower():find(whole, 1, true) then rank, choice = 6, part[1] end
+            end
+            if not rank and (Tip(entry) or ""):lower():find(whole, 1, true) then rank = 6 end
         end
-        if rank then found[#found + 1] = { entry = entry, rank = rank, at = at } end
+        if rank then
+            found[#found + 1] = { entry = entry, rank = rank, at = at }
+            by[entry] = choice
+        end
     end
     table.sort(found, function(a, b)
         if a.rank ~= b.rank then return a.rank < b.rank end
         return a.at < b.at
     end)
     for i, one in ipairs(found) do found[i] = one.entry end
-    return found
+    return found, by
 end
 
 -- The light on a setting, under it and its words: one on each page, faded out by a frame of its own
@@ -277,7 +304,7 @@ local function Show(one)
     Cover(one, on)
     list:SetShown(on)
     if not on then return end
-    local found = one.find(text)
+    local found, by = one.find(text)
     list.content:SetHeight(math.max(1, #found) * ROW_H + 2 * GAP)
     list.scroll:SetVerticalScroll(0)
     for i = 1, math.max(#list.rows, #found) do
@@ -286,7 +313,9 @@ local function Show(one)
         row:SetShown(entry ~= nil)
         if entry then
             local needs = entry.at and select(3, entry.at())
-            row.name:SetText(entry.name)
+            -- (found by a choice of it: that choice after its name)
+            local choice = by and by[entry]
+            row.name:SetText(choice and TEXT.byChoice:format(entry.name, tostring(choice)) or entry.name)
             row.where:SetText(needs or entry.on.name or "")
         end
     end

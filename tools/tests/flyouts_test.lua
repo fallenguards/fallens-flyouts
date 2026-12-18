@@ -18198,6 +18198,15 @@ do
         and two[1] == "Keybind action", ("the keybind's row is found by \"in turn\", alone, and by the game's word for "
         .. "it, whatever its choice is now: %s | %s | %s | %s"):format(table.concat(turn, ", "), tostring(seq[1]),
         tostring(macro[1]), tostring(two[1])))
+    -- found by a choice of it: the row says which, after its name; found by its name, its name alone
+    local function reads(text)
+        type_(text)
+        return finder.list.rows[1].name.text
+    end
+    local bySeq, byMacro, byName = reads("sequence"), reads("castsequence"), reads("keybind")
+    check(bySeq == "Keybind action -> Casts its icons in sequence" and byMacro == bySeq and byName == "Keybind action",
+        ("a row found by a choice of it reads its name, then that choice: %s | %s | %s"):format(tostring(bySeq),
+        tostring(byMacro), tostring(byName)))
     local ring = type_("ring radius")
     local row = finder.list.rows[1]
     check(ring[1] ~= nil and row.where.text == NS.Search.TEXT.ring and row.entry.at() == adv.sets.style,
@@ -18295,6 +18304,17 @@ do
         end
         check(wide >= 200 and #cut == 0, ("every choice fits its drop down, all one width (%d): %s"):format(wide,
             table.concat(cut, ", ")))
+    end
+    -- found by a choice of it: the row says which, after its name; found by its name, its name alone
+    do
+        local function reads(text)
+            type_(text)
+            return list.rows[1].name.text
+        end
+        local seq, macro, classic, plain = reads("sequence"), reads("castsequence"), reads("classic"), reads("keybind")
+        check(seq == "Keybind action -> Casts its icons in sequence" and macro == seq and classic == "Ring style -> Classic"
+            and plain == "Keybind action", ("a row found by a choice of it reads its name, then that choice: %s | %s | %s "
+            .. "| %s"):format(tostring(seq), tostring(macro), tostring(classic), tostring(plain)))
     end
     type_("action keybind")
     local byTwo = names()

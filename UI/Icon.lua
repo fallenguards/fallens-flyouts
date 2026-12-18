@@ -878,15 +878,22 @@ end
 -- what its keybind, a click of a mouse button, a click with a key held (each key set to something of its own) or the
 -- mouse wheel does on a flyout's bar button. The same in a flyout's window, on the General page and in the
 -- first-install window.
--- every line such a row's tooltip can have, whatever its choice is now: what a search looks through
+-- Each choice of such a row with the line its tooltip has for it, whatever its choice is now: what a search looks
+-- through, and names the choice by. { { choice's words, its tooltip's line }, ... }
 function I.ActionWords(key)
     local base = F.MOD_BASE[key] or key
-    local lists = { style = TEXT.styleTips, ring = TEXT.ringTips, ringShut = TEXT.ringShutTips }
+    if base == "keyShown" then
+        return { { TEXT.doesOpen, TEXT.keyOpenTip }, { TEXT.doesCast, TEXT.keyCastTip },
+            { TEXT.doesTurn, TEXT.keyTurnTip } }
+    end
+    if base == "wheel" then return { { TEXT.wheelOn, TEXT.wheelOnTip }, { TEXT.wheelOff, TEXT.wheelOffTip } } end
+    local lists = { style = { TEXT.styles, TEXT.styleTips }, ring = { TEXT.rings, TEXT.ringTips },
+        ringShut = { TEXT.ringShuts, TEXT.ringShutTips } }
     local out = {}
-    if base == "keyShown" then out = { TEXT.keyOpenTip, TEXT.keyCastTip, TEXT.keyTurnTip } end
-    if base == "wheel" then out = { TEXT.wheelOnTip, TEXT.wheelOffTip } end
-    for _, line in pairs(lists[base] or {}) do out[#out + 1] = line end
-    return table.concat(out, " ")
+    for choice, line in pairs(lists[base] and lists[base][2] or {}) do
+        out[#out + 1] = { lists[base][1][choice], line }
+    end
+    return out
 end
 function I.ActionTip(key, flyout)
     if key == "keyShown" then
@@ -1384,26 +1391,27 @@ local function Findable()
     end
     for _, spec in ipairs(SET_SPECS) do
         local key = spec.key
-        local more = { tostring(spec.name or page[spec.page] or "") }
+        local more = {}
         for _, choice in ipairs(spec.choices) do more[#more + 1] = tostring(choice[2]) end
         local tip = spec.tip or page[(spec.page or "") .. "Tip"]
         if spec.action then tip = function() return table.concat(I.ActionTip(key, target), " ") end end
         if advanced.sets[key]:IsShown() then
-            Add(spec.words, tip, table.concat(more, " "), advanced.sets[key], advanced.labels[key])
+            Add(spec.words, tip, more, advanced.sets[key], advanced.labels[key])
+            out[#out].also = tostring(spec.name or page[spec.page] or "")
             if spec.action then out[#out].find = I.ActionWords(key) end
         elseif RING_ROWS[key] and advanced.sets.style:IsShown() then
-            out[#out + 1] = { name = Bare(spec.words), tip = tip, more = table.concat(more, " "), on = advanced.view,
-                find = I.ActionWords(key),
+            out[#out + 1] = { name = Bare(spec.words), tip = tip, more = more, on = advanced.view,
+                also = tostring(spec.name or page[spec.page] or ""), find = I.ActionWords(key),
                 at = function() return advanced.sets.style, advanced.labels.style, ns.Search.TEXT.ring end }
         end
     end
     Add(TEXT.opens, TEXT.opensTip, nil, advanced.opens, advanced.opensLabel)
-    Add(TEXT.modifier, TEXT.modifierTip, table.concat(F.MODS, " "), advanced.modifier, advanced.modifierLabel)
+    Add(TEXT.modifier, TEXT.modifierTip, F.MODS, advanced.modifier, advanced.modifierLabel)
     Add(TEXT.soonest, TEXT.soonestTip, nil, advanced.soonest, advanced.soonest.label)
     Add(TEXT.helpHarm, TEXT.helpHarmTip, nil, advanced.helpHarm, advanced.helpHarm.label)
     local modes = {}
     for i, mode in ipairs(TIP_MODES) do modes[i] = TEXT.tipModes[mode] end
-    Add(TEXT.tipHead, nil, table.concat(modes, " "), advanced.drop, advanced.head)
+    Add(TEXT.tipHead, nil, modes, advanced.drop, advanced.head)
     Add(TEXT.pad, TEXT.padTip, nil, advanced.pad, advanced.padLabel)
     Add(TEXT.keysHead, nil, "keybinds", advanced.keys[1], advanced.keysHead)
     Add(TEXT.listed, TEXT.listedTip, nil, advanced.scope, advanced.listLabel)
