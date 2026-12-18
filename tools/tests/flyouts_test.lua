@@ -4518,7 +4518,7 @@ do
                 "the next pad button pressed is that icon's own")
             NS.Flyouts.SetKey(target, slot.i, nil, true)
             -- a box to tick (renewing the one ending first, there while its key casts in turn), and a drop down
-            pickKeyAction("Casts its icons in turn")
+            pickKeyAction("Casts its icons in sequence")
             for _ = 1, 80 do
                 if on() == Icon.advanced.soonest then break end
                 press("PADDUP")
@@ -14573,7 +14573,7 @@ do
     NS.Icon.Open(flyout)
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local window = W.frames.FallensFlyoutsIconPopup
-    local ticked = NS.Icon.advanced.sets.keyShown.Text.text == "Casts its icons in turn"
+    local ticked = NS.Icon.advanced.sets.keyShown.Text.text == "Casts its icons in sequence"
     pickKeyAction("Default (Opens the flyout)")
     window:CancelButton_OnClick()
     local cancelled = F.InOrder(F.At("ActionButton9"))
@@ -14590,9 +14590,9 @@ do
     tap("9")
     NS.Icon.Open(flyout)
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
-    pickKeyAction("Casts its icons in turn")
+    pickKeyAction("Casts its icons in sequence")
     window:OkayButton_OnClick()
-    check(F.InOrder(F.At("ActionButton9")) and next() ~= nil, "Casts its icons in turn and Okay, its key casts in turn again")
+    check(F.InOrder(F.At("ActionButton9")) and next() ~= nil, "Casts its icons in sequence and Okay, its key casts in turn again")
     -- the box under it: grayed while its key opens it, ticked and Cancel leaves it, ticked and Okay keeps it
     local soon = NS.Icon.advanced.soonest
     NS.Icon.Open(F.At("ActionButton9"))
@@ -14613,7 +14613,7 @@ do
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     -- (a part of casting in turn, it is not there while that is off)
     local grayed = not soon:IsShown()
-    pickKeyAction("Casts its icons in turn")
+    pickKeyAction("Casts its icons in sequence")
     local comes = soon:IsShown()
     window:CancelButton_OnClick()
     F.SetInOrder(F.At("ActionButton9"), true)
@@ -14996,7 +14996,7 @@ do
     local adv = NS.Icon.advanced
     local row = adv.sets.keyShown
     -- (its Keybind action row says so: in-turn is one of its choices)
-    local grayed = row:IsEnabled() and row.Text.text == "Casts its icons in turn"
+    local grayed = row:IsEnabled() and row.Text.text == "Casts its icons in sequence"
     local function says(frame, words)
         W.tipLines = nil
         frame.scripts.OnEnter(frame)
@@ -15021,7 +15021,7 @@ do
     NS.Icon.Open(flyout())
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
     local rowOn = row:IsEnabled() and #row.rows == 3 and row.rows[1].label == "Default (Casts the ability shown)"
-        and row.rows[2].label == "Opens the flyout" and row.rows[3].label == "Casts its icons in turn"
+        and row.rows[2].label == "Opens the flyout" and row.rows[3].label == "Casts its icons in sequence"
         and adv.labels.keyShown.text == "Keybind action:"
         and adv.clicksHead.text == "Keybind and clicks"
     local at, kinds = {}, {}
@@ -15056,7 +15056,7 @@ do
     local drop, first = w.clicks.keyShown, w.clicks.clickLeft
     local page = drop ~= nil and drop.template == "WowStyle1DropdownTemplate" and #drop.rows == 3
         and drop.rows[1].label == "Opens the flyout" and drop.rows[2].label == "Casts the ability shown"
-        and drop.rows[3].label == "Casts its icons in turn"
+        and drop.rows[3].label == "Casts its icons in sequence"
         and drop.Text.text == "Casts the ability shown" and w.clickLabels.keyShown.text == "Keybind action:"
         and w.clicksHead.text == "Keybind and clicks on a flyout's button"
     local placed = page and drop.point[2] == w.clicksHead and drop.point[4] == first.point[4]
@@ -15404,7 +15404,7 @@ do
     acceptPopup()
     local took = twice.Text.text == "Casts the last used"
     -- and a flyout whose key casts its icons in turn has none: the drop down goes out while that box is ticked
-    pickKeyAction("Casts its icons in turn")
+    pickKeyAction("Casts its icons in sequence")
     local out = not twice:IsEnabled()
     pickKeyAction("Default (Opens the flyout)")
     window:OkayButton_OnClick()
@@ -17708,7 +17708,7 @@ do
         .. "(%s %s; ran %s)"):format(tostring(byText), tostring(ownIcon), tostring(ran)))
 end
 
-print("Keybind action: Casts its icons in turn for every flyout, and a flyout's own word over it")
+print("Keybind action: Casts its icons in sequence for every flyout, and a flyout's own word over it")
 do
     local F = NS.Flyouts
     KEEP_BIND.Start()
@@ -17735,7 +17735,7 @@ do
     flyout = F.At("ActionButton9")
     local back = not F.InOrder(flyout) and flyout.order == nil and NS.Profiles.Data().order == nil
         and F.KeyActionOwn(flyout) == nil and F.KeyAction() == "open"
-    check(every and own and opens and back, ("Casts its icons in turn as the setting for every flyout casts in turn; a "
+    check(every and own and opens and back, ("Casts its icons in sequence as the setting for every flyout casts in turn; a "
         .. "flyout's own Opens the flyout over it opens it; both set back leave nothing behind (%s %s %s %s)"):format(
         tostring(every), tostring(own), tostring(opens), tostring(back)))
 end
@@ -18192,6 +18192,12 @@ do
     finder.list.rows[1].scripts.OnClick(finder.list.rows[1])
     check(not finder.list:IsShown() and finder.box:GetText() == "" and adv.view.scroll.alpha == 1 and adv.view.glow ~= nil
         and adv.view.glow:IsShown(), "one picked: the settings are back, scrolled to it, and it is lit")
+    -- what is typed as it stands: a tooltip that has its words apart from each other is not found by them
+    local turn, seq, macro, two = type_("in turn"), type_("sequence"), type_("castsequence"), type_("cast sequence")
+    check(#turn == 1 and turn[1] == "Keybind action" and seq[1] == "Keybind action" and macro[1] == "Keybind action"
+        and two[1] == "Keybind action", ("the keybind's row is found by \"in turn\", alone, and by the game's word for "
+        .. "it, whatever its choice is now: %s | %s | %s | %s"):format(table.concat(turn, ", "), tostring(seq[1]),
+        tostring(macro[1]), tostring(two[1])))
     local ring = type_("ring radius")
     local row = finder.list.rows[1]
     check(ring[1] ~= nil and row.where.text == NS.Search.TEXT.ring and row.entry.at() == adv.sets.style,
@@ -18252,6 +18258,44 @@ do
     local byTip = names()
     type_("classic")
     local byChoice = names()
+    -- the keybind's row by the game's word for casting in turn, whatever its choice is now; and words that only stand
+    -- apart in a tooltip find nothing
+    type_("in turn")
+    local inTurn = names()
+    type_("sequence")
+    local bySeq = names()
+    type_("castsequence")
+    local byMacro = names()
+    type_("cast sequence")
+    local byTwo2 = names()
+    check(#inTurn == 1 and inTurn[1] == "Keybind action" and bySeq[1] == "Keybind action" and byMacro[1] == "Keybind action"
+        and byTwo2[1] == "Keybind action", ("\"in turn\" finds the keybind's row alone; \"sequence\", \"castsequence\" "
+        .. "and \"cast sequence\" find it first: %s | %s | %s | %s"):format(table.concat(inTurn, ", "), tostring(bySeq[1]),
+        tostring(byMacro[1]), tostring(byTwo2[1])))
+    -- the choice is named so wherever it is named, and its tooltip says both
+    do
+        local IT, AT, named = NS.Icon.TEXT, NS.Arrange.TEXT, true
+        for _, words in ipairs({ IT.wheelNot, IT.helpHarmNot, AT.ringShutNot, AT.twiceNot, AT.wheelTurn }) do
+            named = named and words:find('"' .. IT.doesTurn .. '"', 1, true) ~= nil
+        end
+        check(IT.doesTurn == "Casts its icons in sequence" and named and IT.keyTurnTip:find("in turn", 1, true) ~= nil
+            and IT.keyTurnTip:find("/castsequence", 1, true) ~= nil, "the choice is \"Casts its icons in sequence\" "
+            .. "wherever it is named, and its tooltip says in turn and /castsequence")
+    end
+    -- no choice is wider than the drop down it is listed in
+    do
+        local wide, cut = NS.Arrange.DropW(), {}
+        local rows = { general.styleRows.style.drop, general.styleRows.indicator.drop, general.arrange.clicks.keyShown,
+            general.arrange.clicks.clickLeft }
+        for _, drop in ipairs(rows) do
+            drop:GenerateMenu()
+            for _, row in ipairs(drop.rows) do
+                if #row.label * 7 + 46 > drop.w then cut[#cut + 1] = row.label end
+            end
+        end
+        check(wide >= 200 and #cut == 0, ("every choice fits its drop down, all one width (%d): %s"):format(wide,
+            table.concat(cut, ", ")))
+    end
     type_("action keybind")
     local byTwo = names()
     check(byTip[1] == "Scroll on its button to change the ability shown", "by what its tooltip says: "

@@ -26,7 +26,8 @@ local page, going
 -- `page` under the list, `find` (what is found for a text) and `go` (what a click on one does).
 local main = {}
 
--- WHAT CAN BE FOUND. Each: `name`; `tip`, its tooltip's words; `more`, its choices; `on`, its page; `open`, that page's
+-- WHAT CAN BE FOUND. Each: `name`; `tip`, its tooltip's words (`find`: more of those, looked through and not shown);
+-- `more`, its choices; `on`, its page; `open`, that page's
 -- place in the game's list; `at`, the control it goes to now and the words beside it (none: the page's top), with why
 -- it is not there while it is not.
 local function Joined(words, keys)
@@ -44,11 +45,12 @@ local function Gather()
     local function Add(on, open, name, tip, more, at)
         if not (on and type(name) == "string" and name ~= "") then return end
         out[#out + 1] = { name = name, tip = tip, more = more, on = on, open = open, at = at }
+        return out[#out]
     end
     local IT, AT, PT = I.TEXT, A.TEXT, P.TEXT
     local general = P.panel
     local w = general.arrange
-    local function Adds(...) Add(general, function() return P.generalCategory end, ...) end
+    local function Adds(...) return Add(general, function() return P.generalCategory end, ...) end
     -- how a flyout opens and looks: a row not there for the style in use goes to the style's
     local choices = { style = Joined(IT.styles, F.STYLES), ring = Joined(IT.rings, F.RINGS),
         hub = Joined(IT.hubs, F.HUBS), indicator = Joined(IT.indicators, F.INDICATORS),
@@ -59,7 +61,7 @@ local function Gather()
             local row = rows[key]
             if row.drop:IsShown() then return row.drop, row.label end
             return rows.style.drop, rows.style.label, TEXT.ring
-        end)
+        end).find = I.ActionWords(key)
     end
     -- its keybind and clicks
     local does = Joined(IT, { "doesOpen", "doesCast", "doesWin", "doesNone" })
@@ -69,7 +71,7 @@ local function Gather()
     for _, key in ipairs(A.CLICK_ROWS) do
         Adds(IT[key .. "Name"], function() return table.concat(I.ActionTip(key), " ") end,
             key == "keyShown" and Joined(IT, { "doesOpen", "doesCast", "doesTurn" }) or does,
-            function() return w.clicks[key], w.clickLabels[key] end)
+            function() return w.clicks[key], w.clickLabels[key] end).find = I.ActionWords(key)
     end
     -- the size and the background
     Adds(PT.resetAll, PT.resetAllTip)
@@ -137,25 +139,35 @@ local function Tip(entry)
     if type(tip) == "function" then tip = tip() end
     return type(tip) == "string" and tip or nil
 end
--- Those that have every word typed, the ones with it in their name first, and first of those the ones beginning with it
+-- What is typed is looked for as it stands, and word by word. Found: by its name or its choices holding every word, in
+-- any order; by its tooltip only where that holds the whole of what is typed (single words scattered through a tooltip
+-- find nothing). First those named so, the ones beginning with it before the rest; then by a choice; then by a tooltip.
 -- (`among`: these; else every page's)
 function S.Find(text, among)
     local words = {}
     for word in tostring(text or ""):lower():gmatch("%S+") do words[#words + 1] = word end
     local found = {}
     if #words == 0 then return found end
+    local whole = table.concat(words, " ")
     for at, entry in ipairs(among or Gather()) do
-        local name = entry.name:lower()
-        local all = name .. " " .. (Tip(entry) or ""):lower() .. " " .. (entry.more or ""):lower()
-        local has, named = true, true
+        local name, more = entry.name:lower(), (entry.more or ""):lower()
+        local named, listed = true, true
         for _, word in ipairs(words) do
-            has = has and all:find(word, 1, true) ~= nil
-            named = named and name:find(word, 1, true) ~= nil
+            local inName = name:find(word, 1, true) ~= nil
+            named = named and inName
+            listed = listed and (inName or more:find(word, 1, true) ~= nil)
         end
-        if has then
-            local rank = (named and name:find(words[1], 1, true) == 1 and 1) or (named and 2) or 3
-            found[#found + 1] = { entry = entry, rank = rank, at = at }
+        local rank
+        if name:find(whole, 1, true) == 1 then
+            rank = 1
+        elseif named then
+            rank = name:find(whole, 1, true) and 2 or 3
+        elseif listed then
+            rank = more:find(whole, 1, true) and 4 or 5
+        elseif ((Tip(entry) or "") .. " " .. (entry.find or "")):lower():find(whole, 1, true) then
+            rank = 6
         end
+        if rank then found[#found + 1] = { entry = entry, rank = rank, at = at } end
     end
     table.sort(found, function(a, b)
         if a.rank ~= b.rank then return a.rank < b.rank end

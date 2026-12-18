@@ -107,8 +107,9 @@ local TEXT = {
         none = "%s does nothing.", same = "%s does the same as the click alone." },
     keyOpenTip = "Pressing a flyout's keybind opens the flyout.",
     keyCastTip = "Pressing a flyout's keybind casts the ability its bar button shows, without opening the flyout.",
-    doesTurn = "Casts its icons in turn",
-    keyTurnTip = "Each press of a flyout's keybind casts its next icon instead of opening it, as /castsequence does.",
+    doesTurn = "Casts its icons in sequence",
+    keyTurnTip = "Each press of a flyout's keybind casts its next icon in turn instead of opening it, as a "
+        .. "/castsequence macro does.",
     heldOrder = "With more than one held, Ctrl goes before Alt, and Alt before Shift.",
     wheelName = "Mouse wheel action",
     wheelOnTip = "Scrolling on a flyout's bar button changes the ability it shows to the next one in the flyout, or "
@@ -121,7 +122,7 @@ local TEXT = {
     wheelOn = "Changes the ability shown",
     wheelOff = "Does nothing",
     wheelNeeds = "Only for a flyout whose button shows the last used ability.",
-    wheelNot = "Not while \"Keybind action\" is \"Casts its icons in turn\", or with \"Help a friend, harm an "
+    wheelNot = "Not while \"Keybind action\" is \"Casts its icons in sequence\", or with \"Help a friend, harm an "
         .. "enemy\".",
     twiceNot = "Not for a flyout whose keybind casts.",
     -- How a flyout opens off the bars of gamepad mode, and how a ring of its icons looks (F.Style, F.Ring): on the
@@ -257,7 +258,7 @@ local TEXT = {
         .. "on you. It goes by the game's Self Cast, Focus Cast, and Mouseover Cast keys as your bar buttons do. A "
         .. "click on its button still opens the flyout.",
     helpHarmNeeds = "This flyout needs exactly two spells, one helpful and one harmful.",
-    helpHarmNot = "Not while this flyout's \"Keybind action\" is \"Casts its icons in turn\". Pick another "
+    helpHarmNot = "Not while this flyout's \"Keybind action\" is \"Casts its icons in sequence\". Pick another "
         .. "action to use it.",
     soonest = "When all are up, renew the one ending first",
     soonestTip = "With every buff of this flyout already on the target (or on you, with no friendly target), each "
@@ -877,6 +878,16 @@ end
 -- what its keybind, a click of a mouse button, a click with a key held (each key set to something of its own) or the
 -- mouse wheel does on a flyout's bar button. The same in a flyout's window, on the General page and in the
 -- first-install window.
+-- every line such a row's tooltip can have, whatever its choice is now: what a search looks through
+function I.ActionWords(key)
+    local base = F.MOD_BASE[key] or key
+    local lists = { style = TEXT.styleTips, ring = TEXT.ringTips, ringShut = TEXT.ringShutTips }
+    local out = {}
+    if base == "keyShown" then out = { TEXT.keyOpenTip, TEXT.keyCastTip, TEXT.keyTurnTip } end
+    if base == "wheel" then out = { TEXT.wheelOnTip, TEXT.wheelOffTip } end
+    for _, line in pairs(lists[base] or {}) do out[#out + 1] = line end
+    return table.concat(out, " ")
+end
 function I.ActionTip(key, flyout)
     if key == "keyShown" then
         local does = F.KeyAction(flyout)
@@ -1379,8 +1390,10 @@ local function Findable()
         if spec.action then tip = function() return table.concat(I.ActionTip(key, target), " ") end end
         if advanced.sets[key]:IsShown() then
             Add(spec.words, tip, table.concat(more, " "), advanced.sets[key], advanced.labels[key])
+            if spec.action then out[#out].find = I.ActionWords(key) end
         elseif RING_ROWS[key] and advanced.sets.style:IsShown() then
             out[#out + 1] = { name = Bare(spec.words), tip = tip, more = table.concat(more, " "), on = advanced.view,
+                find = I.ActionWords(key),
                 at = function() return advanced.sets.style, advanced.labels.style, ns.Search.TEXT.ring end }
         end
     end

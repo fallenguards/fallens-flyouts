@@ -116,7 +116,7 @@ local function Build()
     probe:Hide()
     for _, key in ipairs(ns.Arrange.CLICK_ROWS) do
         probe:SetText(ns.Icon.RowWords(ns.Flyouts.ModKey(key, "Shift")))
-        row = math.max(row, (probe:GetStringWidth() or 0) + GAP + ns.Arrange.CLICK_W + GAP / 2 + RESET_ROOM)
+        row = math.max(row, (probe:GetStringWidth() or 0) + GAP + ns.Arrange.DropW() + GAP / 2 + RESET_ROOM)
     end
     local wide = row + SET_IN + BAR_ROOM
     frame.wide = wide
@@ -215,7 +215,7 @@ local function Build()
     A.RowWords(frame.clickLabels)
     for i, key in ipairs(clickRows) do
         local drop = CreateFrame("DropdownButton", nil, optional, "WowStyle1DropdownTemplate")
-        drop:SetWidth(A.CLICK_W)
+        drop:SetWidth(A.DropW())
         drop:SetPoint("TOPLEFT", frame.clicksHead, "BOTTOMLEFT", labelW + GAP, -GAP / 2 - (i - 1) * A.CLICK_STEP)
         frame.clickLabels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP), 0)
         drop.title = IT[key .. "Name"]

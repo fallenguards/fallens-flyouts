@@ -39,7 +39,7 @@ local TEXT = {
     percentOf = "%d%%",
     -- a ring opened by its key closes as the key is let go (F.RingShut); every flyout's style a Radial one only
     ringShut = "Close a ring when its key is let go",
-    ringShutNot = "Not while \"Keybind action\" is \"Casts the ability shown\" or \"Casts its icons in turn\".",
+    ringShutNot = "Not while \"Keybind action\" is \"Casts the ability shown\" or \"Casts its icons in sequence\".",
     ringNeeds = "Needs \"Show the flyout background\".",
     ringShutTip = "A ring opened by holding its key closes as the key is let go, casting the icon the mouse points "
         .. "at. A ring opened by a click stays open.",
@@ -125,8 +125,8 @@ local TEXT = {
         .. "button does.",
     twiceAsk = "%s\n\n%s\n\n|cffff2020%s|r",
     -- why it is grayed: no flyout's key opens it, so its key is never pressed again on an open one
-    twiceNot = "Not while \"Keybind action\" is \"Casts the ability shown\" or \"Casts its icons in turn\".",
-    wheelTurn = "Not while \"Keybind action\" is \"Casts its icons in turn\": the button shows the icon cast next.",
+    twiceNot = "Not while \"Keybind action\" is \"Casts the ability shown\" or \"Casts its icons in sequence\".",
+    wheelTurn = "Not while \"Keybind action\" is \"Casts its icons in sequence\": the button shows the icon cast next.",
     twiceOn = "Turn On",
     last = "Show the last used ability on its button",
     lastTip = "A flyout's bar button shows the icon you picked from it last, with its cooldown and tooltip, until "
@@ -195,6 +195,31 @@ A.TEXT = TEXT
 local CLICK_ROWS, CLICK_W, CLICK_STEP = { "keyShown", "clickLeft", "clickRight", "clickMiddle" }, 200, 30
 -- (the first-install window has the same rows: UI/Welcome.lua)
 A.CLICK_ROWS, A.CLICK_W, A.CLICK_STEP = CLICK_ROWS, CLICK_W, CLICK_STEP
+-- Those drop downs and the ones of how a flyout opens and looks are one width: as wide as the longest choice any of
+-- them has, so that none is cut short, and CLICK_W at least. DROP_ROOM: its arrow and the room round its words.
+local DROP_ROOM = 46
+local dropW
+function A.DropW()
+    if dropW then return dropW end
+    local IT = ns.Icon.TEXT
+    local probe = CreateFrame("Frame"):CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    probe:Hide()
+    local widest = 0
+    local function Take(words)
+        if type(words) ~= "string" then return end
+        probe:SetText(words)
+        widest = math.max(widest, probe:GetStringWidth() or 0)
+    end
+    for _, list in ipairs({ IT.styles, IT.rings, IT.hubs, IT.indicators, IT.ringMarks }) do
+        for _, words in pairs(list) do Take(words) end
+    end
+    for _, key in ipairs({ "doesOpen", "doesCast", "doesTurn", "doesWin", "doesNone", "doesSame", "keySame" }) do
+        Take(IT[key])
+    end
+    for _, mod in pairs(IT.mods) do Take(IT.modSet:format(mod)) end
+    dropW = math.max(CLICK_W, math.ceil(widest) + DROP_ROOM)
+    return dropW
+end
 -- The key "Modifier" picks over those rows (one of F.MODS; nil for none): what they are for now, here and in the
 -- first-install window
 local rowMod
@@ -1287,12 +1312,12 @@ local function MakeRows(part, on, keys, rows)
                 SpreadMoved(part, value)
             end, function(value) return TEXT.percentOf:format(math.floor((tonumber(value) or 100) + 0.5)) end)
             drop.label:Hide()
-            drop:SetWidth(CLICK_W)
+            drop:SetWidth(A.DropW())
             drop.reset = A.ResetButton(on, "spread")
             drop.reset:SetPoint("LEFT", drop.RightText or drop, "RIGHT", GAP, 0)
         else
             drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
-            drop:SetWidth(CLICK_W)
+            drop:SetWidth(A.DropW())
             drop:HookScript("OnEnter", ShowTip)
             drop:HookScript("OnLeave", HideTip)
             drop:SetupMenu(A.FillStyle(key))
@@ -1489,7 +1514,7 @@ function A.BuildClicks(page, scrolled, above)
     end
     for i, key in ipairs(rows) do
         local drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
-        drop:SetWidth(CLICK_W)
+        drop:SetWidth(A.DropW())
         -- (room at its left for the game's step arrow: ns.OptionsSteps)
         drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM,
             -GAP - (i - 1) * CLICK_STEP)
