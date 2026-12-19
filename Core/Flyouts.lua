@@ -113,6 +113,7 @@ F.ARM = [[
             by:SetAttribute("checkmouseovercast", true)
             by:SetAttribute("type", icon:GetAttribute("type"))
             by:SetAttribute("spell", icon:GetAttribute("spell"))
+            by:SetAttribute("*spell*", icon:GetAttribute("*spell*"))
             by:SetAttribute("item", icon:GetAttribute("item"))
             by:SetAttribute("macro", icon:GetAttribute("macro"))
             by:SetAttribute("toy", icon:GetAttribute("toy"))
@@ -1162,6 +1163,7 @@ local ADD = CARRIED .. [[
     end
     icon:SetAttribute("type", how)
     icon:SetAttribute("spell", nil)
+    icon:SetAttribute("*spell*", nil)
     icon:SetAttribute("item", nil)
     icon:SetAttribute("macro", nil)
     icon:SetAttribute("toy", nil)
@@ -1207,6 +1209,7 @@ local SWAP = CARRIED .. [[
     end
     self:SetAttribute("type", how)
     self:SetAttribute("spell", nil)
+    self:SetAttribute("*spell*", nil)
     self:SetAttribute("item", nil)
     self:SetAttribute("macro", nil)
     self:SetAttribute("toy", nil)
@@ -1497,6 +1500,32 @@ function F.Icon(entry)
     return icon
 end
 
+-- A spell's picture as the game's bar shows it: another one while it is on (an aspect, a form, stealth).
+function F.SpellPicture(id) return ns.Active.Picture(id) or (C_Spell.GetSpellTexture(id)) end
+-- The spell of an entry that wears another picture while it is on, nil for any other: its own, or the one a macro
+-- stands for (a macro with a picture of the player's choosing keeps it; with the "?" it takes its spell's).
+function F.Toggled(entry)
+    if entry.kind == "spell" then return ns.Active.Wears(entry.id) and entry.id or nil end
+    local spell = entry.kind == "macro" and F.Stands(entry)
+    local on = spell and ns.Active.Wears(spell)
+    if not on then return nil end
+    local icon = F.Icon(entry)
+    return (icon == C_Spell.GetSpellTexture(spell) or icon == on or icon == 134400) and spell or nil
+end
+-- What a flyout's icons draw for an entry, redrawn as the player's buffs change (F.Pictures): as the game's bar shows
+-- it now. Saved pictures and the settings' keep the spell's own (F.Icon).
+function F.Shown(entry)
+    local spell = F.Toggled(entry)
+    return spell and F.SpellPicture(spell) or F.Icon(entry)
+end
+-- What its bar button draws for the one used last: the picture of what was done. A spell put on, its own; ended by its
+-- press (last.ended), the one its icon wore then. A buff that changes by itself changes nothing of it.
+function F.Used(unit, entry)
+    local last = unit.flyout and unit.flyout.last
+    local ended = type(last) == "table" and last.ended and not (F.KeyCasts and F.KeyCasts(unit.flyout))
+    return ended and entry.kind == "spell" and ns.Active.Wears(entry.id) or F.Icon(entry)
+end
+
 -- the arrow points out when shut and back when open
 local function Arrow(unit, art)
     unit.art = art or unit.art or "arrow"
@@ -1623,6 +1652,36 @@ function F.Casting(entry)
         return "spell", "spell", F.CastsSpell(entry.id)
     end
     return entry.kind, entry.kind, entry.id
+end
+-- The name a spell's icon is cast by, over its number ("*spell*", which the game's secure button reads before
+-- "spell"), where the game takes it for this very spell: "Name(Rank n)" for a spell with a rank, so that a rank
+-- learned later does not take its place, else its name; nil for the number alone. By its name a second press ends a
+-- spell that is on (an aspect, a form, stealth), as the bar's slot and /cast do; by its number the game casts it
+-- again (SecureTemplates: CastSpellByName, CastSpellByID). By number as before: an auto attack or a repeating shot (a
+-- second press would stop it), and a name holding "(" (read by the game as a rank). "spell" stays the number: what
+-- the code here knows the icon by.
+function F.SpellWord(id)
+    local read, named = C_Spell.GetSpellIDForSpellIdentifier, C_Spell.GetSpellName
+    if type(id) ~= "number" or not (read and named) then return nil end
+    local attack, repeats = C_Spell.IsAutoAttackSpell, C_Spell.IsAutoRepeatSpell
+    if (attack and attack(id)) or (repeats and repeats(id)) then return nil end
+    -- one of the spellbook: a zone's or a vehicle's ability, cast by number as before
+    local book = C_SpellBook and C_SpellBook.IsSpellInSpellBook
+    if book and not book(id) then return nil end
+    local name = named(id)
+    if (issecretvalue and issecretvalue(name)) or type(name) ~= "string" or name == "" or name:find("(", 1, true) then
+        return nil
+    end
+    local rank = C_Spell.GetSpellSubtext and C_Spell.GetSpellSubtext(id)
+    if (issecretvalue and issecretvalue(rank)) then return nil end
+    -- a rank's words have a number in every language ("Rank 2"); others ("Racial") are no rank
+    if type(rank) == "string" and rank:find("%d") then
+        local ranked = name .. "(" .. rank .. ")"
+        if read(ranked) == id then return ranked end
+        return nil
+    end
+    if read(name) == id then return name end
+    return nil
 end
 -- Spell ID to cast: a spec's override form is cast by its base, as a bar slot does; ranks by their own.
 -- CastSpellByID on the override itself sends no cast (Festering Strike 85948, base 316239).
@@ -2361,6 +2420,7 @@ local function EntryButton(unit, i)
     entry:SetAttribute("checkselfcast", true)
     entry:SetAttribute("checkfocuscast", true)
     root:WrapScript(entry, "OnClick", ENTRY_WRAP)
+    entry:SetScript("PreClick", function(self, _, down) F.Press(unit, self.entry, down) end)
     -- by the place it stands in now: in a fight the secure code may have moved it
     entry:SetScript("PostClick", function(self, button, down)
         Tell("pick", unit, self.entryIndex, button, down)
@@ -2605,6 +2665,7 @@ local function Unit(f)
             -- keys or pad symbols, as the game's bars show right now
             Labels(unit)
             State(unit)
+            F.IconPictures(unit)
             Tell("open", unit)
         end, geterrorhandler())
     end)
@@ -3071,7 +3132,7 @@ end
 local function Face(unit)
     local host, face = unit.host, unit.face
     local last = host and F.LastEntry(unit)
-    local icon = host and ((last and F.Icon(last)) or (unit.flyout and unit.flyout.icon))
+    local icon = host and ((last and F.Used(unit, last)) or (unit.flyout and unit.flyout.icon))
     -- one that cannot be used as it stands: the button's own picture, to be drawn red over it (F.LastLook)
     if host and not icon and F.Broken(unit.flyout) then
         local lead = unit.flyout.main or unit.flyout.entries[1]
@@ -3328,6 +3389,82 @@ function F.Reset(flyout)
     flyout.first = nil
     F.Apply()
     return true
+end
+
+-- A buff, a form or a macro's spell changed: the pictures of the open flyout as the game's bar shows them now
+-- (F.Shown): only the pictures, and only where one changed.
+function F.Redraw(texture, entry)
+    if not entry or (entry.kind ~= "spell" and entry.kind ~= "macro") then return end
+    local picture = F.Shown(entry)
+    if picture and texture:GetTexture() ~= picture then texture:SetTexture(picture) end
+end
+function F.IconPictures(unit)
+    for _, frame in ipairs(unit.entries or {}) do F.Redraw(frame.icon, frame.entry) end
+    local flyout = unit.flyout
+    if unit.hub:IsShown() and flyout and not flyout.icon then F.Redraw(unit.hub.icon, flyout.main) end
+end
+function F.Pictures()
+    if open then F.IconPictures(open) end
+    for f = 1, used do F.PressEnded(units[f]) end
+end
+
+-- A press that casts a spell that can be on, of its icon or handed on by the bar button, key or ring: whether it was on
+-- as the press began, read before the click acts. What it did is told by what follows: a cast put it on (F.Sent);
+-- its buff gone with no cast, it was ended.
+function F.Press(unit, entry, down)
+    local id = entry and entry.kind == "spell" and ns.Active.Wears(entry.id) and entry.id
+    local press = unit.press
+    if down or not (press and press.down and press.id == id) then
+        press = id and { id = id, wore = ns.Active.On(id) } or nil
+        unit.press = press
+    end
+    if press then press.down, press.at = down, GetTime() end
+end
+-- the same for the one used last, cast by the flyout's own buttons that its key, a click or a ring's release click
+-- (Core/Order.lua); opening the flyout clicks neither
+function F.PressLast(unit, down)
+    if not root or (F.KeyCasts and F.KeyCasts(unit.flyout)) then return end
+    local frame = _G[root:GetAttribute("last" .. unit.index) or ""]
+    F.Press(unit, frame and frame.entry, down)
+end
+-- the one used last was put on, or ended, where it is that spell
+function F.Did(unit, id, ended)
+    local last = unit.flyout and unit.flyout.last
+    if type(last) ~= "table" or last.kind ~= "spell" or last.id ~= id or last.ended == ended then return end
+    last.ended = ended
+    if F.ShowsLast(unit.flyout) then Face(unit) end
+end
+function F.PressEnded(unit)
+    local press = unit.press
+    if not (press and press.wore) or press.cast or GetTime() - press.at > 1.5 or ns.Active.On(press.id) then return end
+    unit.press = nil
+    F.Did(unit, press.id, true)
+end
+-- a cast of the player's was sent: it puts its spell on, and a buff it takes the place of was ended by no press
+function F.Sent(id)
+    for f = 1, used do
+        local unit = units[f]
+        if unit.press and ns.Active.Alike(id, unit.press.id) then unit.press.cast = true end
+        F.Did(unit, id, nil)
+    end
+end
+
+-- The spells changed: each spell icon's name is asked again (F.SpellWord): a rank's words that came late, a spell that
+-- left the spellbook. Out of a fight (a secure button's attributes), else once it is over.
+function F.Respell()
+    if InCombatLockdown() then
+        F.respell = true
+        return
+    end
+    F.respell = nil
+    for f = 1, used do
+        for _, frame in ipairs(units[f].entries or {}) do
+            if frame.entry and frame.entry.kind == "spell" and frame:GetAttribute("type") == "spell" then
+                local word = F.SpellWord(frame:GetAttribute("spell"))
+                if frame:GetAttribute("*spell*") ~= word then frame:SetAttribute("*spell*", word) end
+            end
+        end
+    end
 end
 
 local function HostSized(self)
@@ -3588,7 +3725,7 @@ local function Lay(unit)
         local away = unit.circle ~= nil and unit.circle ~= "button"
         unit.hub:SetShown(hub ~= "hidden" and (unit.plate.radius ~= nil or away))
         unit.hub:SetScale(hub == "icons" and 1 or Art.BUTTON / F.Size(flyout) / Art.ICON)
-        unit.hub.icon:SetTexture(flyout.icon or (flyout.main and F.Icon(flyout.main)) or nil)
+        unit.hub.icon:SetTexture(flyout.icon or (flyout.main and F.Shown(flyout.main)) or nil)
     elseif sideName == runName or centered then
         -- straight out, or lying along the side with its middle at the button's middle
         menu:SetPoint(side.point, host, side.to, -side.x * Art.OVERLAP, -side.y * Art.OVERLAP)
@@ -3623,6 +3760,7 @@ local function Lay(unit)
             if entry then how, attribute, casts = F.Casting(entry) end
             frame:SetAttribute("type", how)
             frame:SetAttribute("spell", nil)
+            frame:SetAttribute("*spell*", nil)
             frame:SetAttribute("item", nil)
             frame:SetAttribute("macro", nil)
             frame:SetAttribute("toy", nil)
@@ -3631,7 +3769,8 @@ local function Lay(unit)
             frame:SetAttribute("action", nil)
             if entry then
                 frame:SetAttribute(attribute, casts)
-                frame.icon:SetTexture(F.Icon(entry))
+                if attribute == "spell" then frame:SetAttribute("*spell*", F.SpellWord(casts)) end
+                frame.icon:SetTexture(F.Shown(entry))
             end
             local help, harm = Leaning(entry)
             frame:SetAttribute("fhelp", help)
@@ -6367,7 +6506,11 @@ function F.KeepLast()
         local unit = units[f]
         local name = root:GetAttribute("last" .. f)
         local frame = name and _G[name]
-        if unit.flyout and frame and frame.entry then unit.flyout.last = Copy(frame.entry) end
+        local entry = unit.flyout and frame and frame.entry
+        -- (the same one still keeps how it was used)
+        if entry and not (type(unit.flyout.last) == "table" and Same(unit.flyout.last, entry)) then
+            unit.flyout.last = Copy(entry)
+        end
     end
 end
 -- the icon of a laid out flyout that holds what was picked last from it
@@ -6753,15 +6896,29 @@ do
     F.looks = {}
     F.LOOKS = { ACTIONBAR_UPDATE_STATE = "lit", CURRENT_SPELL_CAST_CHANGED = "lit", SPELL_UPDATE_USABLE = "usable",
         SPELL_UPDATE_COOLDOWN = "cool", ACTIONBAR_UPDATE_COOLDOWN = "cool", BAG_UPDATE_COOLDOWN = "cool",
-        SPELL_UPDATE_CHARGES = "cool", PLAYER_EQUIPMENT_CHANGED = "worn" }
+        SPELL_UPDATE_CHARGES = "cool", PLAYER_EQUIPMENT_CHANGED = "worn", UNIT_AURA = "picture",
+        UPDATE_SHAPESHIFT_FORM = "picture", ACTIONBAR_SLOT_CHANGED = "picture" }
+    -- the bar's own picture can come a moment after the word of the buff: looked at once more
+    local again
+    local function Again()
+        again = nil
+        F.Pictures()
+    end
     soon:SetScript("OnUpdate", function(self)
         self:Hide()
         local needs = F.looks
         local all, usable, lit, cool, worn = needs.all, needs.usable, needs.lit, needs.cool, needs.worn
-        needs.all, needs.usable, needs.lit, needs.cool, needs.worn = nil, nil, nil, nil, nil
+        local picture = needs.picture
+        needs.all, needs.usable, needs.lit, needs.cool, needs.worn, needs.picture = nil, nil, nil, nil, nil, nil
+        if picture and not again then
+            again = true
+            C_Timer.After(0.2, Again)
+        end
         if all then
             if open then State(open) end
             F.LastLooks()
+            -- (a spell's picture can change with any of those words: pictures only)
+            F.Pictures()
             return
         end
         -- (the open flyout's icons: the whole of their look, once, at a word of what can be cast or of a cooldown)
@@ -6770,6 +6927,8 @@ do
         if cool then F.LastCools() end
         if lit then F.LastLits() end
         if worn then F.Worns() end
+        -- (a macro on the open flyout comes to another spell with a cast or a cooldown too)
+        if picture then F.Pictures() elseif open and (lit or usable or cool) then F.IconPictures(open) end
     end)
     function F.Looks(event)
         F.looks[event and F.LOOKS[event] or "all"] = true
@@ -7003,7 +7162,7 @@ function F.Added(f, n, kind, id, to, part)
     end
     if flyout.all then flyout.entries[#flyout.entries + 1] = new end
     frame.entry, frame.flyout, frame.entryIndex = new, flyout, n
-    frame.icon:SetTexture(F.Icon(new))
+    frame.icon:SetTexture(F.Shown(new))
     -- on the place the secure code gave it (`to`): the ones from there on are a place further out
     if type(to) == "number" and to >= 1 and to < n and flyout.entries[n] == new then
         table.insert(flyout.entries, to, table.remove(flyout.entries, n))
@@ -7112,7 +7271,7 @@ function F.Swapped(name, kind, id, part)
     local old, new = F.Replace(flyout, i, entry, true)
     if not new then return end
     frame.entry = new
-    frame.icon:SetTexture(F.Icon(new))
+    frame.icon:SetTexture(F.Shown(new))
     pending = true
     if not InCombatLockdown() then return F.Settle() end
     State(unit)
@@ -7639,6 +7798,9 @@ local STATE_EVENTS = { SPELL_UPDATE_COOLDOWN = true, SPELL_UPDATE_USABLE = true,
     -- what is worn changed: the green border of an equipped item (F.FaceWorn)
     PLAYER_EQUIPMENT_CHANGED = true }
 for event in pairs(STATE_EVENTS) do pcall(events.RegisterEvent, events, event) end
+-- the player's buffs and forms: a spell's picture on the bar can change with them (an aspect that is on)
+pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "player")
+pcall(events.RegisterEvent, events, "UPDATE_SHAPESHIFT_FORM")
 -- the character's spells changed (one learned, a talent taken or given up): which it has not got is asked anew
 for _, event in ipairs({ "SPELLS_CHANGED", "PLAYER_TALENT_UPDATE" }) do
     pcall(events.RegisterEvent, events, event)
@@ -7648,6 +7810,7 @@ events:SetScript("OnEvent", function(_, event, on)
     if event == "ITEM_DATA_LOAD_RESULT" and not F.awaited[on] then return end
     if event == "GET_ITEM_INFO_RECEIVED" and not F.awaited[on] then return end
     if event == "ACTIONBAR_SLOT_CHANGED" then
+        F.Looks(event)
         if ready and list and #list > 0 then Lifted(on) end
         if ready and list and #list > 0 and not moved then
             -- what a slot holds changed, not the bars: F.Follow looks through the buttons it knows
@@ -7661,6 +7824,9 @@ events:SetScript("OnEvent", function(_, event, on)
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pending then F.Settle() end
         CastSettings()
+        if F.respell then F.Respell() end
+        -- the buffs can be read again
+        F.Looks("UNIT_AURA")
         F.AwayFight(false)
         -- what was let go of in the fight is settled now
         if next(inHand) then C_Timer.After(LET_GO, LetGo) end
@@ -7704,8 +7870,9 @@ events:SetScript("OnEvent", function(_, event, on)
         F.Looks()
     elseif event == "SPELLS_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
         if next(F.unlearned) then F.unlearned = {} end
+        F.Respell()
         F.Looks()
-    elseif STATE_EVENTS[event] then
+    elseif STATE_EVENTS[event] or event == "UNIT_AURA" or event == "UPDATE_SHAPESHIFT_FORM" then
         -- only the open one can be seen; and the bar buttons showing the last one used: once for every such
         -- word of this frame, and only what the words of the frame can have changed (F.Looks)
         F.Looks(event)

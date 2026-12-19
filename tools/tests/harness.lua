@@ -953,7 +953,23 @@ C_UnitAuras = {
         end
         return nil
     end,
+    -- the player's own buff by its spell: W.on, the spells that are on; W.hideBuffs: kept from addons, as in a fight
+    GetPlayerAuraBySpellID = function(id)
+        assert(not W.hideBuffs, "a buff the game keeps from addons was asked for")
+        return W.on and W.on[id] and { spellId = id, sourceUnit = W.caster or "player" } or nil
+    end,
 }
+-- a spell put on or ended by a press: at once, or with W.slow a moment after the click, as a server answers
+function AnswerToggle(spell, on)
+    local function Now()
+        W.on = W.on or {}
+        W.on[spell] = on
+    end
+    if W.slow then W.queue[#W.queue + 1] = Now else Now() end
+end
+C_Secrets = { ShouldSpellAuraBeSecret = function() return W.hideBuffs == true end }
+WOW_PROJECT_ID = 18
+function UnitIsUnit(a, b) return a == b end
 function UnitCanAssist(_, unit)
     return unit == "player" or (unit == "target" and W.target ~= nil and W.friend == true)
         or (unit == "focus" and W.focusUnit ~= nil and W.focusFriend == true)
@@ -979,7 +995,8 @@ local function flush()
     covering()
     local q = W.queue
     W.queue = {}
-    W.clock = W.clock + 10
+    -- (W.step: the time one pass takes, where a test is of what comes within a second)
+    W.clock = W.clock + (W.step or 10)
     for _, fn in ipairs(q) do fn() end
     -- a run that asks for it has the once-a-second ticker pass with the time
     if PUMP_TICKER and W.ticker then W.ticker() end
@@ -1597,7 +1614,7 @@ C_Spell = {
         local best, top
         for spell, ranked in pairs(W.ranks or {}) do
             if text == ranked[1] .. "(Rank " .. tostring(ranked[2]) .. ")" then return spell end
-            if text == ranked[1] and (not top or ranked[2] > top) then best, top = spell, ranked[2] end
+            if text == ranked[1] and (not top or (ranked[2] or 0) > top) then best, top = spell, ranked[2] or 0 end
         end
         return best
     end,
@@ -2602,6 +2619,15 @@ local function click(frame, down, button)
             -- a macro run by the button's own click (SecureTemplates.lua, SECURE_ACTIONS.macro): by name, else its text
             if down then W.casts[#W.casts + 1] = "macro:" .. tostring(attribute("macro") or attribute("macrotext")) end
         elseif down then
+            -- A spell a second press ends (W.toggles), held by the slot: a press while it is on (W.on) ends it and sends
+            -- no cast, as the game's bar button does; else it is on.
+            local kind, spell = GetActionInfo(frame.action)
+            if kind == "spell" and W.toggles and W.toggles[spell] then
+                W.on = W.on or {}
+                local on = not W.on[spell] or nil
+                AnswerToggle(spell, on)
+                if not on then return end
+            end
             W.casts[#W.casts + 1] = "bar:" .. frame.name
         end
     end
@@ -2703,7 +2729,22 @@ local function click(frame, down, button)
         -- as the game's secure button picks its unit: the one it was told, else the focus when that key is held
         local unit = frame.attrs.unit
         if not unit and frame.attrs.checkfocuscast and IsModifiedClick("FOCUSCAST") then unit = "focus" end
-        W.casts[#W.casts + 1] = frame.attrs.type .. ":" .. tostring(frame.attrs[frame.attrs.type]) .. (unit and ("@" .. unit) or "")
+        -- A spell is cast by the name its "*spell*" gives, where it has one (the game's secure button reads that one
+        -- first): the spell that name stands for. W.toggles: spells a second press ends; W.on: those that are on.
+        -- By its name one that is on is ended and no cast is sent; by its number it is cast again.
+        local what = frame.attrs[frame.attrs.type]
+        local named = frame.attrs.type == "spell" and frame.attrs["*spell*"]
+        if named then what = C_Spell.GetSpellIDForSpellIdentifier(named) or named end
+        local toggled = frame.attrs.type == "spell" and W.toggles and W.toggles[what]
+        if toggled and named and W.on and W.on[what] then
+            AnswerToggle(what, nil)
+        else
+            if toggled then
+                W.on = W.on or {}
+                AnswerToggle(what, true)
+            end
+            W.casts[#W.casts + 1] = frame.attrs.type .. ":" .. tostring(what) .. (unit and ("@" .. unit) or "")
+        end
         -- A battle pet summoned by its macro's words, as the client's /summonpet does: no cast is sent for it, and the
         -- same pet again puts it away (W.summoned, what C_PetJournal.GetSummonedPetGUID gives).
         pet = frame.attrs.type == "macro" and type(frame.attrs.macrotext) == "string"

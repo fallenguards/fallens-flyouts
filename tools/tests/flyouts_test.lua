@@ -19268,5 +19268,365 @@ do
         table.concat(lacking, " ")))
 end
 
+-- An aspect that is on wears the game's picture for that, on a bar or not, and only the one that is on does.
+do
+    print("an aspect that is on, and no other, wears the game's picture for it: its icon, the button, a macro's icon")
+    local WISP, CHEETAH, HAWK, LOW = 136116, 5118, 14318, 13165
+    boot()
+    flushAll()
+    local F2 = NS.Flyouts
+    W.toggles = { [CHEETAH] = true, [HAWK] = true, [LOW] = true }
+    W.macros = { Aspects = { CHEETAH, "/castsequence !Aspect of the Cheetah, !Aspect of the Hawk" } }
+    -- the spell the macro has come to, and a bar slot that holds the macro: the game lists it for that spell
+    local at = CHEETAH
+    local find, read, info, plain = C_ActionBar.FindSpellActionButtons, C_ActionBar.GetActionTexture, GetActionInfo,
+        GetActionTexture
+    local stands, about = GetMacroSpell, GetMacroInfo
+    C_ActionBar.FindSpellActionButtons = function(id) return (id == at or W.listed) and { 62 } or {} end
+    GetActionInfo = function(slot)
+        if slot == 62 then return "macro", at, "spell" end
+        return info(slot)
+    end
+    C_ActionBar.GetActionTexture = function(slot)
+        if slot == 62 then return W.on and W.on[at] and WISP or at end
+        return plain(slot)
+    end
+    GetMacroSpell = function() return at end
+    GetMacroInfo = function(x)
+        local name, _, text = about(x)
+        return name, at, text
+    end
+    for _, id in ipairs({ CHEETAH, HAWK, LOW }) do stack("ActionButton1", id) end
+    F2.Stack(_G.ActionButton1, { kind = "macro", id = "Aspects", text = W.macros.Aspects[2] })
+    F2.SetShowLast(true)
+    for _ = 1, 4 do flushAll() end
+    local function unit() return select(2, F2.At("ActionButton1")) end
+    local function icon(id)
+        for _, frame in ipairs(unit().entries) do
+            if frame.entry and frame.entry.id == id then return frame end
+        end
+    end
+    local function wears()
+        local out = {}
+        for _, id in ipairs({ CHEETAH, HAWK, LOW, "Aspects" }) do
+            out[#out + 1] = tostring(icon(id) and icon(id).icon:GetTexture())
+        end
+        return table.concat(out, " ")
+    end
+    local function buffs(...)
+        W.on = {}
+        for _, id in ipairs({ ... }) do W.on[id] = true end
+        fire("UNIT_AURA", "player")
+        flush()
+        flushAll()
+    end
+    local function pressed(id)
+        click(icon(id), true, "LeftButton")
+        click(icon(id), false, "LeftButton")
+        if W.on and W.on[id] then
+            fire("UNIT_SPELLCAST_SENT", "player", "", "cast", id)
+            for other in pairs(W.toggles) do if other ~= id then W.on[other] = nil end end
+            fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", id)
+        end
+        fire("UNIT_AURA", "player")
+        flush()
+        flushAll()
+    end
+    F2.Show(unit().index)
+    flushAll()
+    buffs()
+    local none = wears()
+    buffs(CHEETAH)
+    local cheetah = wears()
+    -- the macro has come to Hawk, and the slot the game lists is the macro's for both
+    at, W.listed = HAWK, true
+    buffs(CHEETAH)
+    local moved = wears()
+    buffs(HAWK)
+    local hawk = wears()
+    at = CHEETAH
+    fire("ACTIONBAR_SLOT_CHANGED", 62)
+    flush()
+    flushAll()
+    local back = wears()
+    buffs(LOW)
+    local low = wears()
+    buffs()
+    local off = wears()
+    check(none == "5118 14318 13165 5118" and cheetah == "136116 14318 13165 136116"
+        and moved == "136116 14318 13165 14318" and hawk == "5118 136116 13165 136116"
+        and back == "5118 136116 13165 5118" and low == "5118 14318 136116 5118" and off == none,
+        ("none on: %s; Cheetah on: %s; the macro at Hawk by then: %s; Hawk on: %s; the macro back at Cheetah: %s; the "
+        .. "lower rank on: %s; none on again: %s"):format(none, cheetah, moved, hawk, back, low, off))
+    -- The button showing the one used last: what was done with it, not what is on. Put on, its own picture; ended by a
+    -- press, the one its icon wore then; put on again, its own.
+    W.listed, W.step = nil, 0.1
+    local function button() return tostring(unit().face:GetTexture()) end
+    local function use(id)
+        F2.Show(unit().index)
+        pressed(id)
+        return button()
+    end
+    buffs()
+    local putOn = use(HAWK)
+    F2.Show(unit().index)
+    local inside = tostring(icon(HAWK).icon:GetTexture())
+    local turnedOff = use(HAWK)
+    local onAgain = use(HAWK)
+    -- the buff gone by itself, and another aspect put on from a bar
+    buffs()
+    local byItself = button()
+    W.on = { [HAWK] = true }
+    local third = use(HAWK)
+    fire("UNIT_SPELLCAST_SENT", "player", "", "cast", CHEETAH)
+    buffs(CHEETAH)
+    local elsewhere = button()
+    check(putOn == "14318" and inside == "136116" and turnedOff == "136116" and onAgain == "14318" and byItself == "14318"
+        and third == "136116" and elsewhere == "136116" and F2.Icon({ kind = "spell", id = HAWK }) == HAWK,
+        ("its button showing the one used last: put on %s (its icon inside %s), turned off %s, put on again %s, gone by "
+        .. "itself %s; turned off %s, another cast from a bar then %s"):format(putOn, inside, turnedOff, onAgain,
+        byItself, third, elsewhere))
+    -- the key that only opens the flyout, and the buff taken off by hand long after: nothing was turned off here
+    buffs()
+    use(CHEETAH)
+    click(unit().opener, true, "LeftButton")
+    click(unit().opener, false, "LeftButton")
+    W.clock = W.clock + 30
+    buffs()
+    check(button() == "5118", "opened with it on, its buff taken off long after: still the one put on: " .. button())
+    -- the button set to cast the one it shows, by a click and by its key, the game answering a moment after the press
+    do
+        local host, opener = W.frames.ActionButton1, unit().opener
+        W.slow = true
+        local function answer(...)
+            fire(...)
+            flush()
+            flushAll()
+        end
+        local function cast(frame, name)
+            local was = W.on and W.on[HAWK]
+            click(frame, true, name)
+            click(frame, false, name)
+            if not was then fire("UNIT_SPELLCAST_SENT", "player", "", "cast", HAWK) end
+            flush()
+            answer("UNIT_AURA", "player")
+            return button()
+        end
+        buffs()
+        use(HAWK)
+        local first = button()
+        F2.SetClick("clickLeft", "cast")
+        F2.SetKeyShown(true)
+        for _ = 1, 4 do flushAll() end
+        opener = unit().opener
+        local seen = { first }
+        for _, by in ipairs({ { host, "LeftButton" }, { host, "LeftButton" } }) do seen[#seen + 1] = cast(by[1], by[2]) end
+        check(table.concat(seen, " ") == "14318 136116 14318" and W.on[HAWK] == true,
+            "the button that casts the one it shows, put on, then turned off and on by its click: "
+            .. table.concat(seen, " "))
+        -- a press that does nothing (the global cooldown): the button as it was
+        local toggles = W.toggles
+        W.toggles = {}
+        click(host, true, "LeftButton")
+        click(host, false, "LeftButton")
+        flush()
+        answer("UNIT_AURA", "player")
+        check(button() == "14318", "a press the game does nothing with leaves it: " .. button())
+        W.toggles = toggles
+        F2.SetClick("clickLeft", "open")
+        F2.SetKeyShown(false)
+        W.slow = nil
+        for _ = 1, 4 do flushAll() end
+    end
+    -- a macro's: its own picture as it stands, whatever it stood for at an earlier press
+    buffs(CHEETAH)
+    use("Aspects")
+    at = 777
+    use("Aspects")
+    F2.Apply()
+    for _ = 1, 4 do flushAll() end
+    check(button() == "777" and unit().flyout.last.ended == nil, "a macro on the button shows what it stands for: " .. button())
+    at = CHEETAH
+    -- opened and shut with it on, its buff gone a moment later (stealth broken by an attack): nothing was turned off
+    buffs()
+    use(HAWK)
+    for _, frame in ipairs({ W.frames.ActionButton1, unit().opener }) do
+        click(frame, true, "LeftButton")
+        click(frame, false, "LeftButton")
+        buffs()
+        check(button() == "14318", "opened, its buff gone by itself a moment on: still as put on: " .. button())
+        F2.Shut()
+        buffs(HAWK)
+    end
+    buffs()
+    -- in a fight that hides the player's buffs: by the casts
+    C_ActionBar.FindSpellActionButtons = function() return {} end
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", CHEETAH)
+    buffs(CHEETAH)
+    W.hideBuffs = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    -- (as it is drawn at an opening)
+    local function opened()
+        F2.IconPictures(unit())
+        return wears()
+    end
+    local held = opened()
+    pressed(HAWK)
+    local cast = opened()
+    pressed(HAWK)
+    local ended = opened()
+    W.combat, W.hideBuffs = false, nil
+    W.on = { [CHEETAH] = true }
+    fire("PLAYER_REGEN_ENABLED")
+    flush()
+    flushAll()
+    local after = opened()
+    -- (a press with no cast may be one the game refused: what was on stays on till the fight is over)
+    check(held:match("^136116 14318 13165") and cast:match("^5118 136116 13165") and ended:match("^5118 136116 13165")
+        and after:match("^136116 14318 13165"), ("in a fight with the buffs hidden: Cheetah still on: %s; Hawk cast: %s; "
+        .. "Hawk pressed again: %s; read again after it: %s"):format(held, cast, ended, after))
+    -- another paladin's aura of the same rank is not the player's
+    W.caster = "party1"
+    W.on = { [465] = true }
+    local theirs = NS.Active.On(465)
+    W.caster = nil
+    local forms, info2 = GetNumShapeshiftForms, GetShapeshiftFormInfo
+    W.caster = "party1"
+    GetNumShapeshiftForms = function() return 1 end
+    GetShapeshiftFormInfo = function() return 1, true, true, 465 end
+    local both = NS.Active.On(465)
+    GetNumShapeshiftForms, GetShapeshiftFormInfo = forms, info2
+    W.caster = nil
+    check(both == true, "the player's own aura beside another paladin's is told by the stance bar")
+    check(theirs == false and NS.Active.On(465) == true and NS.Active.Picture(9901) == nil,
+        "another paladin's aura leaves the icon as it is, the player's own does not; a spell with no such picture has none")
+    W.on, W.toggles, W.macros, W.step = nil, nil, nil, nil
+    F2.SetShowLast(false)
+    C_ActionBar.FindSpellActionButtons, C_ActionBar.GetActionTexture, GetActionInfo = find, read, info
+    GetMacroSpell, GetMacroInfo = stands, about
+end
+
+-- A spell that a second press ends (an aspect, a form, stealth) is ended from its flyout icon as from a bar button.
+do
+    print("a spell that a second press ends is ended from its flyout icon too")
+    boot()
+    flushAll()
+    local F2 = NS.Flyouts
+    W.toggles = { [9901] = true }
+    W.ranks = { [9911] = { "Ranked", 1 }, [9912] = { "Ranked", 2 } }
+    for _, id in ipairs({ 9901, 9911, 9912 }) do stack("ActionButton1", id) end
+    for _ = 1, 4 do flushAll() end
+    local function unit() return select(2, F2.At("ActionButton1")) end
+    local function icon(id)
+        for _, frame in ipairs(unit() and unit().entries or {}) do
+            if frame.attrs.type == "spell" and frame.attrs.spell == id then return frame end
+        end
+    end
+    local function pressed(id)
+        F2.Show(unit().index)
+        local frame = icon(id)
+        click(frame, true, "LeftButton")
+        click(frame, false, "LeftButton")
+        for _ = 1, 2 do flushAll() end
+    end
+    local one, low, top = icon(9901), icon(9911), icon(9912)
+    check(one ~= nil and one.attrs["*spell*"] == "Spell 9901" and top ~= nil
+        and top.attrs["*spell*"] == "Ranked(Rank 2)" and low ~= nil and low.attrs["*spell*"] == "Ranked(Rank 1)"
+        and low.attrs.spell == 9911 and one.attrs.spell == 9901,
+        "an icon is cast by its spell's name, with its rank where it has one, where the game takes that for this very "
+        .. "spell; each keeps its number")
+    -- by number, as before: an auto attack or a repeating shot, and a name holding "(" (the game reads it as a rank)
+    do
+        local attack, names = C_Spell.IsAutoAttackSpell, W.spellNames
+        C_Spell.IsAutoAttackSpell = function(id) return id == 6603 end
+        W.spellNames = { [9921] = "Create Healthstone (Minor)" }
+        local unlearned = W.unlearned
+        W.unlearned = { [9931] = true }
+        check(F2.SpellWord(6603) == nil and F2.SpellWord(9921) == nil and F2.SpellWord(9931) == nil
+            and F2.SpellWord(9901) == "Spell 9901", "an auto attack, a name holding a bracket and a spell outside the "
+            .. "spellbook are cast by number: " .. tostring(F2.SpellWord(6603)) .. " " .. tostring(F2.SpellWord(9921))
+            .. " " .. tostring(F2.SpellWord(9931)))
+        C_Spell.IsAutoAttackSpell, W.spellNames, W.unlearned = attack, names, unlearned
+    end
+    local casts = #W.casts
+    pressed(9901)
+    local on = W.on ~= nil and W.on[9901] == true and W.casts[casts + 1] == "spell:9901" and #W.casts == casts + 1
+    pressed(9901)
+    check(on and W.on[9901] == nil and #W.casts == casts + 1,
+        "pressed once it is cast; pressed again while it is on, it is ended and no cast is sent")
+    pressed(9911)
+    pressed(9912)
+    check(W.casts[#W.casts - 1] == "spell:9911" and W.casts[#W.casts] == "spell:9912",
+        "each rank casts its own: " .. tostring(W.casts[#W.casts - 1]) .. " " .. tostring(W.casts[#W.casts]))
+    -- by its number alone, as it was set before, the second press casts it again: the test client tells the two apart
+    local word = F2.SpellWord
+    F2.SpellWord = function() return nil end
+    F2.Apply()
+    for _ = 1, 4 do flushAll() end
+    casts = #W.casts
+    pressed(9901)
+    pressed(9901)
+    local again = #W.casts == casts + 2 and W.on[9901] == true and icon(9901).attrs["*spell*"] == nil
+    F2.SpellWord = word
+    F2.Apply()
+    for _ = 1, 4 do flushAll() end
+    check(again and icon(9901).attrs["*spell*"] == "Spell 9901",
+        "set by its number alone, a second press casts it again; laid out again, by its name")
+    -- A higher rank learned: the top rank's icon is cast by its number from then on (its name stands for the new
+    -- one), and casts the rank put in; in a fight that waits for the fight's end.
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    W.ranks[9913] = { "Ranked", 3 }
+    fire("SPELLS_CHANGED")
+    flushAll()
+    local inFight = icon(9912).attrs["*spell*"]
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    W.guard = nil
+    for _ = 1, 4 do flushAll() end
+    pressed(9912)
+    check(inFight == "Ranked(Rank 2)" and icon(9912).attrs["*spell*"] == "Ranked(Rank 2)"
+        and W.casts[#W.casts] == "spell:9912", ("a higher rank learned, in a fight or out of one: the top rank's icon "
+        .. "is cast by its name and rank, and casts the rank put in (%s, then %s): %s"):format(tostring(inFight),
+        tostring(icon(9912).attrs["*spell*"]), tostring(W.casts[#W.casts])))
+    W.toggles, W.on, W.ranks = nil, nil, nil
+end
+
+-- A flyout casting its icons in turn: a rank learned does not change what its key casts.
+do
+    print("a flyout casting its icons in turn casts the rank put in after a higher one is learned")
+    boot()
+    flushAll()
+    local F2 = NS.Flyouts
+    W.ranks = { [9911] = { "Ranked", 1 }, [9912] = { "Ranked", 2 } }
+    for _, id in ipairs({ 9911, 9912 }) do stack("ActionButton1", id) end
+    for _ = 1, 4 do flushAll() end
+    local flyout = F2.At("ActionButton1")
+    F2.SetInOrder(flyout, true)
+    for _ = 1, 4 do flushAll() end
+    local unit
+    flyout, unit = F2.At("ActionButton1")
+    local at
+    for i, e in ipairs(flyout.entries) do
+        if e.id == 9912 then at = i end
+    end
+    NS.Order.Turn(flyout).at = at
+    NS.Order.Next(unit, true)
+    W.ranks[9913] = { "Ranked", 3 }
+    fire("SPELLS_CHANGED")
+    for _ = 1, 4 do flushAll() end
+    local caster = unit.caster
+    click(caster, true, "Key")
+    click(caster, false, "Key")
+    check(W.casts[#W.casts] == "spell:9912" and caster.attrs["*spell*"] == nil,
+        ("its key casts the rank put in, by its number, not the one learned: %s (%s)"):format(
+        tostring(W.casts[#W.casts]), tostring(caster.attrs["*spell*"])))
+    F2.SetInOrder(flyout, false)
+    W.ranks = nil
+    for _ = 1, 4 do flushAll() end
+end
+
 print(fails == 0 and "FLYOUTS TEST: PASS" or ("FLYOUTS TEST: FAIL (" .. fails .. ")"))
 os.exit(fails == 0 and 0 or 1)

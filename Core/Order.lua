@@ -13,7 +13,7 @@ local CASTER = "FallensFlyoutsCaster"
 -- how long after a press of its key the game's word that a stronger buff stands is taken as that press's
 local BOUNCE_WAIT = 0.5
 -- what a caster may have been told to cast, cleared before each new one (as Lay clears an icon's)
-local ATTRS = { "spell", "item", "macro", "toy", "macrotext", "outfit-index", "action", "unit" }
+local ATTRS = { "spell", "*spell*", "item", "macro", "toy", "macrotext", "outfit-index", "action", "unit" }
 -- the game's own picks of a unit on a button of the kind: its Self Cast and Focus Cast keys and its Mouseover Cast
 local CHECKS = { "checkselfcast", "checkfocuscast", "checkmouseovercast" }
 -- Help/harm caster per press: choice read as /cast does (SecureCmdOptionParse, CastSpellByName).
@@ -27,6 +27,7 @@ local HH_PICK = [[
         if bar and bar:IsUnderMouse(true) then when = self:GetAttribute("ffhhbar") or when end
         local pick, unit = SecureCmdOptionParse(when)
         self:SetAttribute("spell", pick and self:GetAttribute("ff" .. pick) or nil)
+        self:SetAttribute("*spell*", nil)
         self:SetAttribute("unit", unit)
     end
 ]]
@@ -43,6 +44,7 @@ local SHOWN_PICK = [[
         local slot = bar and owner:GetAttribute("slot-" .. bar)
         self:SetAttribute("type", icon and icon:GetAttribute("type") or (not icon and slot and "action") or nil)
         self:SetAttribute("spell", icon and icon:GetAttribute("spell") or nil)
+        self:SetAttribute("*spell*", icon and icon:GetAttribute("*spell*") or nil)
         self:SetAttribute("item", icon and icon:GetAttribute("item") or nil)
         self:SetAttribute("macro", icon and icon:GetAttribute("macro") or nil)
         self:SetAttribute("toy", icon and icon:GetAttribute("toy") or nil)
@@ -750,6 +752,7 @@ function O.Clicker(unit)
     clicker:RegisterForClicks("AnyUp")
     clicker:SetAttribute("useOnKeyDown", false)
     for _, name in ipairs(CHECKS) do clicker:SetAttribute(name, true) end
+    clicker:SetScript("PreClick", function(_, _, down) F.PressLast(unit, down) end)
     clicker:SetScript("PostClick", function()
         pressedAt, pressedBy = GetTime(), unit.flyout
         if F.HelpHarmDead(unit.flyout) then ns.Warn(F.HELP_HARM_BROKEN) end
@@ -783,6 +786,7 @@ local function Caster(unit)
 ]] .. F.SHUT .. F.BIND .. [[
         end
     ]])
+    caster:SetScript("PreClick", function(_, _, down) F.PressLast(unit, down) end)
     caster:SetScript("PostClick", function(_, _, down)
         if down then pressedAt, pressedBy = GetTime(), unit.flyout end
         -- help or harm without its two spells: nothing was cast, and it says why
