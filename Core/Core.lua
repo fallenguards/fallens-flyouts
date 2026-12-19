@@ -15,6 +15,10 @@ function ns.Log() end
 function ns.Warn(why)
     if why and UIErrorsFrame then UIErrorsFrame:AddMessage(why, 1, 0.1, 0.1) end
 end
+-- yellow, where the game says what a command did
+function ns.Note(what)
+    if what and UIErrorsFrame then UIErrorsFrame:AddMessage(what, 1, 0.82, 0) end
+end
 
 -- names can repeat across characters; the id cannot
 local function Who()

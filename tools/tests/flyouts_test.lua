@@ -2135,6 +2135,85 @@ do
     NS.Flyouts.Move(NS.Flyouts.At("ActionButton1"), 3, 2)
     flushAll()
     check(order() == "101 501 502", "and put back as it was")
+    -- /ff lock: one of its own icons carried off and let go on another of its icons lands as it does unlocked; and a
+    -- plus left up takes in nothing else
+    do
+        local function restore()
+            W.cursor = nil
+            fire("CURSOR_CHANGED")
+            flushAll()
+            local locked = NS.Flyouts.Locked()
+            NS.Flyouts.SetLocked(false)
+            for _, id in ipairs({ 501, 502 }) do
+                if not (" " .. order() .. " "):find(" " .. id .. " ", 1, true) then stack("ActionButton1", id) end
+            end
+            W.cursor = nil
+            flushAll()
+            if order() == "101 502 501" then
+                NS.Flyouts.Move(NS.Flyouts.At("ActionButton1"), 3, 2)
+                flushAll()
+            end
+            NS.Flyouts.SetLocked(locked)
+        end
+        local function backOn()
+            show()
+            drag(entry(one, 2))
+            W.mouseDown = true
+            W.mouseX, W.mouseY = 5000, 5000
+            Move.Tick(0.02)
+            settle()
+            W.mouseX, W.mouseY = middle(1)
+            entry(one, 1).scripts.OnEnter(entry(one, 1))
+            local p = Move.Preview()
+            if p then
+                p.tab.over, p.catcher.over = false, true
+                Move.Tick(0.02)
+                W.mouseX, W.mouseY = middle(2)
+                Move.Tick(0.12)
+                Move.Tick(0.12)
+                p.catcher.scripts.OnReceiveDrag(p.catcher)
+            end
+            W.mouseDown = false
+            Move.Tick(0.02)
+            Move.Tick(0.02)
+            flushAll()
+            return order() .. " / " .. tostring(W.cursor and W.cursor[4])
+        end
+        local unlocked = backOn()
+        restore()
+        NS.Flyouts.SetLocked(true)
+        local errs = #W.errors
+        local locked = backOn()
+        local refusedOwn = #W.errors > errs
+        restore()
+        check(order() == "101 501 502" and locked == unlocked and not refusedOwn, ("locked, one of its own icons "
+            .. "carried off and let go on another of its icons lands as it does unlocked: %s, unlocked %s"):format(
+            locked, unlocked))
+        -- its own icon carried off, then a bar button hands back another spell: a plus left up refuses that one
+        show()
+        drag(entry(one, 2))
+        W.mouseDown = true
+        W.mouseX, W.mouseY = 5000, 5000
+        Move.Tick(0.02)
+        fire("CURSOR_CHANGED")
+        flushAll()
+        W.cursor = { "spell", 7, "spell", 777, 777 }
+        fire("CURSOR_CHANGED")
+        W.mouseDown = false
+        Move.Tick(0.02)
+        Move.Tick(0.02)
+        flushAll()
+        local tab = plus()
+        errs = #W.errors
+        if tab then tab.scripts.OnReceiveDrag(tab) end
+        flushAll()
+        local refused = not (" " .. order() .. " "):find(" 777 ", 1, true) and W.cursor ~= nil and W.cursor[4] == 777
+            and #W.errors > errs
+        restore()
+        NS.Flyouts.SetLocked(false)
+        check(refused and order() == "101 501 502", "locked, a spell let go on a plus left up is refused and stays "
+            .. "carried, the red line saying why")
+    end
     -- Dragged fully out, the rest close up into a shorter flyout.
     show()
     local _, unitSink = NS.Flyouts.At("ActionButton1")
@@ -11599,14 +11678,15 @@ do
     local function x(box) return box.point[4] end
     local function y(box) return box.point[5] end
     local longest = w.twice:GetWidth() + #"Press a flyout's key again for the last one used" * 7
-    check(x(w.ranks) == 0 and x(w.twice) == 0 and x(w.hints) == 0 and x(w.hover) == 0,
+    check(x(w.ranks) == 0 and x(w.twice) == 0 and x(w.hints) == 0 and x(w.lock) == 0 and x(w.hover) == 0,
         "the first column starts at the heading's edge")
     check(x(w.hide) == x(w.last) and x(w.hide) == x(w.other) and x(w.hide) > longest,
         "the second column starts at one place on every row, past the widest of the first: " .. tostring(x(w.hide)))
-    check(y(w.ranks) == y(w.hide) and y(w.twice) == y(w.last) and y(w.hints) < y(w.twice) and y(w.twice) < y(w.ranks),
-        "each row a pair: ranks and items, then the two of the last one used, then the hints")
+    check(y(w.ranks) == y(w.hide) and y(w.twice) == y(w.last) and y(w.hints) < y(w.twice) and y(w.twice) < y(w.ranks)
+        and y(w.lock) < y(w.hints),
+        "each row a pair: ranks and items, then the two of the last one used, then the hints, then the lock")
     -- Opening and closing under one heading, mouseover first.
-    check(w.closing ~= nil and w.closing.text == "Opening and closing a flyout" and w.closing.point[2] == w.hints
+    check(w.closing ~= nil and w.closing.text == "Opening and closing a flyout" and w.closing.point[2] == w.lock
         and w.closing.point[4] == 0 and w.hover.point[2] == w.closing and w.ranks.point[2] ~= w.closing,
         "what opens and shuts a flyout has a heading of its own, under General's last box and at the same edge: "
         .. tostring(w.closing and w.closing.text))
@@ -19626,6 +19706,216 @@ do
     F2.SetInOrder(flyout, false)
     W.ranks = nil
     for _ = 1, 4 do flushAll() end
+end
+
+-- /ff lock: nothing dragged onto a flyout changes it, by the plus, onto an icon or onto its arrow, in a fight or out
+-- of one; its own icon carried off it is still taken back. /ff unlock undoes it.
+do
+    print("/ff lock: nothing dragged onto a flyout changes it; /ff unlock")
+    boot()
+    flushAll()
+    local F3 = NS.Flyouts
+    stack("ActionButton1", 501)
+    stack("ActionButton1", 503)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    for _ = 1, 4 do flushAll() end
+    local host = W.frames.ActionButton1
+    local function unit() return select(2, F3.At("ActionButton1")) end
+    local function held()
+        local out = {}
+        for i, e in ipairs(F3.At("ActionButton1").entries) do out[i] = tostring(e.id) end
+        return table.concat(out, " ")
+    end
+    local function plusShown()
+        for _, frame in ipairs(W.all) do
+            if frame.badge and frame.host and frame:IsShown() then return true end
+        end
+        return false
+    end
+    local function carry(id)
+        W.cursor = { "spell", 7, "spell", id, id }
+        fire("ACTIONBAR_SHOWGRID")
+        fire("CURSOR_CHANGED")
+        local foci = W.foci
+        W.foci = { host }
+        drawn()
+        W.foci = foci
+        for _ = 1, 2 do flushAll() end
+    end
+    local was = held()
+    local errors = #W.errors
+    SlashCmdList.FALLENSFLYOUTS("lock")
+    local said = W.errors[#W.errors]
+    check(F3.Locked() and NS.Profiles.Data().locked == true and #W.errors == errors + 1
+        and tostring(said):find("/ff unlock", 1, true) ~= nil and root().attrs.locked == true,
+        "/ff lock: locked for the profile, told to the combat code, and said in the game's line: " .. tostring(said))
+    carry(502)
+    local noPlus = not plusShown()
+    F3.Show(unit().index)
+    local icon = entry(unit().index, 2)
+    local noPreview = not NS.Move.EnterOpen(icon)
+    errors = #W.errors
+    DropOn(icon)
+    flushAll()
+    check(noPlus and noPreview and held() == was and W.cursor ~= nil and W.cursor[4] == 502
+        and #W.errors == errors + 1 and tostring(W.errors[#W.errors]):find("/ff unlock", 1, true) ~= nil,
+        ("carrying a spell: no plus anywhere, the open flyout opens no place for it, and let go on an icon the flyout "
+        .. "is as it was, the spell still carried, the red line saying why (%s %s %s)"):format(tostring(noPlus),
+        tostring(noPreview), held()))
+    -- in a fight: on an icon and on the arrow
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    F3.Shut()
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    for _ = 1, 2 do flushAll() end
+    click(host, true)
+    click(host, false)
+    W.cursor = { "spell", 7, "spell", 502, 502 }
+    local target = unit().entries[2]
+    target.mouseAt = { 0.5, 0.5 }
+    errors = #W.errors
+    DropOn(target)
+    target.mouseAt = nil
+    DropOn(unit().opener)
+    for _ = 1, 2 do flushAll() end
+    local fightKept = held() == was and W.cursor ~= nil and W.cursor[4] == 502 and #W.errors == errors + 2
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    W.guard = nil
+    for _ = 1, 4 do flushAll() end
+    check(fightKept and held() == was, "in a fight, let go on an icon or on the arrow: refused the same way, the "
+        .. "flyout as it was: " .. held())
+    -- one of its own icons, lifted off in a fight, goes back by the arrow; and out of one, its own plus shows for it
+    do
+        local function sorted()
+            local out = {}
+            for i, e in ipairs(F3.At("ActionButton1").entries) do out[i] = tostring(e.id) end
+            table.sort(out)
+            return table.concat(out, " ")
+        end
+        local whole = sorted()
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        F3.Shut()
+        W.guard = true
+        fire("PLAYER_REGEN_DISABLED")
+        W.combat = true
+        for _ = 1, 2 do flushAll() end
+        click(host, true)
+        click(host, false)
+        DragOff(unit().entries[2])
+        local lifted = sorted() ~= whole
+        DropOn(unit().opener)
+        for _ = 1, 2 do flushAll() end
+        local back = sorted() == whole and W.cursor == nil
+        W.combat = false
+        fire("PLAYER_REGEN_ENABLED")
+        W.guard = nil
+        for _ = 1, 4 do flushAll() end
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        flushAll()
+        local carried = NS.Move.Carried
+        NS.Move.Carried = function() return { flyout = F3.At("ActionButton1") } end
+        carry(504)
+        -- (as UI/Move.lua asks once its icon is carried)
+        NS.Drop.Show()
+        local own = tabOf("ActionButton1")
+        local ownShown = own ~= nil and own:IsShown()
+        local others = false
+        for _, frame in ipairs(W.all) do
+            if frame.badge and frame.host and frame.host ~= "ActionButton1" and frame:IsShown() then others = true end
+        end
+        NS.Move.Carried = carried
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        flushAll()
+        -- refused on another flyout's arrow in a fight, its own flyout still takes it back by its arrow
+        F3.SetLocked(false)
+        stack("ActionButton2", 601)
+        F3.SetLocked(true)
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        for _ = 1, 4 do flushAll() end
+        local _, other = F3.At("ActionButton2")
+        W.guard = true
+        fire("PLAYER_REGEN_DISABLED")
+        W.combat = true
+        for _ = 1, 2 do flushAll() end
+        click(host, true)
+        click(host, false)
+        DragOff(unit().entries[2])
+        local errs = #W.errors
+        DropOn(other.opener)
+        local refusedThere = #W.errors > errs
+        DropOn(unit().opener)
+        for _ = 1, 2 do flushAll() end
+        local backHome = sorted() == whole and W.cursor == nil
+        W.combat = false
+        fire("PLAYER_REGEN_ENABLED")
+        W.guard = nil
+        for _ = 1, 4 do flushAll() end
+        check(refusedThere and backHome, ("locked, in a fight an icon refused by another flyout's arrow goes back "
+            .. "by its own (%s %s)"):format(tostring(refusedThere), tostring(backHome)))
+        check(lifted and back and sorted() == whole and ownShown and not others,
+            ("locked, one of its own icons lifted off in a fight goes back by its arrow, and carried off out of one "
+            .. "its own plus shows and no other (%s %s %s)"):format(tostring(lifted), tostring(back),
+            tostring(ownShown)))
+    end
+    -- unlocked: the plus again, and a drop on an icon takes its place
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    errors = #W.errors
+    SlashCmdList.FALLENSFLYOUTS("unlock")
+    local unlockSaid = W.errors[#W.errors]
+    carry(502)
+    local plusBack = plusShown()
+    F3.Show(unit().index)
+    DropOn(entry(unit().index, 2))
+    flushAll()
+    check(not F3.Locked() and NS.Profiles.Data().locked == nil and root().attrs.locked == nil and plusBack
+        and held() ~= was and tostring(unlockSaid) == "Flyouts are unlocked.",
+        "/ff unlock: the plus again, and a drop on an icon takes its place: " .. held())
+    -- not in a fight
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    errors = #W.errors
+    SlashCmdList.FALLENSFLYOUTS("lock")
+    local refused = not F3.Locked() and #W.errors == errors + 1
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 4 do flushAll() end
+    check(refused, "in a fight /ff lock is refused, in the addon's words for it: " .. tostring(W.errors[#W.errors]))
+    -- the same as a box under General, for players who never type the command
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    local box = NS.ProfileUI.panel.arrange.lock
+    local offFirst = box ~= nil and box:IsShown() and not box:GetChecked()
+    box.checked = true
+    box.scripts.OnClick(box)
+    local ticked = F3.Locked() and root().attrs.locked == true
+    SlashCmdList.FALLENSFLYOUTS("unlock")
+    local unticked = not box:GetChecked()
+    SlashCmdList.FALLENSFLYOUTS("lock")
+    local retick = box:GetChecked() == true
+    SlashCmdList.FALLENSFLYOUTS("unlock")
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    box.checked = true
+    box.scripts.OnClick(box)
+    local stays = not F3.Locked() and not box:GetChecked()
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 4 do flushAll() end
+    check(offFirst and ticked and unticked and retick and stays,
+        ("Lock flyouts under General: off at first %s, a tick locks %s, /ff unlock and /ff lock tick it %s %s, in a "
+            .. "fight refused and left off %s"):format(tostring(offFirst), tostring(ticked), tostring(unticked),
+            tostring(retick), tostring(stays)))
 end
 
 print(fails == 0 and "FLYOUTS TEST: PASS" or ("FLYOUTS TEST: FAIL (" .. fails .. ")"))

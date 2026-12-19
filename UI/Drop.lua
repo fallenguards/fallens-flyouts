@@ -57,6 +57,9 @@ local function TakeDrop(tab)
     -- an icon carried off this button's own flyout is off it, as anything carried: its old place goes, and it
     -- goes in again as anything dropped on the plus does (UI/Move.lua, M.Detach)
     local own = F.At(tab.button:GetName())
+    -- /ff lock: one of its own icons, carried off it, goes back; nothing else (a plus may be left up)
+    local carried = ns.Move and ns.Move.Carried()
+    if F.Locked() and not (own and carried and carried.flyout == own) then return ns.Warn(F.TEXT.locked) end
     if own and ns.Move then ns.Move.Detach(own) end
     local flyout, why = F.Stack(tab.button, entry)
     if not flyout then return ns.Warn(why) end
@@ -308,11 +311,14 @@ end
 -- every button that has a flyout or whose action can lead one
 function D.Show()
     D.Hide()
+    -- /ff lock: no plus, but the one of a flyout whose own icon is carried off it (UI/Move.lua), to put it back
+    local back = F.Locked() and ns.Move and ns.Move.Carried()
+    if F.Locked() and (not back or InCombatLockdown()) then return end
     if InCombatLockdown() then return ShowInFight() end
     local shown = 0
     for _, button in ipairs(Bars.Known() or Bars.All()) do
         local name = button:GetName()
-        if Bars.Used(button) and (F.At(name) or Bars.Action(button)) then
+        if Bars.Used(button) and (F.At(name) or Bars.Action(button)) and (not back or F.At(name) == back.flyout) then
             local tab = Tab(button, name)
             Place(tab, button)
             tab:Show()
@@ -342,7 +348,8 @@ local function Refresh()
     F.Carrying(kind ~= nil)
     local fits = kind == "spell" or kind == "item" or kind == "macro" or Bars.Kinds[kind] ~= nil
     Bared(fits)
-    if kind == lastKind then return end
+    -- (locked, every change: what may go in is one of a flyout's own icons only while it is carried)
+    if kind == lastKind and not F.Locked() then return end
     lastKind = kind
     if fits then D.Show() else D.Hide() end
 end

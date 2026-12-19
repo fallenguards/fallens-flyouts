@@ -48,6 +48,9 @@ local TEXT = {
     resetAllTip = "Puts every setting back to its default. Your flyouts stay.",
     askResetAll = "Reset every setting to its default?\n\nYour flyouts stay, with their own settings and keybinds.",
     askResetShared = "\n\nThe profile %s is also used by %s.",
+    -- /ff lock, /ff unlock
+    lockedNow = "Flyouts are locked. Dragging onto them changes nothing until you type /ff unlock.",
+    unlockedNow = "Flyouts are unlocked.",
     noOthers = "There is no other profile to copy from.",
     -- the home page: what a flyout is made and kept with, and where the rest is
     homeIntro = "General holds the settings for every flyout. Your Flyouts lists each flyout you have made, to put "
@@ -869,12 +872,19 @@ function FallensFlyouts_OnAddonCompartmentClick() ns.OpenOptions() end
 SLASH_FALLENSFLYOUTS1 = "/ff"
 SLASH_FALLENSFLYOUTS2 = "/flyouts"
 -- /ff status: the status report in a window, ready to copy; /ff feedback: the Feedback page; /ff backups: the
--- Backups page; anything else, the settings
+-- Backups page; /ff lock and /ff unlock (F.SetLocked); anything else, the settings
 SlashCmdList.FALLENSFLYOUTS = function(msg)
     local word = type(msg) == "string" and msg:lower():match("^%s*(%a+)%s*$")
     if word == "status" and ns.FeedbackUI then return ns.FeedbackUI.ShowStatus() end
     if word == "feedback" and ns.FeedbackUI then return ns.FeedbackUI.Open() end
     if word == "backups" and ns.BackupsUI then return ns.BackupsUI.Open() end
+    if word == "lock" or word == "unlock" then
+        local ok, why = ns.Flyouts.SetLocked(word == "lock")
+        if not ok then return ns.Warn(why) end
+        -- the box under General, with the page built
+        if ns.Arrange and ns.Arrange.Boxes then ns.Arrange.Boxes() end
+        return ns.Note(word == "lock" and TEXT.lockedNow or TEXT.unlockedNow)
+    end
     ns.OpenOptions()
 end
 
@@ -959,6 +969,7 @@ do
         Note(F.Twice(), "press a flyout's key again for the last one used: on")
         Note(F.ShowLast(), "show the last used ability on its button: on")
         Note(F.KeyAction() ~= "open", "keybind action: " .. F.KeyAction())
+        Note(F.Locked(), "locked (/ff lock)")
         for _, key in ipairs({ "clickLeft", "clickRight", "clickMiddle" }) do
             Note(F.Click(nil, key) ~= F.CLICK_KEYS[key], key .. ": " .. F.Click(nil, key))
         end

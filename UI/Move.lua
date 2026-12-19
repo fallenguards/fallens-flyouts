@@ -353,6 +353,8 @@ function M.Aim(place)
     end
     F.Pickup(entry)
     carried = { unit = was.unit, flyout = was.flyout, entry = entry, from = was.from }
+    -- /ff lock: its own plus, now that it is carried (the cursor's word may have come first)
+    if F.Locked() and ns.Drop and ns.Drop.Show then ns.Drop.Show() end
     was.unit.entries[was.from]:SetAlpha(0)
     Shorten(carried)
     Driver():Show()
@@ -597,7 +599,7 @@ function M.PreviewDrop()
         local frame = unit and unit.entries[target]
         ns.Log(("preview: %s: let go on icon %d, to take its place"):format(tostring(flyout.host), target))
         if frame then
-            F.Dropped(frame)
+            F.Dropped(frame, p.skip ~= nil)
         elseif entry then
             local made, why = F.Stack(p.button, entry)
             if made then ClearCursor() elseif why then ns.Warn(why) end
@@ -677,6 +679,8 @@ function M.PreviewStart(tab)
             if other == carried.entry then skip = i end
         end
     end
+    -- /ff lock: nothing from elsewhere is taken in; one of its own icons, carried off it, still is
+    if not skip and F.Locked() then return false end
     local n = #flyout.entries - (skip and 1 or 0)
     local full = #F.Full(flyout) - (skip and 1 or 0) >= F.MAX
     -- open already (an icon carried off it, or opened by hand), it stays open when the preview ends: its

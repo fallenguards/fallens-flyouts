@@ -58,6 +58,7 @@ local TEXT = {
     fight = "Flyouts change only out of a fight.",
     full = "That flyout is full.",
     twice = "That is in the flyout already.",
+    locked = "Flyouts are locked. Type /ff unlock to drag onto them again.",
     ranked = "\"Keep a spell's ranks in order\" is on, so its ranks stay in order.",
     -- picked up from Your Flyouts: the ability that leads it is one this character cannot pick up
     place = "This character cannot pick up %s to put the flyout on a bar.",
@@ -1105,6 +1106,8 @@ local LIFT = [[
 -- In-combat drop data for ADD and SWAP: `id`, `casts`, `mark`, the Mouseover Cast unit, `has`.
 -- Icons and their keys exist beforehand (Lay, Rebind): addon code can't make them in a fight.
 local CARRIED = [[
+    -- (the icon lifted off a flyout, if one was: coming back to it, it is taken in while locked, ADD)
+    local fromLift = lifted or landLifted
     lifted = nil
     if not f then return end
     local id, casts, base, how = value, value, nil, kind
@@ -1152,6 +1155,13 @@ local ADD = CARRIED .. [[
     local room, n = owner:GetAttribute("room" .. f) or 0, (owner:GetAttribute("count" .. f) or 0) + 1
     local name = owner:GetAttribute("at" .. f .. "_" .. n)
     local icon = name and owner:GetFrameRef(name)
+    -- /ff lock: nothing is taken in but one of its own icons, lifted off it, coming back (LIFT left it on the spot
+    -- past the last)
+    if owner:GetAttribute("locked") and not (icon and name == fromLift and icon:GetAttribute("ffmark") == mark) then
+        lifted, liftedAt = fromLift, landAt or liftedAt
+        owner:CallMethod("Refused", "locked")
+        return
+    end
     if room < 1 or not icon then
         owner:CallMethod("Refused", "full")
         return
@@ -1196,6 +1206,11 @@ local ADD = CARRIED .. [[
 -- A drop on an icon replaces it, as on a bar slot; the old ability goes onto the cursor.
 -- Not in an auto flyout. The addon is told (Swapped) to save and redraw.
 local SWAP = CARRIED .. [[
+    if owner:GetAttribute("locked") then
+        lifted, liftedAt = fromLift, landAt or liftedAt
+        owner:CallMethod("Refused", "locked")
+        return
+    end
     if owner:GetAttribute("auto" .. f) then
         owner:CallMethod("Refused", "auto")
         return
@@ -1283,6 +1298,8 @@ local LAND = [[
     local f = self:GetAttribute("fffly")
     local mover = lifted and owner:GetFrameRef(lifted)
     local left = liftedAt
+    -- (kept for a refusal while locked, which gives it back: ADD, SWAP)
+    local landLifted, landAt = lifted, liftedAt
     lifted, liftedAt = nil, nil
     local moving = mover and f and not mover:IsShown() and mover:GetAttribute("fffly") == f
         and (mover:GetAttribute("type") == kind or (kind == "item" and mover:GetAttribute("type") == "toy"))
@@ -2407,8 +2424,30 @@ local function CastSettings()
     if free then root:SetAttribute("mousefree", true) else root:SetAttribute("mousefree", nil) end
     -- with the bars locked an icon is lifted only with the game's key for it, in a fight as out of one
     root:SetAttribute("barslocked", F.BarsLocked() or nil)
+    -- /ff lock: nothing carried onto a flyout is taken in, in a fight as out of one
+    root:SetAttribute("locked", F.Locked() or nil)
 end
 F.CastSettings = CastSettings
+-- /ff lock and /ff unlock: while locked nothing dragged onto a flyout changes it (no plus marks, no drop on an icon or
+-- its arrow); its own icons still move and come off as the game's bar lock lets them. The profile's.
+function F.Locked()
+    local data = P.Data()
+    return data ~= nil and data.locked == true
+end
+function F.SetLocked(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    if on then data.locked = true else data.locked = nil end
+    CastSettings()
+    local kind = GetCursorInfo()
+    if ns.Drop and kind and (kind == "spell" or kind == "item" or kind == "macro" or Bars.Kinds[kind]) then
+        ns.Drop.Show()
+    elseif ns.Drop and ns.Drop.Hide then
+        ns.Drop.Hide()
+    end
+    return true
+end
 
 local function EntryButton(unit, i)
     local name = ENTRY .. unit.index .. "_" .. i
@@ -2560,6 +2599,8 @@ local function Unit(f)
         if not (kind and PlayerInCombat()) then return end
         local f = self:GetAttribute("ffindex")
         local to, part = 1, nil
+        -- (no icon was let go on here: LAND keeps these)
+        local landLifted, landAt = nil, nil
     ]] .. ADD)
     root:SetAttribute("opener" .. f, OPENER .. f)
     opener:SetScript("PostClick", function(_, button, down)
@@ -7229,7 +7270,7 @@ end
 
 -- Something carried was let go on an icon, out of a fight: it takes the icon's place, and what the icon
 -- held is on the cursor in its stead.
-function F.Dropped(frame)
+function F.Dropped(frame, own)
     if InCombatLockdown() or not GetCursorInfo() then return end
     local unit, i = frame.flyoutUnit, frame.entryIndex
     local flyout = unit and unit.flyout
@@ -7246,6 +7287,9 @@ function F.Dropped(frame)
         old = flyout.entries[i]
         if not old then return end
     end
+    -- locked: only one of its own icons, carried off it, is taken back (`own`: told so by UI/Move.lua, which took it
+    -- off first)
+    if not had and own ~= true and F.Locked() then return ns.Warn(TEXT.locked) end
     local entry = ns.Drop and ns.Drop.Carried()
     if not entry then return end
     if Same(old, entry) then return ClearCursor() end

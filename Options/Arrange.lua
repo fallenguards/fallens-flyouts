@@ -175,6 +175,10 @@ local TEXT = {
         .. "next one in the flyout, or the one before, without opening it. A keybind or click set to cast the ability "
         .. "shown casts that one. While the mouse is on such a button the wheel does not zoom the camera.",
     wheelNeeds = "Needs \"Show the last used ability on its button\".",
+    -- /ff lock as a box, for players who never type it (F.SetLocked)
+    lock = "Lock flyouts",
+    lockTip = "A locked flyout takes nothing dragged onto it, and no + appears. Its own icons can still be moved and "
+        .. "dragged off. Typing /ff lock or /ff unlock does the same.",
     hints = "Show hints in tooltips",
     hintsTip = "A gray line at the foot of a flyout's tooltips says what a click or a button does there: the "
         .. "click on its bar button that changes what the button shows and its name, a drag to move an icon. For "
@@ -654,6 +658,7 @@ function A.Boxes()
         w.keepExcept:GenerateMenu()
     end
     w.hints:SetChecked(ns.Profiles.Hints())
+    w.lock:SetChecked(F.Locked())
     -- A flyout left open: its box, and under it its slider at the time kept for it, there only while the box is ticked
     -- (a setting of a mode not in use is not shown); the page ends that much higher without it.
     local timed = F.CloseAfter() ~= nil
@@ -957,6 +962,13 @@ end
 function A.Hints(on)
     ns.Profiles.SetHints(on)
     Shows("hints", ns.Profiles.Hints())
+end
+
+-- /ff lock and /ff unlock, for the profile (refused in a fight: the box shows what holds)
+function A.Lock(on)
+    local ok, why = F.SetLocked(on)
+    if not ok and why then ns.Warn(why) end
+    Shows("lock", F.Locked())
 end
 
 -- the icon and name window for the flyout shown on the Controller page
@@ -1564,6 +1576,7 @@ function A.Build(page, above, scrolled)
             { { "twice", TEXT.twice, TEXT.twiceTip, A.AskTwice }, { "last", TEXT.last, TEXT.lastTip, A.Last } },
             -- (under the box for the last one used, which it goes with)
             { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints }, { "wheel", TEXT.wheel, TEXT.wheelTip, A.Wheel } },
+            { { "lock", TEXT.lock, TEXT.lockTip, A.Lock } },
         } },
         { text = TEXT.closing, rows = {
             -- what opens a flyout first, then what shuts it (a ring's closing as its key is let go stands by
