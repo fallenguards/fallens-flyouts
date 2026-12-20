@@ -686,6 +686,22 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.12.0", date = "2026-12-20", parts = {
+        { name = "Added", items = {
+            "New \"Lock flyouts\" setting on the General page, or type /ff lock and /ff unlock. While locked, " ..
+                "nothing dragged onto a flyout is added to it or swapped in, in combat too, and no + appears. A " ..
+                "flyout's own icons can still be moved and dragged off.",
+        } },
+        { name = "Fixed", items = {
+            "Pressing a flyout's icon for an aspect, form, stealth or any other spell that is already on now " ..
+                "turns it off, as it does on an action bar.",
+            "While one of those spells is on, its icon in the flyout now changes the way the action bar's " ..
+                "does, and so does the icon of a macro that casts it.",
+            "With \"Show the last used ability on its button\" on, turning one of those spells off now shows " ..
+                "the turn-off icon on the button. Turning it on shows the spell's own icon.",
+            "Opening Edit Mode after right-clicking a flyout no longer causes party frame errors.",
+        } },
+    } },
     { version = "1.11.0", date = "2026-12-18", parts = {
         { name = "Added", items = {
             "Fallen's Flyouts now runs on Classic Era (Season of Discovery and Hardcore too), TBC " ..
