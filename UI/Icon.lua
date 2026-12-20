@@ -2,7 +2,8 @@ local _, ns = ...
 -- luacheck: read globals UIParent CreateFrame InCombatLockdown issecretvalue Enum ALT_KEY CTRL_KEY SHIFT_KEY
 -- luacheck: read globals IconSelectorPopupFrameTemplateMixin IconSelectorPopupFrameIconFilterTypes
 -- luacheck: read globals ValidIconSelectorCursorTypes C_XMLUtil
--- luacheck: read globals IconDataProviderMixin IconDataProviderExtraType CreateAndInitFromMixin GenerateClosure
+-- luacheck: read globals IconDataProviderMixin IconDataProviderIconType GenerateClosure
+-- luacheck: read globals GetLooseMacroIcons GetLooseMacroItemIcons GetMacroIcons GetMacroItemIcons
 -- luacheck: read globals C_SpellBook C_Spell C_Item C_Container GetNumMacros GetMacroInfo NUM_BAG_SLOTS GameTooltip
 -- luacheck: read globals GetModifiedClick hooksecurefunc geterrorhandler GetCursorInfo C_Timer StaticPopup_Show CANCEL
 -- luacheck: read globals GetNumSpellTabs GetSpellTabInfo GetSpellBookItemName GetSpellBookItemTexture BOOKTYPE_SPELL
@@ -342,6 +343,9 @@ local FACES = { "rule", "dpad", "face" }
 
 -- the "?" icon, as for a macro: the ability's own icon
 local QUESTION = 134400
+-- icons the client names by file alone, and the "?" as its own list gives it
+local ICON_FOLDER = "INTERFACE\\ICONS\\"
+local QUESTION_FILE = ICON_FOLDER .. "INV_MISC_QUESTIONMARK"
 
 local popup, target
 -- How this opening of the window was asked for (I.Open): `over`, raised over the game's gamepad Edit Action Bar, which
@@ -418,12 +422,74 @@ local function Named(flyout)
     return out
 end
 
--- The game's icon list, narrowed to a search while one is typed.
+-- Every icon of the client: the "?" first, the spellbook's, then each kind's. A list of the addon's own:
+-- the game's (IconDataProviderMixin) is one for all its windows, and built by addon code it taints Edit Mode.
+local Icons = {}
+Icons.__index = Icons
+-- the client's icons by kind, read once for the session
+local byKind
+local function Kinds()
+    if byKind then return byKind end
+    local is = IconDataProviderIconType
+    local spells, items = {}, {}
+    GetLooseMacroIcons(spells)
+    GetLooseMacroItemIcons(items)
+    GetMacroIcons(spells)
+    GetMacroItemIcons(items)
+    byKind = { [is.Spell] = spells, [is.Item] = items, all = { is.Spell, is.Item } }
+    return byKind
+end
+local function NewIcons(spellbook)
+    local self = setmetatable({ types = Kinds().all, extraIcons = {} }, Icons)
+    if spellbook then
+        -- the client's own reading of the spellbook, into a table of this list's
+        local seen = {}
+        IconDataProviderMixin.FillOutExtraIconsMapWithSpells(self, seen)
+        IconDataProviderMixin.FillOutExtraIconsMapWithTalents(self, seen)
+        for icon in pairs(seen) do self.extraIcons[#self.extraIcons + 1] = icon end
+    end
+    return self
+end
+function Icons:SetIconTypes(types) self.types = types or byKind.all end
+function Icons:ShouldShowExtraIcons()
+    for _, kind in ipairs(self.types) do
+        if kind == IconDataProviderIconType.Spell then return true end
+    end
+    return false
+end
+function Icons:GetNumIcons()
+    local count = 1 + (self:ShouldShowExtraIcons() and #self.extraIcons or 0)
+    for _, kind in ipairs(self.types) do count = count + #byKind[kind] end
+    return count
+end
+function Icons:GetIconByIndex(index)
+    if index == 1 then return QUESTION_FILE end
+    index = index - 1
+    if self:ShouldShowExtraIcons() then
+        if index <= #self.extraIcons then return self.extraIcons[index] end
+        index = index - #self.extraIcons
+    end
+    for _, kind in ipairs(self.types) do
+        local icon = byKind[kind][index]
+        -- (a file's number, or its name alone)
+        if icon ~= nil then return tonumber(icon) or ICON_FOLDER .. icon end
+        index = index - #byKind[kind]
+    end
+    return nil
+end
+function Icons:GetIndexOfIcon(icon)
+    if icon == QUESTION then return 1 end
+    for i = 1, self:GetNumIcons() do
+        if self:GetIconByIndex(i) == icon then return i end
+    end
+    return nil
+end
+
+-- That list, narrowed to a search while one is typed.
 local Provider = {}
 Provider.__index = Provider
 
--- The game's icon list, built once and held for the session (`anchor`).
--- Its release runs collectgarbage() (IconDataProvider_ClearIconTextures), a hitch at every close.
+-- The list without the spellbook's icons, held for the session.
 local anchor
 -- Remember only icons looked up. The held list has tens of thousands of others. Its positions stay fixed,
 -- with the spellbook's icons added separately at each opening.
@@ -439,10 +505,10 @@ local function Position(icon)
 end
 
 local function NewProvider()
-    anchor = anchor or CreateAndInitFromMixin(IconDataProviderMixin, IconDataProviderExtraType.None)
+    anchor = anchor or NewIcons(false)
     local self = setmetatable({}, Provider)
     -- this opening's own: the icons of the spellbook as they are now, before the kept list
-    self.base = CreateAndInitFromMixin(IconDataProviderMixin, IconDataProviderExtraType.Spellbook)
+    self.base = NewIcons(true)
     self.all = true
     return self
 end
@@ -483,11 +549,6 @@ function Provider:SetIconTypes(types)
     self.base:SetIconTypes(types)
     self.files = nil
     self:Search(self.text)
-end
-
--- (the resting list over the kept one is never let go)
-function Provider:Release()
-    if not self.resting then self.base:Release() end
 end
 
 -- icons the client lists by file name, lowered once
@@ -1569,10 +1630,9 @@ local function OnHide(self)
     if ns.IconPad then ns.IconPad.Hidden() end
     TemplateHide(self)
     if self.iconDataProvider then
-        self.iconDataProvider:Release()
         -- The list draws itself on show, ahead of this window's code: shut, it keeps a resting list
         -- built on the held one, so a quick reopen never draws from nil.
-        self.iconDataProvider = anchor and setmetatable({ base = anchor, all = true, resting = true }, Provider) or nil
+        self.iconDataProvider = setmetatable({ base = anchor, all = true }, Provider)
     end
     -- a key waited for on the Advanced side is waited for no more, and with no Okay the keys are as they were
     local K = ns.Keys

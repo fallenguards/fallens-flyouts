@@ -604,39 +604,34 @@ end
 local QUESTION_PATH = "INTERFACE\\ICONS\\INV_MISC_QUESTIONMARK"
 IconSelectorPopupFrameIconFilterTypes = { All = 1, Spell = 2, Item = 3 }
 IconDataProviderExtraType = { None = 1, Spellbook = 2, Equipment = 3 }
+IconDataProviderIconType = { Spell = 1, Item = 2 }
+-- The client's icons, put after what the table holds. W.iconReads counts the readings.
+do
+    local function IconsInto(list, ...)
+        W.iconReads = (W.iconReads or 0) + 1
+        for _, icon in ipairs({ ... }) do list[#list + 1] = icon end
+    end
+    function GetLooseMacroIcons(list) IconsInto(list, 600001) end
+    function GetLooseMacroItemIcons(list) IconsInto(list) end
+    function GetMacroIcons(list) IconsInto(list, "Spell_Fire_Fireball", "Spell_Frost_Bolt") end
+    function GetMacroItemIcons(list) IconsInto(list, 600002) end
+end
+-- As the game's (IconDataProvider.lua): one list of every icon for all its windows, in a variable of that file.
+-- W.gameIcons counts each touch of it. Edit Mode reads it for the party frames' sample auras, so a list of the
+-- addon's making there is the addon's taint on them. One of extras alone (the third argument) leaves it be.
 IconDataProviderMixin = {}
--- As the game's (IconDataProvider.lua): the list of every icon is built when a list is made and none holds it, and let
--- go when the last is, with a collection of all of Lua's garbage at once. W.iconListsBuilt and W.iconCollections count
--- the two, W.iconHolders the lists that hold it.
 function IconDataProviderMixin:Init(_, extrasOnly)
-    self.icons = { QUESTION_PATH, 600001, "INTERFACE\\ICONS\\Spell_Fire_Fireball", "INTERFACE\\ICONS\\Spell_Frost_Bolt",
-        600002 }
     self.extraIcons = {}
-    if extrasOnly then return end
-    W.iconHolders = (W.iconHolders or 0) + 1
-    if not W.iconListHeld then
-        W.iconListHeld = true
-        W.iconListsBuilt = (W.iconListsBuilt or 0) + 1
-    end
+    if not extrasOnly then W.gameIcons = (W.gameIcons or 0) + 1 end
 end
-function IconDataProviderMixin:ShouldShowExtraIcons() return false end
-function IconDataProviderMixin:SetIconTypes() end
-function IconDataProviderMixin:GetNumIcons() return #self.icons end
-function IconDataProviderMixin:GetIconByIndex(i) return self.icons[i] end
-function IconDataProviderMixin:GetIndexOfIcon(icon)
-    if icon == 134400 then return 1 end
-    for i, other in ipairs(self.icons) do
-        if other == icon then return i end
-    end
+function IconDataProviderMixin:GetNumIcons() return 1 + ((W.gameIcons or 0) > 0 and 4 or 0) end
+function IconDataProviderMixin:GetIconByIndex(i) return i == 1 and QUESTION_PATH or nil end
+function IconDataProviderMixin:Release() W.gameIcons = (W.gameIcons or 0) + 1 end
+-- the spellbook's icons, by the client's own reading (W.bookIcons, none unless a test gives some)
+function IconDataProviderMixin:FillOutExtraIconsMapWithSpells(map)
+    for _, icon in ipairs(W.bookIcons or {}) do map[icon] = true end
 end
-function IconDataProviderMixin:Release()
-    W.released = (W.released or 0) + 1
-    W.iconHolders = (W.iconHolders or 0) - 1
-    if W.iconHolders <= 0 then
-        W.iconListHeld = nil
-        W.iconCollections = (W.iconCollections or 0) + 1
-    end
-end
+function IconDataProviderMixin:FillOutExtraIconsMapWithTalents() end
 function CreateAndInitFromMixin(mixin, ...)
     local made = setmetatable({}, { __index = mixin })
     made:Init(...)

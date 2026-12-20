@@ -134,7 +134,8 @@ rightClick(host)
 window.IconSelector.picked(1, QUESTION_PATH)
 window:OkayButton_OnClick()
 check(saved() == nil and not face():IsShown(), "the ? icon gives the button its own icon back")
-check(W.released == 4, "each showing hands the game's icon list back")
+check(W.gameIcons == nil and W.iconReads == 4,
+    "opened four times: the client's icons are read once, and the game's own icon list is not touched")
 -- The same in a fight: the window is no guarded frame, and a picture is only a drawing.
 do
     local said = #W.errors
@@ -15823,7 +15824,7 @@ do
     local nine, window = W.frames.ActionButton9, W.frames.FallensFlyoutsIconPopup
     rightClick(nine)
     window:CancelButton_OnClick()
-    local built, collected = W.iconListsBuilt or 0, W.iconCollections or 0
+    local reads = W.iconReads
     local adv, menus = NS.Icon.advanced, 0
     local generate = adv.modifier.GenerateMenu
     adv.modifier.GenerateMenu = function(...)
@@ -15834,10 +15835,8 @@ do
         rightClick(nine)
         window:CancelButton_OnClick()
     end
-    check(W.iconListsBuilt == built and (W.iconCollections or 0) == collected and W.iconHolders == 1,
-        ("opened and shut three times: the list is built no more, and no garbage is collected for it (built %d, "
-        .. "collected %d, held by %d)"):format(W.iconListsBuilt - built, (W.iconCollections or 0) - collected,
-        W.iconHolders))
+    check(W.iconReads == reads, ("opened and shut three times: the client's icons are read no more (%d)"):format(
+        W.iconReads - reads))
     -- The icon list opens alone. The cog loads this flyout's controls, with the full row for its click actions.
     rightClick(nine)
     local hidden = menus == 0
@@ -15849,31 +15848,46 @@ do
     NS.Icon.tabs[1].scripts.OnClick(NS.Icon.tabs[1])
     -- and the window finds an icon where the game's own search does
     local provider, same = window.iconDataProvider, true
-    for _, icon in ipairs(provider.base.icons) do
-        same = same and provider:GetIndexOfIcon(icon) == provider.base:GetIndexOfIcon(icon)
+    -- in the game's order: the "?", the spells' icons, the items', a name with its folder
+    local LIST = { "INTERFACE\\ICONS\\INV_MISC_QUESTIONMARK", 600001, "INTERFACE\\ICONS\\Spell_Fire_Fireball",
+        "INTERFACE\\ICONS\\Spell_Frost_Bolt", 600002 }
+    same = provider:GetNumIcons() == #LIST and provider:GetIconByIndex(#LIST + 1) == nil
+    for i, icon in ipairs(LIST) do
+        same = same and provider:GetIconByIndex(i) == icon and provider:GetIndexOfIcon(icon) == i
+            and provider.base:GetIndexOfIcon(icon) == i
     end
-    local lookup, asked = IconDataProviderMixin.GetIndexOfIcon, 0
-    IconDataProviderMixin.GetIndexOfIcon = function(...)
+    -- one kind of icon alone, as the window's own list of kinds asks for it
+    provider:SetIconTypes({ IconDataProviderIconType.Item })
+    check(provider:GetNumIcons() == 2 and provider:GetIconByIndex(2) == 600002 and provider:GetIndexOfIcon(600001) == nil,
+        "with items alone picked: the ? and the items' icons")
+    provider:SetIconTypes({ IconDataProviderIconType.Spell, IconDataProviderIconType.Item })
+    local list = getmetatable(provider.base)
+    local lookup, asked = list.GetIndexOfIcon, 0
+    list.GetIndexOfIcon = function(...)
         asked = asked + 1
         return lookup(...)
     end
     local missing = provider:GetIndexOfIcon(98765123) == nil and provider:GetIndexOfIcon(98765123) == nil
-    provider.base.ShouldShowExtraIcons = function() return true end
-    provider.base.extraIcons = { 98765123 }
-    check(missing and asked == 1 and provider:GetIndexOfIcon(98765123) == 2
-        and provider:GetIndexOfIcon(600001) == 3, "a repeated lookup uses the remembered place, with spellbook icons first")
-    IconDataProviderMixin.GetIndexOfIcon = lookup
+    window:CancelButton_OnClick()
+    W.bookIcons = { 98765123 }
+    rightClick(nine)
+    local fresh = window.iconDataProvider
+    check(missing and asked == 1 and fresh:GetIndexOfIcon(98765123) == 2 and fresh:GetIconByIndex(2) == 98765123
+        and fresh:GetIndexOfIcon(600001) == 3 and fresh:GetNumIcons() == #LIST + 1,
+        "a repeated lookup uses the remembered place, with spellbook icons first")
+    fresh:SetIconTypes({ IconDataProviderIconType.Item })
+    check(fresh:GetNumIcons() == 2 and fresh:GetIconByIndex(2) == 600002, "the spellbook's go with the spells' icons")
+    W.bookIcons = nil
+    list.GetIndexOfIcon = lookup
     window:CancelButton_OnClick()
     check(same and provider:GetIndexOfIcon(987654) == nil, "each icon is found where the game's own search finds it")
     -- Shut, the window still has a list to draw from: its list draws on show, before our code runs.
-    local holders = W.iconHolders
-    check(window.iconDataProvider ~= nil and window:GetIconByIndex(2) ~= nil and window:GetNumIcons() > 1
-        and W.iconHolders == holders,
-        "shut, the window still answers for its icons, from the kept list, and holds nothing more for it")
+    check(window.iconDataProvider ~= nil and window:GetIconByIndex(2) == 600001 and window:GetNumIcons() == #LIST,
+        "shut, the window still answers for its icons, from the kept list")
     rightClick(nine)
     window:CancelButton_OnClick()
-    check(W.iconHolders == holders and (W.iconCollections or 0) == collected,
-        "opened and shut again: the resting list is never let go, and nothing is collected")
+    check(W.iconReads == reads and W.gameIcons == nil,
+        "opened and shut again: nothing is read anew, and the game's own icon list is as the game left it")
     W.placed[9] = false
     fire("ACTIONBAR_SLOT_CHANGED", 9)
     flushAll()
@@ -19307,6 +19321,9 @@ for _, file in ipairs(tocFiles()) do
     local text = io.open(file):read("a")
     check(not (text:find("FallensFlyoutsDev")),
         file .. " names nothing of the dev folder")
+    -- the game's icon list is one variable for all its windows, read by Edit Mode for the party frames
+    check(not text:find("Mixin%(%s*IconDataProviderMixin") and not text:find("IconDataProviderMixin[.:]Init")
+        and not text:find("IconDataProviderMixin[.:]Release"), file .. " makes no icon list of the game's")
     -- Chat is not for telling what the player has just done and can see. No file that ships writes
     -- to it; a line for someone new or about an update is added here by name when one is wanted.
     if file:find("Welcome%.lua$") then
