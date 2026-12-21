@@ -982,13 +982,15 @@ local GROW = [[
 -- for each spot in use, the key and the pad button of the icon on it, its own where it has one (ffkey,
 -- ffpad: they go wherever the icon goes) and else the spot's (xkey, xpad); then each of those under each
 -- modifier of the flyout's own keys. An opener key that is one of them is marked so (obtn "own<i>").
+-- The spots' keys go by number, counted from the far end where the flyout is numbered so (turned, F.FarFirst).
 local KEYS_OF = [[
     do
         local listed, count, seen = 0, owner:GetAttribute("count" .. f) or 0, ";"
         for spot = 1, count do
             local name = owner:GetAttribute("at" .. f .. "_" .. spot)
             local icon = name and owner:GetFrameRef(name)
-            local key = icon and icon:GetAttribute("ffkey") or owner:GetAttribute("xkey" .. f .. "_" .. spot)
+            local number = owner:GetAttribute("turned" .. f) and count + 1 - spot or spot
+            local key = icon and icon:GetAttribute("ffkey") or owner:GetAttribute("xkey" .. f .. "_" .. number)
             local pad = icon and icon:GetAttribute("ffpad") or owner:GetAttribute("xpad" .. f .. "_" .. spot)
             for j = 1, 2 do
                 local one = key
@@ -3059,6 +3061,10 @@ local function PadsOf(unit, count)
 end
 F.PadsOf = PadsOf
 
+-- whether a flyout's icons are numbered from its far end: one that runs to the left, numbered left to right
+function F.FarFirst(unit)
+    return unit.way == "LEFT" and not unit.radial and not unit.circle and F.FromLeft(unit.flyout)
+end
 local function Picks(unit)
     local entries = unit.flyout.entries
     local pads = PadsOf(unit, #entries)
@@ -3075,13 +3081,15 @@ local function Picks(unit)
         picks[i] = { key = key, pad = pad }
     end
     -- then the keys set in the game's key menu for the spots of every flyout
+    local turned, count = F.FarFirst(unit), #entries
     for i, pick in ipairs(picks) do
-        local key, pad = Binds.Pick(i)
+        local key = Binds.Pick(turned and count + 1 - i or i)
+        local _, pad = Binds.Pick(i)
         if not pick.key and key and not taken[key] then pick.key, taken[key] = key, true end
         if not pick.pad and pad and not taken[pad] then pick.pad, taken[pad] = pad, true end
     end
     for i, pick in ipairs(picks) do
-        pick.key = pick.key or Free(KEYS[i], KEYS, taken)
+        pick.key = pick.key or Free(KEYS[turned and count + 1 - i or i], KEYS, taken)
         -- Around a button a pad button names a side: an icon of the third ring, which no cross of the
         -- pad is left for, is given none in its stead.
         if not pick.pad and (pads[i] or not unit.radial or unit.circle) then pick.pad = Free(pads[i], pool, taken) end
@@ -3123,9 +3131,10 @@ local function Repick(unit)
     local defaults = unit.defaults
     if not defaults then return end
     local picks = {}
+    local turned, count = F.FarFirst(unit), #unit.flyout.entries
     for i, frame in ipairs(unit.entries) do
-        local d = defaults[i] or {}
-        picks[i] = { key = frame:GetAttribute("ffkey") or d.key, pad = frame:GetAttribute("ffpad") or d.pad }
+        local d, n = defaults[i] or {}, defaults[turned and count + 1 - i or i] or {}
+        picks[i] = { key = frame:GetAttribute("ffkey") or n.key, pad = frame:GetAttribute("ffpad") or d.pad }
     end
     unit.picks = picks
 end
@@ -4123,6 +4132,7 @@ local function Rebind()
         -- added in a fight: each spot's key and pad button (those it has when its icon has none of its
         -- own), each icon's own, and the modifiers of the flyout's own keys.
         unit.defaults = Defaults(unit)
+        root:SetAttribute("turned" .. f, F.FarFirst(unit) or nil)
         for i = 1, MAX do
             local d = unit.defaults[i] or {}
             root:SetAttribute("xkey" .. f .. "_" .. i, bound and d.key or nil)
@@ -5569,17 +5579,17 @@ function F.PadInUse() return PadInUse(), witness end
 function F.Wrapped(name) return wrapped[name] == true end
 
 -- Per-flyout settings (`sets`), from the icon window's Advanced side; none set means the profile's.
--- On or off: hover, twice, away, other, keys, hide, ranks, keep, bind; close seconds (0 never), size, back.
+-- On or off: hover, twice, away, other, keys, hide, ranks, keep, bind, fromLeft; close seconds (0 never), size, back.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickLeft",
     "clickRight", "clickMiddle", "clickLeftCtrl", "clickLeftAlt", "clickLeftShift", "clickRightCtrl", "clickRightAlt",
     "clickRightShift", "clickMiddleCtrl", "clickMiddleAlt", "clickMiddleShift", "keyCtrl", "keyAlt", "keyShift",
     "wheel", "keyShown", "keep", "bind", "style", "ring", "ringShut", "ringMark", "indicator", "hub", "hints",
-    "spread" }
+    "spread", "fromLeft" }
 -- (keyShown and keyCtrl, keyAlt, keyShift: its keys are bound afresh, to the button that casts or to its arrow; bind:
 -- its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
     keyCtrl = true, keyAlt = true, keyShift = true,
-    ring = true, ringMark = true, indicator = true, hub = true, spread = true }
+    ring = true, ringMark = true, indicator = true, hub = true, spread = true, fromLeft = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
 -- this flyout's own word on a setting, or nil
@@ -6594,6 +6604,21 @@ function F.SetBind(on)
     local data = P.Data()
     if not data then return false end
     data.noBind = (not on) or nil
+    F.KeysAfresh()
+    return true
+end
+-- Number icons left to right: a flyout that runs to the left has 1 at its left end (profile, off).
+function F.FromLeft(flyout)
+    local own = F.Own(flyout, "fromLeft")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return data ~= nil and data.fromLeft == true
+end
+function F.SetFromLeft(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.fromLeft = on and true or nil
     F.KeysAfresh()
     return true
 end

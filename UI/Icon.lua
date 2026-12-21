@@ -223,6 +223,9 @@ local TEXT = {
     keepRight = "Open, a right-click shuts it",
     keepLeft = "Open, a left-click shuts it",
     bind = "Automatic keybinds:",
+    fromLeft = "Numbered:",
+    fromButton = "From its button",
+    fromLeftOn = "Left to right",
     -- why its icons' keys are out of use (KeysFill)
     keysOff = "Off while \"Automatic keybinds\" is off for this flyout.",
     other = "Another ability's key:",
@@ -1098,6 +1101,9 @@ local SET_SPECS = {
     { key = "hints", part = 1, row = 2, words = TEXT.hintsRow, page = "hints",
         choices = { { true, TEXT.hintsShown }, { false, TEXT.hintsHidden } },
         every = function() return ns.Profiles.Hints() end },
+    { key = "fromLeft", part = 3, row = 16, words = TEXT.fromLeft, page = "fromLeft", keysPage = true,
+        choices = { { false, TEXT.fromButton }, { true, TEXT.fromLeftOn } },
+        every = function() return F.FromLeft() end },
 }
 -- the keybind's and the clicks' with Ctrl, Alt or Shift held: the same rows, for the one "Modifier" picks
 for _, mod in ipairs(F.MODS) do
@@ -2042,6 +2048,11 @@ local function BuildParts(content)
     Set("hide", ByHand)
     Set("bind")
     Set("keys", Keyed)
+    -- (only one that runs to the left is numbered either way)
+    Set("fromLeft", function()
+        local unit = target ~= nil and F.UnitOf(target)
+        return unit and unit.way == "LEFT" and not unit.radial and not unit.circle and F.Bind(target)
+    end)
     advanced.padLabel, advanced.pad = Row(TEXT.pad, FillFaces, PadTip, Pad)
 
     -- what opens it, then what shuts it

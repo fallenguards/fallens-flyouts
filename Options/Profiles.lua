@@ -985,6 +985,7 @@ do
             .. " held")))
         Note(not F.ShowKeys(), "show keys on flyout icons: off")
         Note(not F.Bind(), "automatically keybind flyouts: off")
+        Note(F.FromLeft(), "number icons left to right: on")
         Note(F.Keep(), "keep a flyout open after casting from it: " .. (F.Keep() == true and "on"
             or F.Keep() == "RightCloses" and "on, a right-click closes it" or "on, a left-click closes it"))
         Note(F.CloseAfter() ~= nil, "close a flyout left open: after " .. tostring(F.CloseAfter()) .. " sec")

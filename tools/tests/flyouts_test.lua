@@ -11836,7 +11836,7 @@ do
     -- the icons given keys or not, and shown or not: boxes of the keys' own group, under its words and over the list's
     -- line
     check(w.bind ~= nil and w.bind.point[2] == w.keysNote and x(w.bind) == 0 and w.keysShow ~= nil
-        and w.keysShow.point[2] == w.bind and x(w.keysShow) == 0 and w.keysWait.points[1][2] == w.keysShow
+        and w.keysShow.point[2] == w.bind and x(w.keysShow) == 0 and w.keysWait.points[1][2] == w.fromLeft and w.fromLeft.point[2] == w.keysShow
         and w.bind.words.text == "Automatically keybind flyouts",
         "the boxes for the icons' keys stand in Flyout keybindings, under its words and over the list")
 end
@@ -13697,6 +13697,80 @@ do
         .. "one moved %d times"):format(#mine, bad, twice, stuck, moves))
     offBars(F.List())
     Put({})
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+end
+
+print("Number icons left to right: a flyout that runs to the left has 1 at its left end, in a fight too")
+do
+    local F, P = NS.Flyouts, NS.Profiles
+    W.placed[5] = 9861
+    for slot = 6, 11 do W.placed[slot] = false end
+    F.Apply()
+    for _, id in ipairs({ 9862, 9863, 9864 }) do stack("ActionButton5", id) end
+    W.cursor = nil
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton5")
+    -- what 1, 2, 3 ... pick with it open, and the words on the icons picked
+    local function reads()
+        local unit = F.UnitOf(flyout)
+        F.Show(unit.index)
+        local out = {}
+        for n = 1, #flyout.entries do
+            local name = GetBindingAction(tostring(n), true):match("^CLICK (FallensFlyoutsEntry.+):Key$")
+            local frame = name and W.frames[name]
+            out[n] = frame and tostring(frame.attrs.spell) .. (frame.key.text == tostring(n) and "" or "?") or "-"
+        end
+        F.Shut()
+        return table.concat(out, " ")
+    end
+    F.SetShape(flyout, "LEFT", "LEFT")
+    check(reads() == "9861 9862 9863 9864", "off as shipped, 1 is the icon next to the button: " .. reads())
+    check(F.SetFromLeft(true) and reads() == "9864 9863 9862 9861", "on, 1 is the icon at the left end: " .. reads())
+    F.SetShape(flyout, "RIGHT", "RIGHT")
+    check(reads() == "9861 9862 9863 9864", "one that opens to the right already reads so, and stays: " .. reads())
+    F.SetShape(flyout, "UP", "UP")
+    check(reads() == "9861 9862 9863 9864", "and one that opens upward is as it was: " .. reads())
+    F.SetShape(flyout, "UP", "LEFT")
+    check(reads() == "9864 9863 9862 9861", "a row over the button that runs to the left reads left to right too: " .. reads())
+    F.SetShape(flyout, "LEFT", "LEFT")
+    -- one flyout's own word, over the setting for every flyout
+    F.SetSets(flyout, { fromLeft = false })
+    check(reads() == "9861 9862 9863 9864", "its own word against it wins: " .. reads())
+    F.SetFromLeft(false)
+    F.SetSets(flyout, { fromLeft = true })
+    check(reads() == "9864 9863 9862 9861", "and its own word for it, with the setting off: " .. reads())
+    -- an icon's own key stays its own, and the others keep their numbers
+    F.SetKey(flyout, 4, "F8")
+    local unit = F.UnitOf(flyout)
+    check(unit.picks[4].key == "F8" and unit.picks[3].key == "2" and unit.picks[1].key == "4", "an icon's own key stays")
+    F.SetKey(flyout, 4, nil)
+    -- a fight: an icon taken off, and one added
+    unit = F.UnitOf(flyout)
+    local f = unit.index
+    F.Show(f)
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    DragOff(W.frames["FallensFlyoutsEntry" .. f .. "_2"])
+    flushAll()
+    local function picks(n)
+        local name = GetBindingAction(n, true):match("^CLICK (FallensFlyoutsEntry.+):Key$")
+        local frame = name and W.frames[name]
+        return frame and tostring(frame.attrs.spell) .. "/" .. tostring(frame.key.text) or "-"
+    end
+    local now = picks("1") .. " " .. picks("2") .. " " .. picks("3") .. " " .. picks("4")
+    check(now == "9864/1 9863/2 9861/3 -", "in a fight one is taken off: numbered from the left end still: " .. now)
+    W.combat = false
+    W.cursor = nil
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 4 do flushAll() end
+    F.Shut()
+    check(reads() == "9864 9863 9861", "and after it: " .. reads())
+    check(P.Data().fromLeft == nil, "off, nothing is saved for it")
+    offBars(F.List())
+    W.placed[5] = false
     F.Apply()
     for _ = 1, 4 do flushAll() end
 end
@@ -15735,7 +15809,7 @@ do
         .. "Items I have none of: | Spell ranks: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
         .. "Mouse wheel action: | Flyout style: | Ring style: | "
-        .. "On key release: | Ring radius: | Center icon: | Indicator position: | Flyout indicator: | Hints:",
+        .. "On key release: | Ring radius: | Center icon: | Indicator position: | Flyout indicator: | Hints: | Numbered:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
     local atOnce = F.Own(F.At("ActionButton9"), "away") == false
@@ -19505,6 +19579,23 @@ for _, file in ipairs(tocFiles()) do
     end
     check(not text:find("DEFAULT_CHAT_FRAME", 1, true) and not text:find("ChatFrame", 1, true) and not text:find("ns.Say(", 1, true)
         and not text:find("[^%w_.]print%("), file .. " writes nothing to chat")
+end
+
+-- A second function of a name takes the first one's place without a word: each stands once in its file, and those of
+-- the flyouts' own table (F) once in the addon. (Options/Arrange.lua has a table UI for each of its pages.)
+do
+    local seen, twice = {}, {}
+    for _, file in ipairs(tocFiles()) do
+        for line in io.lines(file) do
+            local name = line:match("^%s*function ([%w_]+[.:][%w_]+)%(")
+            if name and not name:find("^UI[.:]") then
+                local key = name:find("^F[.:]") and name or file .. " " .. name
+                if seen[key] then twice[#twice + 1] = name end
+                seen[key] = true
+            end
+        end
+    end
+    check(#twice == 0, "no function is written twice under one name: " .. table.concat(twice, ", "))
 end
 
 -- The toc's clients: Forever (16xxx), Retail (11xxxx and up), Classic Era (115xx), TBC Anniversary (205xx) and

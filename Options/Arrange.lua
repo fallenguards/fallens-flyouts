@@ -82,6 +82,9 @@ local TEXT = {
     keysShow = "Show keys on flyout icons",
     keysShowTip = "Each icon of an open flyout shows the key that picks it, or its controller button. Off, the "
         .. "keys still pick the icons. Quick Keybind Mode shows them all the same.",
+    fromLeft = "Number icons left to right",
+    fromLeftTip = "The icons of a flyout that opens to the left read 1, 2, 3 from its left end. Off, 1 is the icon "
+        .. "next to its button.",
     general = "General",
     -- Mouseover opening first, then the closing boxes and slider, under one heading.
     closing = "Opening and closing a flyout",
@@ -425,10 +428,11 @@ function A.KeysRefresh()
     local keyed = padIn or F.AnyOn(F.Bind)
     w.keysNote:SetShown(keyed)
     w.keysShow:SetShown(keyed)
+    w.fromLeft:SetShown(keyed)
     w.bind:ClearAllPoints()
     w.bind:SetPoint("TOPLEFT", keyed and w.keysNote or w.keysHead, "BOTTOMLEFT", 0, keyed and -GAP / 2 or -GAP)
     w.keysWait:ClearAllPoints()
-    w.keysWait:SetPoint("TOPLEFT", keyed and w.keysShow or w.bind, "BOTTOMLEFT", 0, -GAP / 2)
+    w.keysWait:SetPoint("TOPLEFT", keyed and w.fromLeft or w.bind, "BOTTOMLEFT", 0, -GAP / 2)
     w.keysWait:SetPoint("RIGHT", keysHolder, "RIGHT", -EDGE, 0)
     local taking = {}
     for _, flyout in ipairs(list) do
@@ -604,6 +608,7 @@ function A.Boxes()
     -- (the Keybindings page's boxes, with that page built)
     if w.bind then w.bind:SetChecked(F.Bind()) end
     if w.keysShow then w.keysShow:SetChecked(F.ShowKeys()) end
+    if w.fromLeft then w.fromLeft:SetChecked(F.FromLeft()) end
     -- the General page's, with that page built
     if not w.ranks then return end
     A.LayGeneral()
@@ -1095,6 +1100,13 @@ end
 -- in or out of use with it
 function A.Bind(on)
     local ok, why = F.SetBind(on)
+    if not ok and why then ns.Warn(why) end
+    A.Refresh()
+end
+
+-- a flyout that runs to the left is numbered from its left end, or from its button
+function A.FromLeft(on)
+    local ok, why = F.SetFromLeft(on)
     if not ok and why then ns.Warn(why) end
     A.Refresh()
 end
@@ -1696,8 +1708,9 @@ function A.BuildKeys(page, scrolled)
     w.bind:ClearAllPoints()
     w.bind:SetPoint("TOPLEFT", w.keysNote, "BOTTOMLEFT", 0, -GAP / 2)
     w.keysShow = Check(keysHolder, TEXT.keysShow, TEXT.keysShowTip, A.KeysShow, nil, w.bind)
+    w.fromLeft = Check(keysHolder, TEXT.fromLeft, TEXT.fromLeftTip, A.FromLeft, nil, w.keysShow)
     w.keysWait = keysHolder:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    w.keysWait:SetPoint("TOPLEFT", w.keysShow, "BOTTOMLEFT", 0, -GAP / 2)
+    w.keysWait:SetPoint("TOPLEFT", w.fromLeft, "BOTTOMLEFT", 0, -GAP / 2)
     w.keysWait:SetPoint("RIGHT", keysHolder, "RIGHT", -EDGE, 0)
     w.keysWait:SetHeight(WAIT_H)
     w.keysWait:SetJustifyH("LEFT")

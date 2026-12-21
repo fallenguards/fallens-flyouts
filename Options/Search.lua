@@ -108,6 +108,9 @@ local function Gather()
     local function Addk(...) Add(K.panel, function() return K.category end, ...) end
     Addk(AT.bind, AT.bindTip, nil, function() return w.bind, w.bind.words end)
     Addk(AT.keysShow, AT.keysShowTip, nil, function() return w.keysShow, w.keysShow.words end)
+    Addk(AT.fromLeft, AT.fromLeftTip, "reverse invert order numbers direction right", function()
+        return w.fromLeft, w.fromLeft.words
+    end)
     Addk(AT.keysHead, AT.keysNote, AT.every .. " " .. AT.yours .. " keybinds", function() return w.keysHead end)
     -- a controller's
     local p = C.panel.arrange
