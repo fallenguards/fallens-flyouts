@@ -60,8 +60,8 @@ for _, m in ipairs({ "ClearAllPoints", "RegisterForClicks", "EnableMouse", "SetW
     "SetHighlightTexture", "SetAllPoints",
     "SetJustifyH", "HighlightText", "SetHorizTile", "SetVertTile",
     "SetDrawBling", "SetDrawEdge", "SetSwipeColor", "SetHideCountdownNumbers", "SetUsingParentLevel",
-    "AddMaskTexture", "SetLooping",
-    "SetFromAlpha", "SetToAlpha", "SetDuration", "Play", "Stop", "RemoveMaskTexture", "SetDrawLayer",
+    "SetLooping",
+    "SetFromAlpha", "SetToAlpha", "SetDuration", "Play", "Stop",
     "SetToplevel", "SetMovable", "SetClampedToScreen", "RegisterForDrag", "SetMaxLetters", "SetFocus",
     "Enable", "Disable", "SetValueStep", "SetObeyStepOnDrag", "SetAutoFocus", "SetFontObject", "EnableGamePadButton",
     "SetPropagateKeyboardInput" }) do
@@ -435,9 +435,29 @@ function Frame:SetTextInsets(left, right, top, bottom) self.insets = { left, rig
 -- whether it takes the keyboard (a frame that does keeps every key from the game)
 function Frame:EnableKeyboard(v) self.keyboard = v == true end
 function Frame:IsKeyboardEnabled() return self.keyboard == true end
-for _, m in ipairs({ "CreateMaskTexture", "CreateAnimationGroup", "CreateAnimation" }) do
+for _, m in ipairs({ "CreateAnimationGroup", "CreateAnimation" }) do
     Frame[m] = region
 end
+-- a mask belongs to the frame that made it; a texture wears masks in the order put on, a mask put on twice twice
+function Frame:CreateMaskTexture()
+    local mask = region()
+    mask.parent = self
+    return mask
+end
+function Frame:AddMaskTexture(mask)
+    self.masks = self.masks or {}
+    self.masks[#self.masks + 1] = mask
+end
+function Frame:RemoveMaskTexture(mask)
+    for i, worn in ipairs(self.masks or {}) do
+        if worn == mask then return table.remove(self.masks, i) end
+    end
+end
+function Frame:GetNumMaskTextures() return #(self.masks or {}) end
+-- a texture's layer and sublevel, as set (the client's default layer is ARTWORK)
+function Frame:SetDrawLayer(layer, level) self.layer, self.sublevel = layer, level end
+function Frame:GetDrawLayer() return self.layer or "ARTWORK", self.sublevel or 0 end
+function Frame:GetMaskTexture(i) return (self.masks or {})[i] end
 -- a button's own art: one texture per state, wearing the atlas set on it
 for _, kind in ipairs({ "Normal", "Pushed", "Highlight" }) do
     local key = "art" .. kind
@@ -2069,6 +2089,9 @@ local function actionButton(name, slot, parent)
     b.Name.font = "GameFontHighlightSmallOutline"
     -- its icon: the game dims it short of power or unusable, and leaves it alone out of range
     b.icon = b:CreateTexture()
+    -- the mask the game's template puts on its icon (ActionButtonTemplate.xml IconMask)
+    b.IconMask = b:CreateMaskTexture()
+    b.icon:AddMaskTexture(b.IconMask)
     -- its sweep and its number, as the game's bar button has them
     b.cooldown = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
     b.Count = b:CreateFontString()

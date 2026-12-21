@@ -3179,9 +3179,12 @@ local function Face(unit)
         local lead = unit.flyout.main or unit.flyout.entries[1]
         icon = lead and F.Icon(lead) or nil
     end
-    if unit.mask then
-        face:RemoveMaskTexture(unit.mask)
-        unit.mask = nil
+    local masks = unit.masks
+    if masks then
+        for i = #masks, 1, -1 do
+            face:RemoveMaskTexture(masks[i])
+            masks[i] = nil
+        end
     end
     if not icon then
         face:Hide()
@@ -3197,16 +3200,45 @@ local function Face(unit)
     face:ClearAllPoints()
     face:SetAllPoints(own or host)
     face:SetTexture(icon)
-    -- cut to the button's shape where the button has one
-    local mask = host.IconMask
-    if type(mask) == "table" and type(mask.GetObjectType) == "function" then
-        face:AddMaskTexture(mask)
-        unit.mask = mask
+    -- zoomed as the button's own icon is (a skin trims its edges)
+    if own then face:SetTexCoord(own:GetTexCoord()) else face:SetTexCoord(0, 1, 0, 1) end
+    -- cut to the button's shape: every mask its own icon wears (the game's, or the one a skin rounds it with)
+    if not masks then
+        masks = {}
+        unit.masks = masks
+    end
+    local count = own and type(own.GetNumMaskTextures) == "function" and own:GetNumMaskTextures()
+    unit.maskCount = count
+    for i = count and 1 or 0, count or 0 do
+        local mask = i == 0 and host.IconMask or own:GetMaskTexture(i)
+        local worn = type(mask) ~= "table" or type(mask.GetObjectType) ~= "function" or mask:GetParent() ~= host
+        for j = 1, #masks do worn = worn or masks[j] == mask end
+        if not worn then
+            face:AddMaskTexture(mask)
+            masks[#masks + 1] = mask
+        end
     end
     face:Show()
     F.LastLook(unit)
 end
 F.Face = Face
+-- A skin rounds its buttons whenever it likes: a chosen icon whose button has other masks now is drawn again.
+function F.Reshape()
+    for i = 1, used do
+        local unit = units[i]
+        local own = unit.host and unit.face:IsShown() and (unit.host.icon or unit.host.Icon)
+        if type(own) == "table" and type(own.GetNumMaskTextures) == "function" then
+            local count = own:GetNumMaskTextures()
+            local changed = count ~= unit.maskCount
+            for j = 1, #(unit.masks or {}) do
+                local worn = false
+                for k = 1, count do worn = worn or own:GetMaskTexture(k) == unit.masks[j] end
+                changed = changed or not worn
+            end
+            if changed then Face(unit) end
+        end
+    end
+end
 -- (for the dev driver: whether an icon of a kind and id is drawn as usable, on a texture of its own)
 F.Dim = Dim
 
@@ -7666,6 +7698,7 @@ local function Sync()
     if LayerHeld() then return end
     if late and GetTime() >= quiet then late, rekey = nil, true end
     F.Follow()
+    F.Reshape()
     if rekey and not open and not InCombatLockdown() then Rekey() end
 end
 

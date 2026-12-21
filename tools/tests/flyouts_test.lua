@@ -126,6 +126,40 @@ window.IconSelector.picked(3, FIRE)
 window:OkayButton_OnClick()
 check(saved() == FIRE and face():IsShown() and face().texture == FIRE and face().parent == host,
     "a picked icon is saved and drawn on the bar button")
+do
+    -- a skin that rounds the bar's icons: a mask of its own on the button's icon
+    local unit = NS.Flyouts.Units()[one]
+    local round = host:CreateMaskTexture()
+    host.icon:AddMaskTexture(round)
+    NS.Flyouts.Face(unit)
+    local worn = face()
+    check(worn:GetNumMaskTextures() == 2 and worn:GetMaskTexture(1) == host.IconMask and worn:GetMaskTexture(2) == round,
+        "the picked icon wears the button's own mask and the one a skin put on its icon")
+    NS.Flyouts.Face(unit)
+    check(worn:GetNumMaskTextures() == 2, "laid again, it wears each mask once")
+    -- the skin's changes with nothing laid again: seen at the next pass
+    host.icon:RemoveMaskTexture(round)
+    NS.Flyouts.Reshape()
+    check(worn:GetNumMaskTextures() == 1, "the skin made square again: the picked icon follows by itself")
+    host.icon:RemoveMaskTexture(host.IconMask)
+    host.icon:AddMaskTexture(round)
+    NS.Flyouts.Reshape()
+    check(worn:GetNumMaskTextures() == 1 and worn:GetMaskTexture(1) == round,
+        "the game's mask changed for the skin's: the picked icon wears the skin's alone")
+    host.icon:RemoveMaskTexture(round)
+    host.icon:AddMaskTexture(host.IconMask)
+    host.icon:AddMaskTexture(round)
+    NS.Flyouts.Reshape()
+    local stray = CreateFrame("Frame"):CreateMaskTexture()
+    host.icon:AddMaskTexture(stray)
+    NS.Flyouts.Face(unit)
+    check(worn:GetNumMaskTextures() == 2, "a mask another frame made is left off the picked icon")
+    host.icon:RemoveMaskTexture(stray)
+    host.icon:RemoveMaskTexture(round)
+    NS.Flyouts.Face(unit)
+    check(worn:GetNumMaskTextures() == 1 and worn:GetMaskTexture(1) == host.IconMask,
+        "the skin's mask taken off the button's icon, the picked icon lets it go too")
+end
 rightClick(host)
 window.IconSelector.picked(2, 600001)
 window:CancelButton_OnClick()
