@@ -2523,8 +2523,7 @@ local function EntryButton(unit, i)
     entry.count:SetJustifyH("RIGHT")
     -- the game's small button sweep, at the icon's own level
     local cool = CreateFrame("Cooldown", nil, entry, "CooldownFrameTemplate")
-    cool:SetPoint("TOPLEFT", entry.icon, "TOPLEFT", Art.SWEEP[1], Art.SWEEP[2])
-    cool:SetPoint("BOTTOMRIGHT", entry.icon, "BOTTOMRIGHT", Art.SWEEP[3], Art.SWEEP[4])
+    Art.SweepSpot(cool, entry.icon)
     cool:SetDrawBling(false)
     cool:SetDrawEdge(false)
     cool:SetSwipeColor(0, 0, 0, COOL_SHADE)
@@ -3231,10 +3230,37 @@ local function Face(unit)
     F.LastLook(unit)
 end
 F.Face = Face
+-- How a skin cuts a bar button's icon: its mask's file, then the mask's and the icon's width where the shape is as
+-- wide as a flyout's icon, and the icon's crop. nil for the game's own mask, or none.
+F.SHAPE_PADDED = 0.8
+function F.Cut(host)
+    local own = host and (host.icon or host.Icon)
+    if type(own) ~= "table" or type(own.GetNumMaskTextures) ~= "function" then return nil end
+    for i = 1, own:GetNumMaskTextures() do
+        local mask = own:GetMaskTexture(i)
+        if type(mask) == "table" and mask ~= host.IconMask and mask:GetParent() == host and not mask:GetAtlas() then
+            local file, cut, wide = mask:GetTexture(), mask:GetWidth(), own:GetWidth()
+            if file and cut and wide and cut > 1 and wide > 1 then
+                local low, _, _, _, high = own:GetTexCoord()
+                -- a picture drawn smaller than its frame: the mask has the same empty edge about its shape
+                local k = Art.ICON / (high - low > 1 and cut * F.SHAPE_PADDED or cut)
+                return file, cut * k, wide * k, low, high
+            end
+        end
+    end
+    return nil
+end
+-- a flyout's icons cut as the bar button it opens from (a ring of the classic look keeps the classic frame)
+function F.ShapeIcons(unit)
+    local file, cut, wide, low, high
+    if unit.look ~= "classic" then file, cut, wide, low, high = F.Cut(unit.host) end
+    for _, frame in ipairs(unit.entries) do Art.Shape(frame, file, cut, wide, low, high) end
+end
 -- A skin rounds its buttons whenever it likes: a chosen icon whose button has other masks now is drawn again.
 function F.Reshape()
     for i = 1, used do
         local unit = units[i]
+        if unit.host and not InCombatLockdown() then F.ShapeIcons(unit) end
         local own = unit.host and unit.face:IsShown() and (unit.host.icon or unit.host.Icon)
         if type(own) == "table" and type(own.GetNumMaskTextures) == "function" then
             local count = own:GetNumMaskTextures()
@@ -3871,6 +3897,7 @@ local function Lay(unit)
         local across, up = upright and 0 or -half, upright and -half or 0
         frame:SetHitRectInsets(across, across, up, up)
     end
+    F.ShapeIcons(unit)
     unit.stripWay = not unit.radial and unit.way or nil
     Face(unit)
     Named(unit)

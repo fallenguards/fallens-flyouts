@@ -234,6 +234,8 @@ function Frame:SetScale(v) self.scale = v end
 function Frame:GetScale() return self.scale or 1 end
 function Frame:SetTexture(v) self.texture = v end
 function Frame:GetTexture() return self.texture end
+-- the picture a cooldown's sweep is cut to
+function Frame:SetSwipeTexture(file) self.swipe = file end
 -- (a box told its text tells its script of it, as the game does)
 function Frame:SetText(v)
     self.text = v

@@ -47,6 +47,8 @@ local function Lift()
     lift.ring:SetAtlas(Art.NAMES.frameOver)
     lift.ring:SetSize(Art.OVER_W, Art.OVER_H)
     lift.ring:SetPoint("TOPLEFT")
+    -- (cut as a skin cuts the bar button: without them)
+    lift.gameArt = { lift.frame, lift.ring }
     return lift
 end
 
@@ -773,6 +775,7 @@ function M.Start(frame, driven)
     frame:SetAlpha(0)
     local held = Lift()
     held.icon:SetTexture(F.Icon(flyout.entries[i]))
+    Art.Shape(held, F.Cut(unit.host))
     held:SetAlpha(1)
     Hold(moving, x, y, 1)
     held:Show()

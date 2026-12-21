@@ -18,6 +18,7 @@ A.KEY_IN, A.KEY_H = 8, 10
 -- a bar button's own mouseover ring
 A.RING_W, A.RING_H = 46, 45
 A.SWEEP = { 1.7, -1.7, -1, 1 }
+A.SHADE = 0.64
 -- one slot's length: the drop target shows it
 A.POP = A.FIRST + A.ICON + A.PAD
 local TINT = 0.7
@@ -494,6 +495,101 @@ function A.Dress(owner, icon)
     mask:SetSize(A.MASK, A.MASK)
     mask:SetPoint("CENTER", icon)
     icon:AddMaskTexture(mask)
+    owner.gameMask = mask
+end
+
+-- An icon cut as a skin cuts its bar button (F.Cut): the skin's mask in place of the game's frame, on a dark
+-- edge. No file: the game's frame again. Sizes are the icon's own; low and high its picture's crop.
+local SHAPE_EDGE, SHAPE_LIT, SHAPE_DOWN = 3, 0.25, 0.4
+local MASK_WRAP = "CLAMPTOBLACKADDITIVE"
+local function ShapeArt(entry)
+    if entry.gameArt then return entry.gameArt end
+    return { entry:GetNormalTexture() }, entry:GetHighlightTexture(), entry:GetPushedTexture()
+end
+function A.Shape(entry, file, cut, wide, low, high)
+    local was = entry.shape
+    if was == file and (not file or (entry.shapeCut == cut and entry.shapeWide == wide and entry.shapeLow == low
+        and entry.shapeHigh == high)) then return end
+    entry.shape, entry.shapeCut, entry.shapeWide, entry.shapeLow, entry.shapeHigh = file, cut, wide, low, high
+    local icon, back, cool = entry.icon, entry.back, entry.cooldown
+    local game, lit, down = ShapeArt(entry)
+    if not entry.shapeOuter then
+        if not file then return end
+        entry.shapeOuter, entry.shapeInner = entry:CreateMaskTexture(), entry:CreateMaskTexture()
+        entry.shapeOuter:SetPoint("CENTER", entry)
+        entry.shapeInner:SetPoint("CENTER", entry)
+    end
+    local outer, inner = entry.shapeOuter, entry.shapeInner
+    if not file then
+        icon:RemoveMaskTexture(inner)
+        icon:AddMaskTexture(entry.gameMask)
+        icon:ClearAllPoints()
+        icon:SetAllPoints()
+        icon:SetTexCoord(0, 1, 0, 1)
+        for _, art in ipairs(game) do art:SetAlpha(1) end
+        if back then
+            back:RemoveMaskTexture(outer)
+            back:SetAtlas(NAMES.back)
+            back:ClearAllPoints()
+            back:SetAllPoints()
+        end
+        if down then
+            lit:RemoveMaskTexture(outer)
+            down:RemoveMaskTexture(outer)
+            -- its frame, pressed and lit art set afresh
+            local classic = entry.classicLook
+            entry.classicLook = nil
+            A.EntryLook(entry, classic)
+        end
+        if cool then
+            cool:SetSwipeTexture("")
+            A.SweepSpot(cool, icon)
+        end
+        return
+    end
+    outer:SetTexture(file, MASK_WRAP, MASK_WRAP)
+    inner:SetTexture(file, MASK_WRAP, MASK_WRAP)
+    outer:SetSize(cut, cut)
+    inner:SetSize(cut - SHAPE_EDGE, cut - SHAPE_EDGE)
+    icon:ClearAllPoints()
+    icon:SetPoint("CENTER", entry)
+    icon:SetSize(wide, wide)
+    icon:SetTexCoord(low, high, low, high)
+    if back then
+        back:ClearAllPoints()
+        back:SetPoint("CENTER", entry)
+        back:SetSize(cut, cut)
+    end
+    if cool then
+        cool:ClearAllPoints()
+        cool:SetAllPoints(inner)
+        cool:SetSwipeTexture(file)
+        cool:SetSwipeColor(0, 0, 0, A.SHADE)
+    end
+    if was then return end
+    icon:RemoveMaskTexture(entry.gameMask)
+    icon:AddMaskTexture(inner)
+    for _, art in ipairs(game) do art:SetAlpha(0) end
+    if back then
+        back:SetColorTexture(0, 0, 0, 1)
+        back:AddMaskTexture(outer)
+    end
+    if down then
+        lit:SetColorTexture(1, 1, 1, SHAPE_LIT)
+        down:SetColorTexture(0, 0, 0, SHAPE_DOWN)
+        for _, art in ipairs({ lit, down }) do
+            art:ClearAllPoints()
+            art:SetPoint("CENTER", entry)
+            art:SetSize(cut, cut)
+            art:AddMaskTexture(outer)
+        end
+    end
+end
+-- the game's small button sweep over its icon
+function A.SweepSpot(cool, icon)
+    cool:ClearAllPoints()
+    cool:SetPoint("TOPLEFT", icon, "TOPLEFT", A.SWEEP[1], A.SWEEP[2])
+    cool:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", A.SWEEP[3], A.SWEEP[4])
 end
 
 -- the game's own plus art, the first it has

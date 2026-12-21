@@ -160,6 +160,52 @@ do
     check(worn:GetNumMaskTextures() == 1 and worn:GetMaskTexture(1) == host.IconMask,
         "the skin's mask taken off the button's icon, the picked icon lets it go too")
 end
+do
+    -- the icons in the flyout take the shape a skin gives its bar button
+    local F, Art = NS.Flyouts, NS.Art
+    local unit = F.Units()[one]
+    local entry, icon = unit.entries[1], unit.entries[1].icon
+    local function Near(a, b) return type(a) == "number" and math.abs(a - b) < 0.01 end
+    F.Reshape()
+    check(entry.shape == nil and icon:GetNumMaskTextures() == 1 and icon:GetMaskTexture(1) == entry.gameMask
+        and entry:GetNormalTexture().atlas == Art.NAMES.frame, "on the game's own bars a flyout's icons keep the game's frame")
+    local round = host:CreateMaskTexture()
+    round.texture, round.w, host.icon.w = "Skin\\circle", 50, 60
+    host.icon.cut = { -0.2, -0.2, -0.2, 1.2, 1.2, -0.2, 1.2, 1.2 }
+    host.icon:RemoveMaskTexture(host.IconMask)
+    host.icon:AddMaskTexture(round)
+    W.combat = true
+    F.Reshape()
+    check(entry.shape == nil, "in a fight they stay as they are")
+    W.combat = false
+    F.Reshape()
+    local worn = icon:GetMaskTexture(1)
+    check(icon:GetNumMaskTextures() == 1 and worn ~= round and worn.parent == entry and worn.texture == "Skin\\circle"
+        and entry:GetNormalTexture().alpha == 0, "a skin's round button: its flyout's icons are round, without the game's frame")
+    check(Near(entry.shapeCut * F.SHAPE_PADDED, Art.ICON) and Near(icon.w, 60 * 37.5 / 50) and icon.cut[1] == -0.2
+        and icon.cut[2] == 1.2, "as wide as the icons they replace, the picture cropped as the button's")
+    local all, other = true, true
+    for _, each in ipairs(unit.entries) do all = all and each.shape == "Skin\\circle" end
+    for i, each in ipairs(F.Units()) do
+        if i ~= one then for _, e in ipairs(each.entries) do other = other and e.shape == nil end end
+    end
+    check(all and other, "every icon of that flyout, and of no other")
+    F.Reshape()
+    check(icon:GetNumMaskTextures() == 1 and entry.back:GetNumMaskTextures() == 1, "looked at again, each mask is worn once")
+    -- a corner radius: no empty edge about the mask
+    host.icon.cut = nil
+    F.Reshape()
+    check(Near(entry.shapeCut, Art.ICON) and icon:GetNumMaskTextures() == 1, "a rounded corner's mask is as wide as the icon")
+    host.icon:RemoveMaskTexture(round)
+    host.icon:AddMaskTexture(host.IconMask)
+    host.icon.w = nil
+    F.Reshape()
+    check(entry.shape == nil and icon:GetNumMaskTextures() == 1 and icon:GetMaskTexture(1) == entry.gameMask
+        and entry.back:GetNumMaskTextures() == 0 and entry:GetHighlightTexture():GetNumMaskTextures() == 0
+        and entry:GetNormalTexture().alpha == 1 and entry:GetNormalTexture().atlas == Art.NAMES.frame
+        and entry.back.atlas == Art.NAMES.back and icon.cut[1] == 0 and icon.cut[2] == 1,
+        "the skin gone, they wear the game's frame again")
+end
 rightClick(host)
 window.IconSelector.picked(2, 600001)
 window:CancelButton_OnClick()
