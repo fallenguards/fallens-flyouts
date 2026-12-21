@@ -13565,6 +13565,127 @@ do
     for _ = 1, 4 do flushAll() end
 end
 
+print("talent loadouts that change the bars: a flyout is on its own slot in each")
+do
+    local F = NS.Flyouts
+    W.placed = W.placed or {}
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    local all = F.List()
+    offBars(all)
+    -- the bars changed as a whole by no hand: what slots 9 to 11 hold
+    local function Loadout(a, b, c)
+        W.placed[9], W.placed[10], W.placed[11] = a, b, c
+        for _, slot in ipairs({ 9, 10, 11 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+        for _ = 1, 4 do flushAll() end
+    end
+    Loadout(9801, 9850, false)
+    F.Apply()
+    stack("ActionButton9", 9802)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton9")
+    -- the other loadout: its ability is on a slot the flyout never was on, so it waits; put there from Your Flyouts
+    Loadout(9850, 9850, 9801)
+    local waits = flyout ~= nil and F.Lost(flyout) and F.At("ActionButton11") == nil
+    flyout.host, flyout.slot, flyout.at = "ActionButton11", nil, nil
+    F.Moved()
+    F.Follow()
+    for _ = 1, 4 do flushAll() end
+    check(waits and F.At("ActionButton11") == flyout, "in the second loadout it is put on another button")
+    local good = true
+    for _ = 1, 3 do
+        Loadout(9801, 9850, false)
+        good = good and F.At("ActionButton9") == flyout and F.At("ActionButton11") == nil and not F.Lost(flyout)
+        Loadout(9850, 9850, 9801)
+        good = good and F.At("ActionButton11") == flyout and F.At("ActionButton9") == nil and not F.Lost(flyout)
+    end
+    check(good, "there and back three times, it is on its button in each: now on " .. tostring(flyout.host))
+    -- a loadout with neither: it waits, kept, and is back with the first
+    Loadout(9850, 9850, false)
+    local kept = F.Lost(flyout) and #F.List() == 1
+    Loadout(9801, 9850, false)
+    check(kept and F.At("ActionButton9") == flyout, "a loadout without its ability: it waits and comes back")
+    -- the places it has been on are this character's, saved with where it stands
+    NS.Profiles.Sync()
+    local saved
+    for _, record in pairs(FallensFlyoutsDB.chars) do
+        local spot = type(record.placed) == "table" and record.placed[flyout.uid]
+        if spot and spot.stood then saved = table.concat(spot.stood, ",") end
+    end
+    check(saved == "9,11", "both slots are saved with its place: " .. tostring(saved))
+    offBars(all)
+    Loadout(false, false, false)
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+end
+
+print("random bar changes by no hand: no flyout is ever lost")
+do
+    local F, P = NS.Flyouts, NS.Profiles
+    W.placed = W.placed or {}
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    offBars(F.List())
+    local function Put(t)
+        for slot = 1, 11 do W.placed[slot] = t[slot] or false end
+        for slot = 1, 11 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+        for _ = 1, 4 do flushAll() end
+    end
+    Put({ [5] = 9801, [6] = 9811, [7] = 9821 })
+    F.Apply()
+    for i, id in ipairs({ 9802, 9812, 9822 }) do
+        stack("ActionButton" .. (4 + i), id)
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        for _ = 1, 4 do flushAll() end
+    end
+    local function State()
+        local out = {}
+        for _, f in ipairs(FallensFlyoutsDB.library) do
+            local e = {}
+            for _, x in ipairs(F.Full(f)) do e[#e + 1] = x.id end
+            out[#out + 1] = f.uid .. ":" .. f.main.id .. ":" .. table.concat(e, "/")
+        end
+        table.sort(out)
+        return table.concat(out, " ")
+    end
+    local mine = {}
+    for i, f in ipairs(F.List()) do mine[i] = f end
+    -- each has stood on several slots, some of them another's too
+    for i, own in ipairs({ { 5, 8, 9 }, { 6, 9, 5 }, { 7, 10, 8 } }) do mine[i].stood = own end
+    local start, bin = State(), #(FallensFlyoutsDB.bin or {})
+    math.randomseed(16)
+    local leads, bad, twice, stuck, moves = { 9801, 9811, 9821, 9850, false }, 0, 0, 0, 0
+    for n = 1, 400 do
+        local t = {}
+        for slot = 5, 11 do t[slot] = leads[math.random(#leads)] end
+        if n % 7 == 0 then t = {} end
+        local was = mine[1].host
+        Put(t)
+        if n % 5 == 0 then P.Sync() end
+        if mine[1].host ~= was then moves = moves + 1 end
+        if State() ~= start or #F.List() ~= 3 or #(FallensFlyoutsDB.bin or {}) ~= bin then bad = bad + 1 end
+        local on = {}
+        for _, f in ipairs(mine) do
+            if not F.Lost(f) then
+                if on[f.host] then twice = twice + 1 end
+                on[f.host] = true
+            end
+        end
+    end
+    Put({ [5] = 9801, [6] = 9811, [7] = 9821 })
+    for i, f in ipairs(mine) do if F.Lost(f) then stuck = stuck + 1 end end
+    check(moves > 50 and #mine == 3 and bad == 0 and twice == 0 and stuck == 0,
+        ("400 changes: %d flyouts, lost or altered %d times, two on one button %d times, %d not back at the end, "
+        .. "one moved %d times"):format(#mine, bad, twice, stuck, moves))
+    offBars(F.List())
+    Put({})
+    F.Apply()
+    for _ = 1, 4 do flushAll() end
+end
+
 print("a click off an open flyout shuts it, with the setting on: out of a fight and in one, on a bar button or the world")
 do
     -- Click-away: a left or right press off the flyout shuts it and still lands; run out of and in a fight.

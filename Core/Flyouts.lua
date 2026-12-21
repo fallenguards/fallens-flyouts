@@ -4646,6 +4646,11 @@ function F.Follow()
                         state.lost, change = true, true
                     end
                 end
+            elseif not apart and not flyout.auto and why == "off" and held ~= nil
+                and (search or state.sought ~= why) and F.StandBack(flyout) then
+                -- the bars were changed as a whole (another talent loadout): it is on a slot of its own there
+                state.lost, state.sought, change = nil, nil, true
+                state.apart, state.was = nil, nil
             elseif not apart and not flyout.auto and why == "off" and held ~= nil then
                 -- Button holds something else, not lifted by hand: wait for its ability; no other button takes it.
                 state.sought = why
@@ -4700,6 +4705,7 @@ function F.Follow()
             local at = held and not asleep and Bars.Shown(held)
             if at and pages and pages[1] ~= at then at = nil end
             if at and flyout.at ~= at then flyout.at = at end
+            if at and main and not flyout.auto then F.Stood(flyout, at) end
             if state.lost then
                 state.lost, change = nil, true
             elseif state.unit and held and F.Elsewhere(state.unit, held) then
@@ -4849,6 +4855,55 @@ function F.Detached(flyout, held)
     if held:GetAttribute("action") ~= nil then return false end
     local saved = flyout.at or flyout.slot
     return type(saved) == "number" and Bars.Slot(held) ~= saved
+end
+-- The slots this character has had a flyout on, the newest first. The game changes the bars as a whole with a talent
+-- loadout: its ability is gone from its button by no hand and stands on a slot it was put on in that loadout before.
+F.STOOD = 10
+function F.Stood(flyout, slot)
+    local stood = type(flyout.stood) == "table" and flyout.stood or {}
+    flyout.stood = stood
+    if stood[1] == slot then return end
+    for i = #stood, 1, -1 do
+        if stood[i] == slot then table.remove(stood, i) end
+    end
+    table.insert(stood, 1, slot)
+    stood[F.STOOD + 1] = nil
+end
+-- The flyout goes to the newest of those slots that holds its ability now: true when it went. Never to a slot that
+-- is another flyout's.
+function F.StandBack(flyout)
+    local last = flyout.at or flyout.slot
+    if type(last) == "number" then F.Stood(flyout, last) end
+    for _, slot in ipairs(type(flyout.stood) == "table" and flyout.stood or {}) do
+        if Bars.HoldsAt(slot, flyout.main) then
+            local name = Bars.FindSlot(slot, Bars.Known() or Bars.All(true), false)
+            local page
+            if not name then
+                -- on a page of Action Bar 1 out of view (a form's): kept to it there
+                local i = (slot - 1) % Bars.MAIN_COUNT + 1
+                for _, at in ipairs(Bars.PageSlots(i, flyout.main)) do
+                    if at == slot then name, page = "ActionButton" .. i, slot end
+                end
+            end
+            local free = name ~= nil and Bars.Named(name) ~= nil
+            for _, one in ipairs(list or {}) do
+                if one ~= flyout and one.host == name and (one.slot or one.at) == slot
+                    and Bars.HoldsAt(slot, one.main) then
+                    free = false
+                end
+            end
+            if free then
+                ns.Log(("%s is gone from %s by no hand and stands on slot %d, one it was on before: it goes to %s")
+                    :format(Name(flyout.main), tostring(flyout.host), slot, name))
+                Tell("follow", flyout, flyout.host, name)
+                flyout.host, flyout.at = name, slot
+                F.Stood(flyout, slot)
+                flyout.slot = page or F.SlotOn(Bars.Named(name))
+                return true
+            end
+        end
+    end
+    return false
 end
 -- whether another flyout is the button's for that slot already: laid on it, or kept to that slot of it
 function F.SlotTaken(flyout, name, slot)

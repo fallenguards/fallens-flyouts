@@ -156,6 +156,10 @@ function P.Unpack(text)
     if ok and type(value) == "table" then return value end
     return nil
 end
+-- where a flyout stands on this character's bars, as it is saved: its button, its slot, and the slots it has been on
+local function Spot(flyout)
+    return { host = flyout.host, slot = flyout.slot, at = flyout.at, stood = Copy(flyout.stood) }
+end
 -- Where each character has it: every one's saved place, and this one's where it stands now when it is on this
 -- character's bars (a row not laid out for this character holds another's, or none).
 local function Spots(flyout)
@@ -167,7 +171,7 @@ local function Spots(flyout)
     end
     for _, own in ipairs(list) do
         if own == flyout and flyout.host then
-            spots[me.id] = { host = flyout.host, slot = flyout.slot, at = flyout.at }
+            spots[me.id] = Spot(flyout)
         end
     end
     return spots
@@ -293,7 +297,7 @@ function P.Seen()
     for _, flyout in ipairs(list) do
         -- One picked up to be put on a bar has no button until it is set down: where it was stays known.
         if type(flyout.uid) == "string" and flyout.host then
-            known[flyout.uid] = { host = flyout.host, slot = flyout.slot, at = flyout.at }
+            known[flyout.uid] = Spot(flyout)
             taken[flyout.uid] = nil
         end
     end
@@ -639,7 +643,7 @@ function P.Sync()
     for _, flyout in ipairs(list) do
         -- one in the hand, picked up to be put on a bar, is where it was until it is set down
         if type(flyout.uid) == "string" and flyout.host then
-            placed[flyout.uid] = { host = flyout.host, slot = flyout.slot, at = flyout.at }
+            placed[flyout.uid] = Spot(flyout)
         end
     end
     for uid in pairs(taken) do placed[uid] = nil end
@@ -680,6 +684,7 @@ local function Build()
         local spot = type(flyout.uid) == "string" and placed[flyout.uid]
         if type(spot) == "table" then
             flyout.host, flyout.slot, flyout.at = spot.host, spot.slot, spot.at
+            flyout.stood = Copy(spot.stood)
             list[#list + 1] = flyout
         end
     end
@@ -697,7 +702,7 @@ function P.Reload()
 end
 
 -- Two flyouts alike but for where they stand
-local PLACE = { host = true, slot = true, at = true, lost = true }
+local PLACE = { host = true, slot = true, at = true, stood = true, lost = true }
 local function Alike(a, b, depth)
     if type(a) ~= "table" or type(b) ~= "table" then return a == b end
     if (depth or 0) > 20 then return false end
@@ -734,7 +739,7 @@ function P.Restore(snap, apart)
             copy.uid = NewId()
         end
         if copy then
-            copy.host, copy.slot, copy.at, copy.lost = nil, nil, nil, nil
+            copy.host, copy.slot, copy.at, copy.stood, copy.lost = nil, nil, nil, nil, nil
             P.ClicksSplit(copy.sets)
             db.library[#db.library + 1] = copy
             have[copy.uid], flyouts = copy, flyouts + 1
