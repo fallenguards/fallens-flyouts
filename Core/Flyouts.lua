@@ -4403,6 +4403,8 @@ function F.Apply()
         end
         local state = Run(flyout)
         local name = flyout.host
+        local offHere = F.OffHere(flyout)
+        if offHere then state.lost = true end
         local host = not state.lost and Bars.Named(name) or nil
         state.unit = nil
         -- On a button of Action Bar 1 that the bar turns by its page, its ability on one of the button's
@@ -4411,7 +4413,7 @@ function F.Apply()
         -- page (F.PAGE). On a bar addon's button that turns its own pages the same, woken by F.SPAGE: the button
         -- is wrapped for that here, the first time a flyout is laid on it.
         local selfPaged = F.SelfPageWrap(name) and F.SelfPages(name)
-        local slots, sleeps = F.PageSlots(flyout), false
+        local slots, sleeps = not offHere and F.PageSlots(flyout) or nil, false
         if slots and #slots > 0 then
             host = Bars.Named(name) or (selfPaged and Bars.SelfPaged(name)) or nil
             sleeps = host ~= nil and Bars.Shown(host) ~= slots[1]
@@ -4615,7 +4617,10 @@ function F.Follow()
         -- asleep on a page of its button out of view: on its button, not off it
         local asleep = main ~= nil and F.Sleeps(flyout)
         if asleep then on = true end
-        if main and not asleep and not (on and held:IsVisible()) then
+        if F.OffHere(flyout) then
+            state.sought, state.apart = nil, nil
+            if not state.lost then state.lost, change = true, true end
+        elseif main and not asleep and not (on and held:IsVisible()) then
             -- off its button or its bar hidden: looked for once
             local why = on and "hidden" or "off"
             -- Lifted by hand and still on the cursor: it goes where set down, never to a button in `apart`.
@@ -4707,6 +4712,8 @@ function F.Follow()
             end
             -- a hidden bar's button still holds it: it stays there
             if on and state.lost then state.lost, change = nil, true end
+            local at = on and held and Bars.Shown(held)
+            if type(at) == "number" then F.SpecSlot(flyout, at) end
         else
             state.sought, state.apart = nil, nil
             -- the slot its button stands for, while it is on it; not the slot of another page while it sleeps, nor
@@ -4716,6 +4723,7 @@ function F.Follow()
             if at and pages and pages[1] ~= at then at = nil end
             if at and flyout.at ~= at then flyout.at = at end
             if at and main and not flyout.auto then F.Stood(flyout, at) end
+            if at and main then F.SpecSlot(flyout, at) end
             if state.lost then
                 state.lost, change = nil, true
             elseif state.unit and held and F.Elsewhere(state.unit, held) then
@@ -4829,6 +4837,7 @@ end
 -- that is another bar's). A bar addon's button whose page in view holds nothing is no bar button just then, and is
 -- the flyout's still.
 function F.Sleeps(flyout)
+    if F.OffHere(flyout) then return false end
     local slots = F.PageSlots(flyout)
     if not (slots and #slots > 0) then return false end
     local held = Bars.Named(flyout.host)
@@ -4866,6 +4875,75 @@ function F.Detached(flyout, held)
     local saved = flyout.at or flyout.slot
     return type(saved) == "number" and Bars.Slot(held) ~= saved
 end
+-- The talent spec in use (on retail with its loadout): each has bars of its own. nil while the game says none.
+function F.Spec()
+    local now = GetTime()
+    if F.specRead == now then return F.specNow end
+    local info, class = _G.C_SpecializationInfo, _G.C_ClassTalents
+    local _, _, _, toc = GetBuildInfo()
+    local spec
+    if (tonumber(toc) or 0) < 100000 then
+        local ok, group = pcall(info and info.GetActiveSpecGroup or _G.GetActiveTalentGroup or tostring)
+        spec = ok and type(group) == "number" and "g" .. group or nil
+    else
+        local ok, index = pcall(info and info.GetSpecialization or tostring)
+        if ok and type(index) == "number" then
+            spec = "s" .. index
+            pcall(function()
+                local config = class.GetLastSelectedSavedConfigID((info.GetSpecializationInfo(index)))
+                local loadout = config and _G.C_Traits.GetConfigInfo(config)
+                -- loadouts that share their bars are one
+                if loadout and not loadout.usesSharedActionBars then spec = spec .. ":" .. config end
+            end)
+        end
+    end
+    -- the bars and the spec do not change in the same moment
+    if spec ~= F.specNow then F.specAt = now end
+    F.specRead, F.specNow = now, spec
+    return spec
+end
+-- Let go of by hand in the spec in use, while another spec's bars have it: off these bars only.
+function F.OffHere(flyout)
+    local spec = type(flyout.offs) == "table" and F.Spec()
+    return spec and flyout.offs[spec] == true or false
+end
+-- the slot it stands on in the spec in use, kept for each spec
+function F.SpecSlot(flyout, slot)
+    local spec = F.Spec()
+    if not (spec and ready) or GetTime() - (F.specAt or 0) < 2 then return end
+    if type(flyout.specs) ~= "table" then
+        flyout.specs = {}
+        -- made where another was let go of in this spec: that one's specs keep that one
+        for _, one in ipairs(list) do
+            if one ~= flyout and one.host == flyout.host and Same(one.main, flyout.main) and F.OffHere(one) then
+                flyout.offs = type(flyout.offs) == "table" and flyout.offs or {}
+                for key in pairs(one.specs or {}) do flyout.offs[key] = true end
+            end
+        end
+    end
+    flyout.specs[spec] = slot
+end
+-- Off the bars of the spec in use by hand: true when another spec's bars have it, and it is kept for them.
+function F.LeaveSpec(flyout)
+    local spec = F.Spec()
+    if not spec or type(flyout.specs) ~= "table" then return false end
+    local other = false
+    for key in pairs(flyout.specs) do other = other or key ~= spec end
+    if not other then return false end
+    flyout.specs[spec] = nil
+    -- one that fills itself is wherever its macro is put, in this spec too
+    if flyout.auto then return true end
+    flyout.offs = type(flyout.offs) == "table" and flyout.offs or {}
+    flyout.offs[spec] = true
+    return true
+end
+-- put on a bar by hand in the spec in use
+function F.EnterSpec(flyout)
+    local spec = type(flyout.offs) == "table" and F.Spec()
+    if not spec then return end
+    flyout.offs[spec] = nil
+    if next(flyout.offs) == nil then flyout.offs = nil end
+end
 -- The slots this character has had a flyout on, the newest first. The game changes the bars as a whole with a talent
 -- loadout: its ability is gone from its button by no hand and stands on a slot it was put on in that loadout before.
 F.STOOD = 10
@@ -4884,7 +4962,11 @@ end
 function F.StandBack(flyout)
     local last = flyout.at or flyout.slot
     if type(last) == "number" then F.Stood(flyout, last) end
-    for _, slot in ipairs(type(flyout.stood) == "table" and flyout.stood or {}) do
+    -- this spec's own slot goes before the newest
+    local own = type(flyout.specs) == "table" and flyout.specs[F.Spec() or ""]
+    local slots = { type(own) == "number" and own or nil }
+    for _, slot in ipairs(type(flyout.stood) == "table" and flyout.stood or {}) do slots[#slots + 1] = slot end
+    for _, slot in ipairs(slots) do
         if Bars.HoldsAt(slot, flyout.main) then
             local name = Bars.FindSlot(slot, Bars.Known() or Bars.All(true), false)
             local page
@@ -4897,7 +4979,7 @@ function F.StandBack(flyout)
             end
             local free = name ~= nil and Bars.Named(name) ~= nil
             for _, one in ipairs(list or {}) do
-                if one ~= flyout and one.host == name and (one.slot or one.at) == slot
+                if one ~= flyout and not F.OffHere(one) and one.host == name and (one.slot or one.at) == slot
                     and Bars.HoldsAt(slot, one.main) then
                     free = false
                 end
@@ -4918,7 +5000,8 @@ end
 -- whether another flyout is the button's for that slot already: laid on it, or kept to that slot of it
 function F.SlotTaken(flyout, name, slot)
     for _, one in ipairs(list or {}) do
-        if one ~= flyout and one.host == name and ((one.slot or one.at) == slot or F.At(name) == one) then
+        if one ~= flyout and one.host == name and not F.OffHere(one)
+            and ((one.slot or one.at) == slot or F.At(name) == one) then
             return true
         end
     end
@@ -7141,7 +7224,7 @@ end
 function F.Of(main)
     local asleep
     for _, flyout in ipairs(list or {}) do
-        if Same(flyout.main, main) then
+        if Same(flyout.main, main) and not F.OffHere(flyout) then
             -- one asleep on a page of Action Bar 1 out of view gives way to one in view
             if not F.Sleeps(flyout) then return flyout end
             asleep = asleep or flyout
@@ -7157,7 +7240,7 @@ function F.OnButton(main, name)
     local flyout = F.At(name)
     if flyout and Same(flyout.main, main) then return flyout end
     for _, one in ipairs(list or {}) do
-        if one.host == name and Same(one.main, main) then return one end
+        if one.host == name and Same(one.main, main) and not F.OffHere(one) then return one end
     end
     return nil
 end
@@ -7167,7 +7250,7 @@ end
 function F.OnSlot(main, slot)
     if not (main and slot) then return nil end
     for _, one in ipairs(list or {}) do
-        if Same(one.main, main) then
+        if Same(one.main, main) and not F.OffHere(one) then
             local pages = F.PageSlots(one)
             if pages then
                 -- (its own slot also while it holds the ability no more: lifted onto the cursor, say)
@@ -7540,6 +7623,7 @@ function F.Discard(flyout, why, keep)
         Run(flyout).was = nil
         if was.placed then
             flyout.host, flyout.slot, flyout.at = was.host, was.slot, was.at
+            if was.off then F.LeaveSpec(flyout) end
             Run(flyout).lost, Run(flyout).sought = nil, nil
         else
             P.TakenOff(flyout, "letgo")
@@ -7550,6 +7634,13 @@ function F.Discard(flyout, why, keep)
         end
         F.Apply()
         return false
+    end
+    -- Another talent spec of this character has it on its bars: off this spec's alone.
+    if P.HANDS[why] and F.LeaveSpec(flyout) then
+        ns.Log(("the button of %s was done away with in spec %s: its flyout is kept for the other")
+            :format(Name(flyout.main), tostring(F.Spec())))
+        F.Apply()
+        return true
     end
     -- Off this character's bars: kept in Your Flyouts while another character has it, else deleted.
     -- Auto kinds, one flyout for every character, follow the same rule.
@@ -7583,8 +7674,10 @@ function F.PutOnBar(flyout)
     -- Where it was, for a let go with no button to take it (F.Discard). Picked again while in the hand still, where it
     -- was before the first pick stays.
     if not (state.was and flyout.host == nil) then
-        state.was = { placed = placed, host = flyout.host, slot = flyout.slot, at = flyout.at }
+        state.was = { placed = placed, host = flyout.host, slot = flyout.slot, at = flyout.at,
+            off = F.OffHere(flyout) }
     end
+    F.EnterSpec(flyout)
     flyout.host, flyout.slot, flyout.at = nil, nil, nil
     state.apart, state.sought, state.lost = apart, "hand", true
     inHand[flyout] = true
@@ -7604,7 +7697,7 @@ local function Lifted(slot)
     -- Logs a flyout's button that lost the flyout's ability, with what the cursor holds then.
     do
         local kind, a, _, c, d = GetCursorInfo()
-        for _, flyout in ipairs(list) do
+        for _, flyout in ipairs(kind and list or {}) do
             local held = flyout.main and not Run(flyout).lost and Bars.Named(flyout.host)
             if held and not Bars.Holds(held, flyout.main) then
                 local now = Bars.Action(held)
@@ -7962,7 +8055,8 @@ for event in pairs(STATE_EVENTS) do pcall(events.RegisterEvent, events, event) e
 pcall(events.RegisterUnitEvent, events, "UNIT_AURA", "player")
 pcall(events.RegisterEvent, events, "UPDATE_SHAPESHIFT_FORM")
 -- the character's spells changed (one learned, a talent taken or given up): which it has not got is asked anew
-for _, event in ipairs({ "SPELLS_CHANGED", "PLAYER_TALENT_UPDATE" }) do
+for _, event in ipairs({ "SPELLS_CHANGED", "PLAYER_TALENT_UPDATE", "ACTIVE_TALENT_GROUP_CHANGED",
+    "PLAYER_SPECIALIZATION_CHANGED", "ACTIVE_COMBAT_CONFIG_CHANGED" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event, on)
@@ -8028,6 +8122,14 @@ events:SetScript("OnEvent", function(_, event, on)
         -- an item drawn before its data came: drawn again now
         F.awaited[on] = nil
         F.Looks()
+    elseif event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_SPECIALIZATION_CHANGED"
+        or event == "ACTIVE_COMBAT_CONFIG_CHANGED" then
+        -- the bars of another spec: each flyout is looked at again
+        F.specAt = GetTime()
+        if ready and list and not moved then
+            moved = "slot"
+            C_Timer.After(0.1, Sync)
+        end
     elseif event == "SPELLS_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
         if next(F.unlearned) then F.unlearned = {} end
         F.Respell()

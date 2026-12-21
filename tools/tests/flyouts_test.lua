@@ -13636,6 +13636,325 @@ do
     for _ = 1, 4 do flushAll() end
 end
 
+print("two talent specs: a flyout let go of in one is still on the other's bars")
+do
+    local F, P = NS.Flyouts, NS.Profiles
+    local kept, group = C_SpecializationInfo, 1
+    C_SpecializationInfo = { GetActiveSpecGroup = function() return group end }
+    W.placed, W.cursor = W.placed or {}, nil
+    fire("CURSOR_CHANGED")
+    offBars(F.List())
+    local bars = { { [5] = 9801, [6] = 9811 }, { [5] = 9801, [6] = 9811 } }
+    local function pass(n) for _ = 1, n or 4 do W.clock = W.clock + 1 flushAll() if W.ticker then W.ticker() end end end
+    local function show()
+        for slot = 5, 8 do W.placed[slot] = bars[group][slot] or false end
+        for slot = 5, 8 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    end
+    local function switch(to)
+        group = to
+        fire("ACTIVE_TALENT_GROUP_CHANGED", to)
+        show()
+        pass(6)
+    end
+    -- dragged off its button and let go of over nothing
+    local function letGoOf(slot)
+        W.cursor = { "spell", 1, "spell", bars[group][slot] }
+        bars[group][slot] = nil
+        W.placed[slot] = false
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_SLOT_CHANGED", slot)
+        pass(1)
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        pass()
+    end
+    local function put(slot, id)
+        bars[group][slot] = id
+        W.placed[slot] = id
+        fire("ACTIONBAR_SLOT_CHANGED", slot)
+        pass()
+    end
+    local function lib(flyout)
+        for _, one in ipairs(FallensFlyoutsDB.library) do if one == flyout then return true end end
+        return false
+    end
+    show()
+    F.Apply()
+    stack("ActionButton5", 9802)
+    stack("ActionButton6", 9812)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    pass(6)
+    local a, b = F.At("ActionButton5"), F.At("ActionButton6")
+    local binned, bin = FallensFlyoutsDB.bin, 0
+    FallensFlyoutsDB.bin = {}
+    switch(2)
+    check(a and b and F.At("ActionButton5") == a and F.At("ActionButton6") == b, "both specs hold the abilities: on both")
+    letGoOf(5)
+    check(F.At("ActionButton5") == nil and lib(a) and #(FallensFlyoutsDB.bin or {}) == bin,
+        "let go of in the second spec: off its bars, not deleted")
+    put(5, 9801)
+    check(F.At("ActionButton5") == nil, "its ability put back there is a plain button in that spec")
+    -- a login in the second spec
+    P.Sync()
+    P.Reload()
+    pass(6)
+    check(F.At("ActionButton5") == nil and F.At("ActionButton6") == b, "the same after a login there")
+    stack("ActionButton5", 9803)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    pass(6)
+    local c = F.At("ActionButton5")
+    check(c ~= nil and c ~= a and #F.Full(a) == 2 and #F.Full(c) == 2, "a new flyout made there is one of its own")
+    switch(1)
+    check(F.At("ActionButton5") == a and F.At("ActionButton6") == b and F.Full(a)[2].id == 9802,
+        "back in the first spec both are on their buttons as they were")
+    switch(2)
+    check(F.At("ActionButton5") == c, "and the second spec has its own")
+    letGoOf(5)
+    check(not lib(c) and lib(a), "one only this spec had, let go of, is deleted; the other's stays")
+    switch(1)
+    check(F.At("ActionButton5") == a, "still there in the first")
+    letGoOf(5)
+    check(not lib(a) and #(FallensFlyoutsDB.bin or {}) == bin + 2, "let go of in the last spec that had it, it is deleted")
+    -- put on another button in the second spec, each spec has its own place for it
+    letGoOf(6)
+    put(6, 9811)
+    stack("ActionButton6", 9813)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    pass(6)
+    local d = F.At("ActionButton6")
+    bars[2][5], bars[2][6], bars[2][7] = nil, nil, nil
+    switch(2)
+    check(F.Lost(d) and lib(d), "a spec without its ability: it waits")
+    F.PutOnBar(d)
+    W.cursor = nil
+    put(7, 9811)
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    pass(6)
+    local there = F.At("ActionButton7") == d
+    switch(1)
+    local first = F.At("ActionButton6") == d
+    switch(2)
+    check(there and first and F.At("ActionButton7") == d, "its own button in each spec")
+    letGoOf(7)
+    switch(1)
+    check(F.At("ActionButton6") == d, "let go of there, it is on its button in the first")
+    offBars(F.List())
+    bars[1] = {}
+    show()
+    FallensFlyoutsDB.bin = binned
+    C_SpecializationInfo = kept
+    F.Apply()
+    pass()
+end
+
+print("two specs with nothing alike on their bars: the first one's flyouts are all back, the second's own are its own")
+do
+    local F = NS.Flyouts
+    local kept, group, binned = C_SpecializationInfo, 1, FallensFlyoutsDB.bin
+    C_SpecializationInfo = { GetActiveSpecGroup = function() return group end }
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    offBars(F.List())
+    FallensFlyoutsDB.bin = {}
+    local bars = { { 9801, 9811, 9821 }, { 9831, 9841, 9851 } }
+    local function pass() for _ = 1, 5 do flushAll() if W.ticker then W.ticker() end end end
+    local function show(to)
+        group = to
+        fire("ACTIVE_TALENT_GROUP_CHANGED", to)
+        for i = 1, 3 do W.placed[4 + i] = bars[to][i] end
+        for i = 1, 3 do fire("ACTIONBAR_SLOT_CHANGED", 4 + i) end
+        pass()
+    end
+    local function make(add)
+        local out = {}
+        for i = 1, 3 do
+            stack("ActionButton" .. (4 + i), bars[group][i] + add)
+            W.cursor = nil
+            fire("ACTIONBAR_HIDEGRID")
+            pass()
+            out[i] = F.At("ActionButton" .. (4 + i))
+        end
+        return out
+    end
+    local function on(set)
+        for i = 1, 3 do
+            local flyout = F.At("ActionButton" .. (4 + i))
+            if flyout ~= (set and set[i]) or (flyout and #F.Full(flyout) ~= 2) then return false end
+        end
+        return true
+    end
+    show(1)
+    F.Apply()
+    local first = make(1)
+    pass()
+    show(2)
+    local none = on(nil)
+    show(1)
+    check(on(first) and none and #FallensFlyoutsDB.bin == 0, "none on the second spec's bars, all three back on the first's")
+    show(2)
+    local second = make(1)
+    local good = on(second)
+    for _ = 1, 4 do
+        show(1)
+        good = good and on(first)
+        show(2)
+        good = good and on(second)
+    end
+    check(good and #FallensFlyoutsDB.bin == 0, "each spec with three of its own, there and back four times")
+    offBars(F.List())
+    for i = 1, 3 do W.placed[4 + i] = false end
+    FallensFlyoutsDB.bin = binned
+    C_SpecializationInfo = kept
+    F.Apply()
+    pass()
+end
+
+print("retail: each talent loadout with bars of its own keeps its flyouts; loadouts that share bars are one")
+do
+    local F = NS.Flyouts
+    local keptSpec, keptClass, keptTraits, keptBuild = C_SpecializationInfo, C_ClassTalents, C_Traits, GetBuildInfo
+    local binned, loadout, shared = FallensFlyoutsDB.bin, 501, false
+    GetBuildInfo = function() return "12.1.7", "70009", "Nov 1 2026", 120107 end
+    C_SpecializationInfo = { GetSpecialization = function() return 2 end, GetSpecializationInfo = function() return 257 end,
+        GetActiveSpecGroup = function() return 1 end }
+    C_ClassTalents = { GetLastSelectedSavedConfigID = function(spec) return spec == 257 and loadout or nil end }
+    C_Traits = { GetConfigInfo = function() return { usesSharedActionBars = shared } end }
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    offBars(F.List())
+    FallensFlyoutsDB.bin = {}
+    local function pass() for _ = 1, 5 do flushAll() if W.ticker then W.ticker() end end end
+    local bars = { [501] = { [5] = 9801 }, [502] = { [7] = 9801 } }
+    local function show(to)
+        loadout = to
+        fire("ACTIVE_COMBAT_CONFIG_CHANGED", to)
+        for slot = 5, 7 do W.placed[slot] = bars[to][slot] or false end
+        for slot = 5, 7 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+        pass()
+    end
+    local function letGoOf(slot)
+        W.cursor = { "spell", 1, "spell", bars[loadout][slot] }
+        bars[loadout][slot], W.placed[slot] = nil, false
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_SLOT_CHANGED", slot)
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_HIDEGRID")
+        pass()
+    end
+    show(501)
+    F.Apply()
+    stack("ActionButton5", 9802)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    pass()
+    local flyout = F.At("ActionButton5")
+    check(F.Spec() == "s2:501", "a loadout is told by its spec and its number: " .. tostring(F.Spec()))
+    -- the report: put on another button in loadout B, from Your Flyouts
+    bars[502][7] = nil
+    show(502)
+    F.PutOnBar(flyout)
+    bars[502][7], W.placed[7], W.cursor = 9801, 9801, nil
+    fire("ACTIONBAR_SLOT_CHANGED", 7)
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    pass()
+    local good = F.At("ActionButton7") == flyout
+    for _ = 1, 3 do
+        show(501)
+        good = good and F.At("ActionButton5") == flyout and F.At("ActionButton7") == nil
+        show(502)
+        good = good and F.At("ActionButton7") == flyout and F.At("ActionButton5") == nil
+    end
+    check(good, "one flyout on another button in each loadout, there and back three times")
+    letGoOf(7)
+    show(501)
+    check(F.At("ActionButton5") == flyout and #FallensFlyoutsDB.bin == 0, "let go of in B, still on its button in A")
+    shared = true
+    W.clock = W.clock + 10
+    check(F.Spec() == "s2", "loadouts that share their bars are the spec's: " .. tostring(F.Spec()))
+    offBars(F.List())
+    for slot = 5, 7 do W.placed[slot] = false end
+    FallensFlyoutsDB.bin = binned
+    C_SpecializationInfo, C_ClassTalents, C_Traits, GetBuildInfo = keptSpec, keptClass, keptTraits, keptBuild
+    F.Apply()
+    pass()
+end
+
+print("random switches and removals in two specs: only what is in neither spec's bars goes")
+do
+    local F = NS.Flyouts
+    local kept, group, binned = C_SpecializationInfo, 1, FallensFlyoutsDB.bin
+    C_SpecializationInfo = { GetActiveSpecGroup = function() return group end }
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    offBars(F.List())
+    FallensFlyoutsDB.bin = {}
+    math.randomseed(17)
+    local ids = { 9801, 9811, 9821 }
+    local wrong, taken, gone = 0, 0, 0
+    local function pass() for _ = 1, 5 do flushAll() if W.ticker then W.ticker() end end end
+    for round = 1, 12 do
+        local bars = { {}, {} }
+        for i, id in ipairs(ids) do bars[1][4 + i], bars[2][4 + i] = id, id end
+        local function show(to)
+            group = to
+            fire("ACTIVE_TALENT_GROUP_CHANGED", to)
+            for slot = 5, 7 do W.placed[slot] = bars[to][slot] or false end
+            for slot = 5, 7 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+            pass()
+        end
+        show(1)
+        F.Apply()
+        local mine = {}
+        for i, id in ipairs(ids) do
+            stack("ActionButton" .. (4 + i), id + 1)
+            W.cursor = nil
+            fire("ACTIONBAR_HIDEGRID")
+            pass()
+            mine[i] = F.At("ActionButton" .. (4 + i))
+        end
+        pass()
+        show(2)
+        for _ = 1, 8 do
+            local slot = math.random(5, 7)
+            if math.random(2) == 1 then show(3 - group) end
+            if bars[group][slot] then
+                taken = taken + 1
+                W.cursor = { "spell", 1, "spell", bars[group][slot] }
+                bars[group][slot], W.placed[slot] = nil, false
+                fire("CURSOR_CHANGED")
+                fire("ACTIONBAR_SLOT_CHANGED", slot)
+                W.cursor = nil
+                fire("CURSOR_CHANGED")
+                fire("ACTIONBAR_HIDEGRID")
+                pass()
+            end
+            for i, flyout in ipairs(mine) do
+                local there = false
+                for _, one in ipairs(FallensFlyoutsDB.library) do there = there or one == flyout end
+                local due = (bars[1][4 + i] or bars[2][4 + i]) ~= nil
+                local on = F.At("ActionButton" .. (4 + i)) == flyout
+                if there ~= due or on ~= (bars[group][4 + i] ~= nil) then wrong = wrong + 1 end
+                if not there then gone = gone + 1 end
+            end
+        end
+        offBars(F.List())
+    end
+    check(wrong == 0 and taken > 30 and gone > 0, ("%d taken off by hand in 12 rounds: %d times a flyout was not "
+        .. "where it should be"):format(taken, wrong))
+    for slot = 5, 7 do W.placed[slot] = false end
+    FallensFlyoutsDB.bin = binned
+    C_SpecializationInfo = kept
+    F.Apply()
+    pass()
+end
+
 print("random bar changes by no hand: no flyout is ever lost")
 do
     local F, P = NS.Flyouts, NS.Profiles

@@ -13,8 +13,8 @@ local DEPTH, LETTERS, ITEMS = 6, 2048, 400
 -- the kinds an icon can be, and what each flyout keeps that is this computer's or this session's alone
 local KINDS = { spell = true, item = true, macro = true, mount = true, battlepet = true, equipmentset = true,
     outfit = true }
-local LOCAL = { host = true, slot = true, at = true, stood = true, lost = true, have = true, number = true,
-    last = true }
+local LOCAL = { host = true, slot = true, at = true, stood = true, specs = true, offs = true,
+    lost = true, have = true, number = true, last = true }
 -- the sides of its button a flyout can open from, and run along
 local WAYS = { UP = true, DOWN = true, LEFT = true, RIGHT = true }
 
