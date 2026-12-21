@@ -11294,28 +11294,43 @@ do
     local box = W.focus
     W.base.T = nil
     box.scripts.OnKeyDown(box, "T")
-    check(GetBindingAction("T") == "FALLENSFLYOUTS_PICK1" and W.saves ~= nil and NS.Keys.Waiting() == nil
-        and every.rows[1].key.text == "T", "T pressed: spot 1 of every flyout is T now, kept as the game keeps its keys")
-    -- the open flyout's keys are read again at the addon's next pass, as after the game's own key menu
-    rebound()
+    check(GetBindingAction("T") == "" and NS.Profiles.Data().spotKeys[1].key == "T" and NS.Keys.Waiting() == nil
+        and every.rows[1].key.text == "T", "T pressed: spot 1 of every flyout is T now, and none of the game's keys")
     tap("1")
     tap("T")
     check(W.casts[#W.casts] == "spell:101", "an open flyout's first icon is picked with T: " .. tostring(W.casts[#W.casts]))
-    -- a key that did something else: taken from it, said in red
+    -- a key that does something else: borrowed while a flyout is open, and its own again
+    local errors = #W.errors
     W.base.Y = "TOGGLEWORLDMAP"
     BINDING_NAME_TOGGLEWORLDMAP = "World Map"
     every.rows[2].key.scripts.OnClick(every.rows[2].key, "LeftButton")
     box = W.focus
     box.scripts.OnKeyDown(box, "Y")
-    check(GetBindingAction("Y") == "FALLENSFLYOUTS_PICK2" and W.errors[#W.errors] == "Y did World Map: it picks spot 2 of every flyout now.",
-        "a key that did something else is taken from it, as the game's key menu does, and said in red: "
-            .. tostring(W.errors[#W.errors]))
+    check(W.base.Y == "TOGGLEWORLDMAP" and GetBindingAction("Y", true) == "TOGGLEWORLDMAP" and #W.errors == errors,
+        "a key that does something else keeps doing it with every flyout shut")
+    tap("1")
+    check(GetBindingAction("Y", true):find("FallensFlyoutsEntry", 1, true) ~= nil and W.base.Y == "TOGGLEWORLDMAP",
+        "with a flyout open it picks the second icon: " .. tostring(GetBindingAction("Y", true)))
+    tap("Y")
+    check(GetBindingAction("Y", true) == "TOGGLEWORLDMAP", "picked and shut, the key is the World Map's again")
+    -- one key, one spot
+    every.rows[3].key.scripts.OnClick(every.rows[3].key, "LeftButton")
+    box = W.focus
+    box.scripts.OnKeyDown(box, "Y")
+    check(every.rows[2].key.text == "2" and every.rows[3].key.text == "Y", "given to another spot, it leaves the first")
+    every.rows[3].key.scripts.OnClick(every.rows[3].key, "RightButton")
+    -- one the game's key menu holds for a spot: let go there
+    W.base.U = "FALLENSFLYOUTS_PICK2"
+    every.rows[2].key.scripts.OnClick(every.rows[2].key, "LeftButton")
+    box = W.focus
+    box.scripts.OnKeyDown(box, "Y")
+    check((GetBindingAction("U") or "") == "" and every.rows[2].key.text == "Y",
+        "a key of its row in the game's key menu is let go as the settings give it another")
     -- right-click: the usual key back
     every.rows[1].key.scripts.OnClick(every.rows[1].key, "RightButton")
-    check((GetBindingAction("T") or "") == "" and GetBindingKey("FALLENSFLYOUTS_PICK1") == nil and every.rows[1].key.text == "1",
-        "right-click: spot 1 has its usual key again, and T does nothing in the game's keys")
     every.rows[2].key.scripts.OnClick(every.rows[2].key, "RightButton")
-    W.base.Y = "TOGGLEWORLDMAP"
+    check(NS.Profiles.Data().spotKeys == nil and every.rows[1].key.text == "1" and every.rows[2].key.text == "2"
+        and W.base.Y == "TOGGLEWORLDMAP", "right-click: the spots have their usual keys again")
     -- in a fight nothing changes
     W.combat = true
     every.rows[3].key.scripts.OnClick(every.rows[3].key, "LeftButton")

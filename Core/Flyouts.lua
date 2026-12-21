@@ -6594,13 +6594,16 @@ function F.SetBind(on)
     local data = P.Data()
     if not data then return false end
     data.noBind = (not on) or nil
-    -- the keys bound afresh, with none open, and the words on the icons
+    F.KeysAfresh()
+    return true
+end
+-- the keys bound afresh, with none open, and the words on the icons
+function F.KeysAfresh()
     if root then
         F.Shut()
         Rebind()
     end
     for f = 1, used do Labels(units[f]) end
-    return true
 end
 
 -- Keep a flyout open after casting: true, or "RightCloses"/"LeftCloses" (profile, off).

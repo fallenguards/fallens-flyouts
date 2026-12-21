@@ -142,7 +142,7 @@ local function Take(key, pad)
     if ALONE[key] or (IsKeyPressIgnoredForBinding and IsKeyPressIgnoredForBinding(key)) then return end
     local ok, why
     if w.spot then
-        -- spot i of every flyout, as the game's key menu sets it
+        -- spot i of every flyout
         local Binds = ns.Binds
         if RESET[key] then
             ok, why = Binds.SetPick(w.i, nil, pad)

@@ -1,6 +1,6 @@
 local _, ns = ...
 -- luacheck: read globals GetBindingKey IsBindingForGamePad SETTINGS_QUICK_KEYBIND_BUTTON InCombatLockdown
--- luacheck: read globals SetBinding SaveBindings GetCurrentBindingSet GetBindingAction GetBindingText
+-- luacheck: read globals SetBinding SaveBindings GetCurrentBindingSet GetBindingAction
 
 -- Key menu rows for the twelve spots of an open flyout (Bindings.xml); per-icon keys live in /ff.
 -- Legacy per-flyout rows stay declared, hidden, so a key set on one carries over to its icon.
@@ -24,8 +24,6 @@ local TEXT = {
     one = "All flyout keys, these and the keys of one flyout, are in the addon's settings: /ff.",
     one2 = "Or use %s above: open the flyout, hover an icon, press the key.",
     quick = "Quick Keybind Mode",
-    -- a key that did something else, taken from it as the game's own key menu takes it
-    took = "%s did %s: it picks spot %d of every flyout now.",
 }
 B.TEXT = TEXT
 
@@ -60,36 +58,53 @@ local function Held(command)
     return key, pad
 end
 
--- the key and the pad button set for spot i of every flyout, if any
-function B.Pick(i) return Held(PICK .. i) end
+-- the keys of the spots set in the addon's settings: { [i] = { key, pad } }, the profile's
+local function Own()
+    local data = ns.Profiles.Data()
+    return data and data.spotKeys
+end
 
--- Spot i of every flyout set to `key` (a pad button where `pad`), from the addon's settings, as the game's
--- key menu sets its row: the row's key of that kind replaced and the game's keys saved. A key that did
--- something else is taken from that, the game's own way, and it is said in red. No key: the row's key of
--- that kind cleared, and spot i has its usual key again.
+-- the key and the pad button set for spot i of every flyout, if any: in the settings, else in the game's key menu
+function B.Pick(i)
+    local own = Own()
+    local one = own and own[i] or {}
+    local key, pad = Held(PICK .. i)
+    return one.key or key, one.pad or pad
+end
+
+-- Spot i of every flyout set to `key` (a pad button where `pad`), from the addon's settings. Kept by the addon and
+-- bound only while a flyout is open, as 1 to = are: whatever the key does in the game's keys, it still does.
+-- No key: spot i has its usual key again. A key one of the rows in the game's key menu holds is let go there.
 function B.SetPick(i, key, pad)
     if InCombatLockdown() then return false, ns.Flyouts.TEXT.fight end
-    if not (SetBinding and GetBindingKey) then return false end
-    local command = PICK .. i
-    local had, hadPad = Held(command)
-    if key == nil and pad == nil then
-        -- the row as it was: its usual key and pad button both
-        if had then SetBinding(had) end
-        if hadPad then SetBinding(hadPad) end
+    local data = ns.Profiles.Data()
+    if not data then return false end
+    local own = data.spotKeys or {}
+    local kind = pad and "pad" or "key"
+    local loose = {}
+    local had, hadPad = Held(PICK .. i)
+    if key == nil then
+        own[i] = nil
+        loose[1] = had
+        loose[#loose + 1] = hadPad
     else
-        local old = pad and hadPad or (not pad and had)
-        if old then SetBinding(old) end
-    end
-    if key then
-        local was = GetBindingAction(key)
-        if type(was) == "string" and was ~= "" and was ~= command then
-            local named = _G["BINDING_NAME_" .. was]
-            ns.Warn(TEXT.took:format(GetBindingText and GetBindingText(key) or key,
-                type(named) == "string" and named or was, i))
+        -- a key picks one spot
+        for at, one in pairs(own) do
+            if one[kind] == key then one[kind] = nil end
+            if not (one.key or one.pad) then own[at] = nil end
         end
-        SetBinding(key, command)
+        own[i] = own[i] or {}
+        own[i][kind] = key
+        if pad then loose[1] = hadPad else loose[1] = had end
+        local was = GetBindingAction and GetBindingAction(key)
+        if type(was) == "string" and was:find("^" .. PICK .. "%d+$") then loose[#loose + 1] = key end
     end
-    if SaveBindings and GetCurrentBindingSet then SaveBindings(GetCurrentBindingSet()) end
+    data.spotKeys = next(own) and own or nil
+    if SetBinding and #loose > 0 then
+        for _, one in ipairs(loose) do SetBinding(one) end
+        if SaveBindings and GetCurrentBindingSet then SaveBindings(GetCurrentBindingSet()) end
+    end
+    ns.Flyouts.KeysAfresh()
     return true
 end
 
