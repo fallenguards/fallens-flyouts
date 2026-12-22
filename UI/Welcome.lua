@@ -686,6 +686,27 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.13.0", date = "2026-12-21", parts = {
+        { name = "Added", items = {
+            "New \"Number icons left to right\" setting on the Keybindings page. A flyout that opens to the " ..
+                "left then reads 1, 2, 3 from its left end. It is off by default, and each flyout can have its " ..
+                "own choice in its window.",
+        } },
+        { name = "Changed", items = {
+            "On action bars with round or rounded buttons, the icons inside a flyout now have the same shape " ..
+                "as the button it opens from.",
+        } },
+        { name = "Fixed", items = {
+            "Flyouts no longer go missing after you switch talent specs or loadouts. When you switch back, " ..
+                "each one is on the button it had in that spec.",
+            "Removing a flyout in one talent spec or loadout no longer removes it from the others.",
+            "Setting a \"Default flyout binds\" key, such as Q or E, no longer takes that key off your action " ..
+                "bars. It picks an icon only while a flyout is open. A bar key that was already lost has to be " ..
+                "set again once.",
+            "An icon you choose for a flyout now has the same shape as the rest of your action bar's buttons, " ..
+                "instead of staying square.",
+        } },
+    } },
     { version = "1.12.0", date = "2026-12-20", parts = {
         { name = "Added", items = {
             "New \"Lock flyouts\" setting on the General page, or type /ff lock and /ff unlock. While locked, " ..
