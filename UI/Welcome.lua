@@ -26,6 +26,8 @@ local VIEW_H, BAR_ROOM = 250, 24
 local RESET_ROOM = 18
 -- the room a slider's value takes at its right, kept inside the window; how far in from its box a slider stands
 local VALUE_ROOM, SLIDER_IN = 80, 30
+-- the width of the drop down that goes with a box
+local CHOICE_W = 140
 -- how long after the login it comes up: the bars are placed by then
 local WAIT = 4
 -- kept with the saved data: still to be shown, or closed by the player
@@ -197,13 +199,26 @@ local function Build()
         box:SetScript("OnLeave", NoTip)
         return box
     end
-    -- Keybind and click actions first: the settings page's rows (A.BuildClicks), each with its reset button.
     local A, IT = ns.Arrange, ns.Icon.TEXT
+    -- A flyout's style first, as on the settings page (A.BuildStyle)
+    frame.styleHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    frame.styleHead:SetPoint("TOPLEFT", frame.each, "BOTTOMLEFT", 0, -GAP)
+    frame.styleHead:SetText(words.styleHead)
+    frame.styleLabel = optional:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    frame.styleLabel:SetText(IT.style)
+    frame.style = ns.List.Drop(optional)
+    frame.style:SetWidth(A.DropW())
+    frame.style.title, frame.style.tipKey = IT.styleName, "style"
+    frame.style:HookScript("OnEnter", Tip)
+    frame.style:HookScript("OnLeave", NoTip)
+    frame.style:SetupMenu(A.FillStyle("style"))
+    frame.styleTall = GAP + A.CLICK_STEP
+    -- Then keybind and click actions: the settings page's rows (A.BuildClicks), each with its reset button.
     frame.clicksHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    frame.clicksHead:SetPoint("TOPLEFT", frame.each, "BOTTOMLEFT", 0, -GAP)
+    frame.clicksHead:SetPoint("TOPLEFT", frame.styleHead, "BOTTOMLEFT", 0, -frame.styleTall)
     frame.clicksHead:SetText(words.clicksHead)
     frame.clicks, frame.clickLabels, frame.resets = {}, {}, {}
-    local clickRows, labelW = { "modifier" }, 0
+    local clickRows, labelW = { "modifier" }, frame.styleLabel:GetStringWidth() or 0
     for _, key in ipairs(A.CLICK_ROWS) do clickRows[#clickRows + 1] = key end
     for _, key in ipairs(clickRows) do
         local label = optional:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -213,6 +228,9 @@ local function Build()
         frame.clickLabels[key] = label
     end
     A.RowWords(frame.clickLabels)
+    -- (in the same column as the rows under it)
+    frame.style:SetPoint("TOPLEFT", frame.styleHead, "BOTTOMLEFT", labelW + GAP, -GAP / 2)
+    frame.styleLabel:SetPoint("LEFT", frame.style, "LEFT", -(labelW + GAP), 0)
     for i, key in ipairs(clickRows) do
         local drop = ns.List.Drop(optional)
         drop:SetWidth(A.DropW())
@@ -247,6 +265,26 @@ local function Build()
         return F.SetCloseAfter(on and F.CloseTime() or 0)
     end)
     frame.waitOn:SetPoint("TOPLEFT", frame.keep, "BOTTOMLEFT")
+    -- the choice that goes with a box, under it and there only while it is ticked (W.Sync)
+    local function Under(box, text, tip, fill)
+        local line = CreateFrame("Frame", nil, optional)
+        line:SetPoint("TOPLEFT", box, "BOTTOMLEFT", SLIDER_IN, 0)
+        local label = line:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        label:SetPoint("LEFT", line, "LEFT")
+        label:SetText(text)
+        local drop = ns.List.Drop(line)
+        drop:SetWidth(CHOICE_W)
+        drop:SetPoint("LEFT", label, "RIGHT", GAP, 0)
+        drop.title, drop.tip = text, tip
+        drop:HookScript("OnEnter", Tip)
+        drop:HookScript("OnLeave", NoTip)
+        drop:SetupMenu(fill)
+        line:SetSize(row - SLIDER_IN, math.max(A.CLICK_STEP, drop:GetHeight() or 0))
+        line.drop, line.label = drop, label
+        return line
+    end
+    frame.hoverWith = Under(frame.hover, words.hoverWith, words.hoverWithTip, A.FillHoverWith)
+    frame.keepExcept = Under(frame.keep, words.keepExcept, words.keepExceptTip, A.FillKeepExcept)
     -- (frame.wait: frame.close is the window's own x)
     local unnamed
     frame.wait, unnamed = ns.OptionsSlider(optional, "", 1, F.WAIT_HIGH, 1, function(seconds)
@@ -321,7 +359,10 @@ local function Fit()
     local height = TITLE + Tall(frame.make) + GAP + Tall(frame.turn) + GAP + Tall(frame.icon) + GAP
         + TOGGLE
     -- what the heading opens is as high as it always is; what it holds is as high as its parts, and scrolls in it
-    local holds = Tall(frame.each) + GAP + Tall(frame.clicksHead) + frame.clicksTall
+    local holds = Tall(frame.each) + GAP + Tall(frame.styleHead) + frame.styleTall
+        + Tall(frame.clicksHead) + frame.clicksTall
+        + (frame.hoverWith:IsShown() and frame.hoverWith:GetHeight() or 0)
+        + (frame.keepExcept:IsShown() and frame.keepExcept:GetHeight() or 0)
         + Tall(frame.closingHead) + GAP / 4 + (frame.hover:GetHeight() or 0)
         + (frame.away:GetHeight() or 0)
         + (frame.other:GetHeight() or 0) + (frame.keep:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0)
@@ -383,6 +424,7 @@ function W.Sync()
     frame.each:SetText(each)
     -- what its keybind and each click do: each drop down as the setting is now, and its reset button
     ns.Arrange.RowWords(frame.clickLabels)
+    frame.style:GenerateMenu()
     for _, drop in pairs(frame.clicks) do drop:GenerateMenu() end
     ns.Arrange.ResetsOf(frame.resets)
     frame.last:SetChecked(F.ShowLast())
@@ -390,6 +432,15 @@ function W.Sync()
     frame.away:SetChecked(F.Away())
     frame.other:SetChecked(F.Other())
     frame.keep:SetChecked(F.Keep() and true or false)
+    -- a ticked box's own choice under it, the next box under that
+    for _, part in ipairs({ { frame.hover, frame.hoverWith, frame.away, F.Hover() },
+        { frame.keep, frame.keepExcept, frame.waitOn, F.Keep() } }) do
+        local box, choice, after, on = part[1], part[2], part[3], part[4] and true or false
+        choice:SetShown(on)
+        choice.drop:GenerateMenu()
+        after:ClearAllPoints()
+        after:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, on and -choice:GetHeight() or 0)
+    end
     -- a flyout left open: its box, and its slider under it only while the box is ticked; what follows moves up
     local timed = F.CloseAfter() ~= nil
     frame.waitOn:SetChecked(timed)

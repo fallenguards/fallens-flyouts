@@ -1119,6 +1119,7 @@ function A.FillHoverWith(_, root)
             local ok, why = F.SetHover(value)
             if not ok and why then ns.Warn(why) end
             A.Boxes()
+            ns.Welcome.Sync()
         end, choice[1])
     end
 end
@@ -1147,6 +1148,7 @@ function A.FillKeepExcept(_, root)
             local ok, why = F.SetKeep(value)
             if not ok and why then ns.Warn(why) end
             A.Boxes()
+            ns.Welcome.Sync()
         end, choice[1])
     end
 end

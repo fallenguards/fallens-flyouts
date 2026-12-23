@@ -9281,19 +9281,22 @@ do
     local closed = up.h
     check(up.setup.label.text == "Optional setup" and not up.view:IsShown()
         and up.setup.toggle:GetNormalTexture().texture == "common-button-dropdown-closed"
-        and up.clicksHead.point[2] == up.each and up.closingHead.point[2] == up.clicksHead
+        and up.clicksHead.point[2] == up.styleHead and up.closingHead.point[2] == up.clicksHead
         and up.clicks.keyShown:GetParent() == up.optional and up.last:GetParent() == up.optional
         and up.icons[1].parent == up.optional,
         "under them \"Optional setup\", shut at first, with the toggle the game's settings list has; what a flyout's "
             .. "keybind and clicks do, what shuts a flyout, the setting of the flyouts' buttons and the presets are in it")
     -- Setup order: keybind and clicks, opening and closing, flyout buttons, then presets, each headed.
-    check(up.clicksHead.text == "Keybind and clicks on a flyout's button" and up.clicksHead.point[2] == up.each
+    check(up.styleHead.text == "Flyout style" and up.styleHead.point[2] == up.each
+        and up.style.point[2] == up.styleHead and up.styleLabel.text == "Flyout style:"
+        and up.style.point[4] == up.clicks.keyShown.point[4] and up.style:GetParent() == up.optional
+        and up.clicksHead.text == "Keybind and clicks on a flyout's button" and up.clicksHead.point[2] == up.styleHead
         and up.closingHead.text == "Opening and closing a flyout" and up.closingHead.point[2] == up.clicksHead
         and up.buttonsHead.text == "Flyout buttons" and up.buttonsHead.point[2] == up.waitOn
         and up.last.point[2] == up.buttonsHead
         and up.presetsHead.text == "Preset flyouts" and up.presetsHead.point[2] == up.last
         and up.auto.point[2] == up.presetsHead,
-        "in it a heading for each part, in this order: what a flyout's keybind and clicks do, what opens and shuts a "
+        "in it a heading for each part, in this order: the flyout's style, what a flyout's keybind and clicks do, what opens and shuts a "
         .. "flyout, the flyouts' bar buttons with the box under its own, then the presets")
     check(up.own.text == 'You can also make your own from any mix of kinds on the "Automatic Flyouts" page of the settings.' and up.own.point[2] == up.icons[1],
         "under the presets, that one's own can be made in the settings: " .. tostring(up.own.text))
@@ -9305,7 +9308,7 @@ do
     up.setup.scripts.OnClick(up.setup)
     -- The setup's view is a fixed height that scrolls.
     -- (The modifier, keybind and click rows: five, 30 apart, half a gap above and below.)
-    local holds = up.each:GetStringHeight() + 12 + up.clicksHead:GetStringHeight() + 6 + 5 * 30 + 6
+    local holds = up.each:GetStringHeight() + 12 + up.styleHead:GetStringHeight() + 12 + 30 + up.clicksHead:GetStringHeight() + 6 + 5 * 30 + 6
         + up.closingHead:GetStringHeight() + 3 + up.hover:GetHeight()
         + up.away:GetHeight() + up.other:GetHeight() + up.keep:GetHeight()
         + up.waitOn:GetHeight() + 12 + up.buttonsHead:GetStringHeight() + 3
@@ -9321,7 +9324,7 @@ do
     -- First in it: each flyout can have settings of its own.
     check(up.each.text == "You can change these for individual flyouts by right-clicking their flyout button and "
         .. "going to the \"Settings (this flyout)\" tab." and up.each.point[2] == up.optional
-        and up.clicksHead.point[2] == up.each,
+        and up.styleHead.point[2] == up.each,
         "first in it, a line that each flyout can have these of its own, and where: " .. tostring(up.each.text))
     local names = {}
     for i, icon in ipairs(up.icons) do names[i] = icon.kind.name end
@@ -9409,6 +9412,45 @@ do
     tick(page.closeOn, false)
     check(not F17.Away() and not F17.Other() and F17.CloseAfter() == nil and not up.waitOn:GetChecked()
         and not up.wait:IsShown(), "all three off again for what follows")
+    -- a flyout's style, and the choice that goes with a ticked box: this window and the settings page alike
+    do
+        local function pick(drop, label)
+            drop:GenerateMenu()
+            for _, one in ipairs(drop.rows) do
+                if one.label == label then return one.pick() end
+            end
+        end
+        pick(up.style, "Radial at the mouse")
+        local ring = F17.Style() == "mouse" and up.style.Text.text == "Radial at the mouse"
+            and NS.ProfileUI.panel.styleRows.style.drop.Text.text == "Radial at the mouse"
+        F17.SetStyle("standard")
+        NS.Arrange.Refresh()
+        check(ring and up.style.Text.text == "Standard",
+            "a style picked here is the setting and on the settings page at once, and one picked there is here")
+        local bare = up.optional.h
+        check(not up.hoverWith:IsShown() and not up.keepExcept:IsShown() and up.away.point[5] == 0
+            and up.waitOn.point[5] == 0, "neither box ticked: no choice under it and no room kept for one")
+        tick(up.hover, true)
+        tick(up.keep, true)
+        check(up.hoverWith:IsShown() and up.keepExcept:IsShown() and up.hoverWith.point[2] == up.hover
+            and up.keepExcept.point[2] == up.keep and up.away.point[5] == -up.hoverWith:GetHeight()
+            and up.waitOn.point[5] == -up.keepExcept:GetHeight() and up.hoverWith:GetHeight() > 0
+            and up.optional.h == bare + up.hoverWith:GetHeight() + up.keepExcept:GetHeight(),
+            "each ticked: its choice right under it, what follows lower by its height, and all of it can be scrolled to")
+        pick(up.hoverWith.drop, "Alt Key")
+        pick(up.keepExcept.drop, "Right-click")
+        check(F17.Hover() == "ALT" and up.hoverWith.drop.Text.text == "Alt Key" and up.hover:GetChecked()
+            and page.hoverWith.Text.text == "Alt Key" and F17.Keep() ~= true and F17.Keep() ~= false
+            and page.keepExcept.Text.text == "Right-click", ("the key held for mouseover and the click that closes a "
+            .. "kept-open flyout are set here, on the settings page too: %s, %s"):format(tostring(F17.Hover()),
+            tostring(F17.Keep())))
+        pick(page.hoverWith, "None")
+        check(F17.Hover() == true and up.hoverWith.drop.Text.text == "None", "and set there, this window follows")
+        tick(up.hover, false)
+        tick(up.keep, false)
+        check(F17.Hover() == false and F17.Keep() == false and not up.hoverWith:IsShown() and up.optional.h == bare,
+            "unticked, the choices are gone and the rows close up")
+    end
     -- it can be dragged, and stays where it is put
     check(up.movable == true and up.clamped == true and up.scripts.OnDragStart ~= nil and up.scripts.OnDragStop ~= nil,
         "the window may be moved, and is kept on the screen")
@@ -16733,11 +16775,11 @@ do
     row(up.clicks.modifier, "None").pick()
     placed = placed and with == "Alt + Left-click action:" and up.clickLabels.clickLeft.text == "Left-click action:"
     local words = table.concat(order, " | ")
-    check(up.clicksHead.text == "Keybind and clicks on a flyout's button" and up.clicksHead.point[2] == up.each
+    check(up.clicksHead.text == "Keybind and clicks on a flyout's button" and up.clicksHead.point[2] == up.styleHead
         and up.closingHead.point[2] == up.clicksHead and placed and up.optional.h >= 5 * A.CLICK_STEP
         and words == "Modifier: | Keybind action: | Left-click action: | Right-click action: | Middle-click action:"
         and up.clicks.modifier.Text.text == "None",
-        "first of what Optional setup opens: the heading and the five rows of the settings page, each with its reset "
+        "under the style in what Optional setup opens: the heading and the five rows of the settings page, each with its reset "
         .. "button grayed as shipped, and the opening and closing settings under them: " .. words)
     -- a pick there is the setting at once, and the settings page shows it; its reset button gives it back
     row(up.clicks.clickLeft, "Casts the ability shown").pick()
