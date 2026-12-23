@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.14.1] - 2026-12-23
+
+### Fixed
+- Flyouts on another addon's action bars no longer disappear when you log in and that addon's buttons take a few seconds to load. Ones that already disappeared this way come back to their buttons.
+
 ## [1.14.0] - 2026-12-23
 
 ### Added
