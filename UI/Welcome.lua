@@ -737,6 +737,21 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.14.0", date = "2026-12-23", parts = {
+        { name = "Added", items = {
+            "New \"Keep a flyout open when another opens\" setting on the General page, so several flyouts can " ..
+                "be open at once. It is off by default, and a flyout can have its own choice in its window. While " ..
+                "it is on, the keys and controller buttons for icons inside flyouts are off, and you pick the " ..
+                "icons with the mouse. The keys you set are kept and work again when you turn it off.",
+        } },
+        { name = "Fixed", items = {
+            "In gamepad mode, using one of the addon's drop downs no longer leads to \"Fallen's Flyouts has " ..
+                "been blocked from an action only available to the Blizzard UI\" and controller bars that stop " ..
+                "working until a reload.",
+            "On a controller's action bars, flyouts now appear on their buttons as soon as you change the " ..
+                "bar's page, instead of a moment later.",
+        } },
+    } },
     { version = "1.13.0", date = "2026-12-21", parts = {
         { name = "Added", items = {
             "New \"Number icons left to right\" setting on the Keybindings page. A flyout that opens to the " ..
