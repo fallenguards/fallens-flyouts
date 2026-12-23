@@ -112,7 +112,9 @@ local function Build()
     local step = Art.ICON * APART
     local shown = Auto.Shown()
     -- the row of presets sets the width; what the heading opens stands in from the rest by SET_IN
-    local row = step * (#shown - 1) + Art.ICON + GAP * 2
+    local cells = ns.AutoUI.Cells(shown, step, frame)
+    local row = Art.ICON + GAP * 2 + math.max(0, cells[#cells] - step)
+    for i = 2, #shown do row = row + (cells[i - 1] + cells[i]) / 2 end
     -- (or the widest of the keybind and click rows: its words with a key held, its drop down, its reset button)
     local probe = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     probe:Hide()
@@ -327,7 +329,7 @@ local function Build()
         if i == 1 then
             button:SetPoint("TOPLEFT", frame.auto, "BOTTOMLEFT", GAP, -GAP)
         else
-            button:SetPoint("LEFT", frame.icons[i - 1], "LEFT", step, 0)
+            button:SetPoint("LEFT", frame.icons[i - 1], "LEFT", (cells[i - 1] + cells[i]) / 2, 0)
         end
         frame.icons[i] = button
     end

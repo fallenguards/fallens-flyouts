@@ -7096,6 +7096,74 @@ fire("PLAYER_REGEN_ENABLED")
 flushAll()
 unplaced = false
 
+print("a flyout of the quest items that can be used")
+do
+    login("Player-1-000000QI")
+    local Auto, F = NS.Auto, NS.Flyouts
+    W.placed, W.macros, W.level = W.placed or {}, {}, 10
+    -- 7001 of the game's quest class, 7002 said to be one by its bag slot, 7003 with a button in the quest log, 7004
+    -- a quest item with nothing to use, 7005 for a higher level, 118 a potion
+    W.items = { [7001] = { class = 12, sub = 0, level = 9 }, [7002] = { class = 15, sub = 0, level = 8 },
+        [7003] = { class = 15, sub = 0, level = 7 }, [7004] = { class = 12, sub = 0, level = 6, nouse = true },
+        [7005] = { class = 12, sub = 0, level = 5, needs = 40 }, [118] = { sub = 1, level = 5 } }
+    W.questItems = { [7002] = true }
+    W.bags = { 118, 7001, 7004, 7005 }
+    local function ids()
+        local out = {}
+        local flyout = F.At("ActionButton9")
+        for i, entry in ipairs(flyout and flyout.entries or {}) do out[i] = tostring(entry.id) end
+        return table.concat(out, " ")
+    end
+    local function settle()
+        drawn()
+        flushAll()
+    end
+    SlashCmdList.FALLENSFLYOUTS("quest")
+    check(W.cursor ~= nil and W.cursor[2] == "Quest Items" and W.macros["Quest Items"][2] == "#fallensflyouts quest",
+        "/ff quest puts its macro on the cursor")
+    PlaceAction(9)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    flushAll()
+    check(ids() == "7001", "on a bar it holds the quest item that can be used, and no potion: " .. ids())
+    W.bags = { 118, 7001, 7004, 7005, 7002, 7003 }
+    fire("BAG_UPDATE_DELAYED")
+    settle()
+    check(ids() == "7001 7002", "one picked up is in it at once: " .. ids())
+    W.questLog = { false, 7003 }
+    fire("QUEST_ACCEPTED", 1)
+    settle()
+    check(ids() == "7001 7002 7003", "one the quest log has a button for is in it from the quest's start: " .. ids())
+    W.questLog = nil
+    fire("QUEST_REMOVED", 1)
+    settle()
+    W.bags = { 118, 7002 }
+    fire("BAG_UPDATE_DELAYED")
+    settle()
+    check(ids() == "7002", "handed in, they are gone from it: " .. ids())
+    W.bags = { 118 }
+    fire("BAG_UPDATE_DELAYED")
+    settle()
+    W.bags = { 118, 7001 }
+    fire("BAG_UPDATE_DELAYED")
+    settle()
+    check(ids() == "7001", "with none left it stays on the bar, and fills again with the next: " .. ids())
+    -- among the kinds of a flyout of the player's own: a potion that is a quest item too is in it once
+    W.questItems = { [118] = true }
+    local mix = Auto.Mix({ "potions", "quest" })
+    local seen = {}
+    for i, entry in ipairs(Auto.Entries(mix.id)) do seen[i] = tostring(entry.id) end
+    check(table.concat(seen, " ") == "118 7001", "an item of two kinds is in a mix once: " .. table.concat(seen, " "))
+    Auto.Unmix(mix.id)
+    local flyout = F.At("ActionButton9")
+    if flyout then F.Forget(flyout, "kind") end
+    -- the count of the player's own kinds starts anew for the sections after
+    FallensFlyoutsDB.mixes = nil
+    W.placed[9], W.macros, W.level, W.items, W.bags, W.questItems = nil, nil, nil, nil, nil, nil
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    flushAll()
+end
+
 print("a flyout opened right after a reload is not shut as the bars settle")
 do
     -- The layout three seconds after login (for other addons' bars) must not shut an open flyout.
@@ -7178,7 +7246,7 @@ do
     local names = {}
     for i, part in ipairs(Auto.Parts()) do names[i] = part.name end
     check(table.concat(names, "|")
-        == "Food|Drink|Potions|Elixirs|Flasks|Scrolls|Bandages|Portals|Teleports|Explosives and Devices|Other",
+        == "Food|Drink|Potions|Elixirs|Flasks|Scrolls|Bandages|Quest Items|Portals|Teleports|Explosives and Devices|Other",
         "the kinds to tick: the ready-made ones, then the game's other kinds of consumable under the game's names, none of "
             .. "them twice and none the game keeps only for old items: " .. table.concat(names, "|"))
 
@@ -9430,7 +9498,7 @@ do
     local names = {}
     for i, icon in ipairs(up.icons) do names[i] = icon.kind.name end
     -- the tests' character is a mage, offered a mage's two as well
-    check(table.concat(names, " ") == "Food Drink Potions Elixirs Flasks Scrolls Bandages Portals Teleports"
+    check(table.concat(names, " ") == "Food Drink Potions Elixirs Flasks Scrolls Bandages Quest Items Portals Teleports"
         and up.icons[1].parent == up.optional, "in it the preset flyouts, in a row: " .. table.concat(names, " "))
     check(not up.last:GetChecked() and not NS.Flyouts.ShowLast(), "and its box, off as shipped")
     up.last.checked = true

@@ -1623,7 +1623,18 @@ end
 C_Container = {
     GetContainerNumSlots = function(bag) return bag == 0 and #(W.bags or {}) or 0 end,
     GetContainerItemID = function(bag, slot) return bag == 0 and (W.bags or {})[slot] or nil end,
+    -- W.questItems[id]: a quest item to the game
+    GetContainerItemQuestInfo = function(bag, slot)
+        local id = bag == 0 and (W.bags or {})[slot]
+        return { isQuestItem = id ~= nil and W.questItems ~= nil and W.questItems[id] == true, isActive = false }
+    end,
 }
+-- W.questLog: the quests in the log, each the item its row has a button for, or false
+C_QuestLog = { GetNumQuestLogEntries = function() return #(W.questLog or {}) end }
+function GetQuestLogSpecialItemInfo(i)
+    local id = W.questLog and W.questLog[i]
+    if id then return "|cffffffff|Hitem:" .. id .. "::::|h[Item]|h|r", 1, 0, false end
+end
 C_Spell = {
     -- W.spellOverrides: what a spell turns into now; else itself
     GetOverrideSpell = function(id) return W.spellOverrides and W.spellOverrides[id] or id end,
@@ -1749,7 +1760,7 @@ C_Item = {
         if type(id) == "string" then id = tonumber(id:match("item:(%d+)")) end
         local item = W.items and W.items[id]
         if not item then return id, "Miscellaneous", "Junk", "", id, 15, 0 end
-        return id, "Consumable", "Kind", "", id, 0, item.sub
+        return id, "Consumable", "Kind", "", id, item.class or 0, item.sub
     end,
     -- name, link, quality, level, the level it needs; nothing while the game has no word on it
     GetItemInfo = function(id)

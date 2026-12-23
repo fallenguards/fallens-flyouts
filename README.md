@@ -20,7 +20,7 @@ Right-click the button to give the flyout its own icon and a name, or to put one
 
 Every flyout you make is kept on the Your Flyouts page of the settings, listed under General, its class or its character by what it holds. From there it goes onto any character's bars with a drag, and the x on it deletes it. Export and import there turn the flyouts you pick into a code, to take them to another computer or give them to someone; on the same characters they land on the same bars.
 
-Automatic flyouts fill themselves from your bags: Food, Drink, Potions, Elixirs, Flasks, Scrolls and Bandages, each dragged onto a bar from the Automatic Flyouts page. On the same page several of those kinds can be ticked and made into one flyout of your own (Food and Drink together, say).
+Automatic flyouts fill themselves from your bags: Food, Drink, Potions, Elixirs, Flasks, Scrolls, Bandages and Quest Items (the ones you can use), each dragged onto a bar from the Automatic Flyouts page. On the same page several of those kinds can be ticked and made into one flyout of your own (Food and Drink together, say).
 
 `/ff` opens the General page. "Search settings" at the top right finds settings across pages and takes you to the one you pick.
 

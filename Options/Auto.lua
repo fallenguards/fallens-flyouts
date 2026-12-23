@@ -24,6 +24,7 @@ local TEXT = {
     fight = "Nothing on a bar changes in a fight: a flyout catches up when the fight ends.",
     slash = "The same from chat: /ff food, /ff drink and so on.",
     tip = "A flyout of the %s in your bags.",
+    questTip = "A flyout of the quest items in your bags that you can use.",
     spellTip = "A flyout of the %s you know.",
     spells = "Portals and Teleports hold the ones you know.",
     macro = "It sits on your bar as a macro named %s.",
@@ -64,6 +65,12 @@ local function PartNames(ids)
     return table.concat(names, ", ")
 end
 
+-- what a preset's tooltip says of it
+local function Words(kind)
+    if kind.quest then return TEXT.questTip end
+    return kind.flyouts and TEXT.spellTip or TEXT.tip
+end
+
 local function ShowTip(self)
     local kind = self.kind
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -71,7 +78,7 @@ local function ShowTip(self)
     if kind.own then
         GameTooltip:AddLine(TEXT.ownTip:format(PartNames(kind.parts)), 1, 1, 1, true)
     else
-        GameTooltip:AddLine((kind.flyouts and TEXT.spellTip or TEXT.tip):format(kind.name:lower()), 1, 1, 1, true)
+        GameTooltip:AddLine(Words(kind):format(kind.name:lower()), 1, 1, 1, true)
     end
     GameTooltip:AddLine(TEXT.macro:format(Auto.Macro(kind.id) or kind.name), 1, 1, 1, true)
     if kind.own then GameTooltip:AddLine(TEXT.delete, 0.6, 0.6, 0.6, true) end
@@ -132,6 +139,17 @@ function UI.Icon(kind, parent)
     button:SetScript("OnEnter", ShowTip)
     button:SetScript("OnLeave", HideTip)
     return button
+end
+
+-- how wide a place each preset's icon takes in a row: as its name asks, and `step` at the least
+function UI.Cells(kinds, step, holder)
+    local probe, out = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall"), {}
+    probe:Hide()
+    for i, kind in ipairs(kinds) do
+        probe:SetText(kind.name)
+        out[i] = math.max(step, (probe:GetStringWidth() or 0) + GAP)
+    end
+    return out
 end
 
 -- The game's close button on a custom kind: deletes it after a confirm.
@@ -255,17 +273,25 @@ function UI.Build()
     local intro = Line(spells and (TEXT.intro .. " " .. TEXT.spells) or TEXT.intro, "GameFontHighlight", head, GAP)
     local how = Line(TEXT.how, "GameFontHighlight", intro, GAP)
     panel.icons = {}
+    -- a row too long for the page wraps
+    local cells = UI.Cells(shown, Art.ICON * APART, content)
+    local room, x, first = (content:GetWidth() or 0) - EDGE * 2, GAP, 1
     for i, kind in ipairs(shown) do
         local button = UI.Icon(kind, content)
+        local on = i > 1 and (cells[i - 1] + cells[i]) / 2 or 0
+        x = x + on
         if i == 1 then
             button:SetPoint("TOPLEFT", how, "BOTTOMLEFT", GAP, -GAP * 3)
+        elseif room > 0 and x + (Art.ICON + cells[i]) / 2 > room then
+            button:SetPoint("TOPLEFT", panel.icons[first], "BOTTOMLEFT", 0, -(NAME_H + GAP * 2))
+            first, x = i, GAP
         else
-            button:SetPoint("LEFT", panel.icons[i - 1], "LEFT", Art.ICON * APART, 0)
+            button:SetPoint("LEFT", panel.icons[i - 1], "LEFT", on, 0)
         end
         panel.icons[i] = button
     end
     local fight = content:CreateFontString(nil, "ARTWORK", "GameFontDisable")
-    fight:SetPoint("TOPLEFT", panel.icons[1], "BOTTOMLEFT", -GAP, -GAP * 5)
+    fight:SetPoint("TOPLEFT", panel.icons[first], "BOTTOMLEFT", -GAP, -GAP * 5)
     fight:SetPoint("RIGHT", content, "RIGHT", -EDGE, 0)
     fight:SetJustifyH("LEFT")
     fight:SetText(TEXT.fight)

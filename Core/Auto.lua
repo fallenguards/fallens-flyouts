@@ -3,6 +3,8 @@ local _, ns = ...
 -- luacheck: read globals C_Container C_Item C_Spell C_Timer Enum CreateFrame InCombatLockdown UnitLevel issecretvalue
 -- luacheck: read globals CreateMacro GetMacroInfo PickupMacro ClearCursor NUM_TOTAL_EQUIPPED_BAG_SLOTS NUM_BAG_SLOTS
 -- luacheck: read globals DeleteMacro EditMacro GetFlyoutInfo GetFlyoutSlotInfo IsPlayerSpell UnitClass UnitFactionGroup
+-- luacheck: read globals C_QuestLog GetQuestLogSpecialItemInfo GetNumQuestLogEntries
+-- luacheck: read globals WOW_PROJECT_ID WOW_PROJECT_BURNING_CRUSADE_CLASSIC
 
 -- Auto flyouts fill from the bags by kind; each sits on the bar as one of the addon's macros.
 -- A custom kind combines several kinds (food and drink, say) in one flyout.
@@ -12,6 +14,8 @@ local F = ns.Flyouts
 
 -- the game's numbers for a consumable and its kinds, should its own lists be missing
 local CONSUMABLE = 0
+-- and for a quest item
+local QUEST = 12
 local SUB = { Potion = 1, Elixir = 2, Flasksphials = 3, Scroll = 4, Fooddrink = 5, Bandage = 7 }
 -- the game numbers its kinds of consumable from 0; this far they are asked for where its list is missing
 local SUB_LAST = 12
@@ -30,7 +34,10 @@ local WORD = 0.3
 -- page), the most letters a macro's name takes, and the icon of one whose parts have none (the game's
 -- question mark).
 local MIX, MIX_MOST, NAME_MOST, NO_ICON = "mix", 7, 16, 134400
+-- the quest cup, or a note where the client has no cup
+local QUEST_ICON = WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_BURNING_CRUSADE_CLASSIC and 134331 or 236669
 -- Each kind: bar name, icon, the game's item subtype; `drink` marks the two that share one.
+-- Quest items (`quest`) go by the game's word on each item, not by a subtype, and only those that can be used.
 -- Mage portals and teleports are spells read from the game's own flyouts (`flyouts`), one per faction.
 local KINDS = {
     { id = "food", name = "Food", icon = 133952, sub = "Fooddrink", drink = false },
@@ -40,6 +47,7 @@ local KINDS = {
     { id = "flasks", name = "Flasks", icon = 134842, sub = "Flasksphials" },
     { id = "scrolls", name = "Scrolls", icon = 134938, sub = "Scroll" },
     { id = "bandages", name = "Bandages", icon = 133685, sub = "Bandage" },
+    { id = "quest", name = "Quest Items", icon = QUEST_ICON, quest = true, usable = true },
     { id = "portals", name = "Portals", flyouts = { Alliance = 248, Horde = 249 }, class = "MAGE" },
     { id = "teleports", name = "Teleports", flyouts = { Alliance = 250, Horde = 251 }, class = "MAGE" },
 }
@@ -269,19 +277,43 @@ local function Drinks(item)
     return texture == drink
 end
 
--- every different item in the bags
-local function Bags()
-    local seen, out = {}, {}
+-- the items the quest log has a button for, by number
+local function LogItems()
+    local out = {}
+    -- the older clients have the count under another name
+    local rows = C_QuestLog and C_QuestLog.GetNumQuestLogEntries or GetNumQuestLogEntries
+    if not (GetQuestLogSpecialItemInfo and rows) then return out end
+    local count = rows()
+    for i = 1, (not Hidden(count) and type(count) == "number") and count or 0 do
+        local ok, link = pcall(GetQuestLogSpecialItemInfo, i)
+        local id = ok and not Hidden(link) and type(link) == "string" and tonumber(link:match("item:(%d+)"))
+        if id then out[id] = true end
+    end
+    return out
+end
+
+-- whether what is in a bag slot is a quest item to the game
+local function QuestSlot(bag, slot)
+    if not C_Container.GetContainerItemQuestInfo then return false end
+    local ok, info = pcall(C_Container.GetContainerItemQuestInfo, bag, slot)
+    local is = ok and type(info) == "table" and info.isQuestItem
+    return not Hidden(is) and is == true
+end
+
+-- Every different item in the bags. Second, asked for with `quest`: those that are quest items.
+local function Bags(quest)
+    local seen, out, quests = {}, {}, quest and LogItems() or {}
     for bag = 0, NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
             local id = C_Container.GetContainerItemID(bag, slot)
             if not Hidden(id) and type(id) == "number" and not seen[id] then
                 seen[id] = true
                 out[#out + 1] = id
+                if quest and QuestSlot(bag, slot) then quests[id] = true end
             end
         end
     end
-    return out
+    return out, quests
 end
 
 -- a number the game gave, or 0 for one it kept back or does not have yet
@@ -314,7 +346,7 @@ end
 
 -- The items of one part among `bags` that a character of level `mine` can use, the best first.
 -- Second: the game owes word on one of them.
-local function Found(part, bags, mine)
+local function Found(part, bags, mine, quests)
     if part.flyouts then
         local spells = {}
         for _, spell in ipairs(Spells(part, true)) do spells[#spells + 1] = { kind = "spell", id = spell } end
@@ -324,7 +356,12 @@ local function Found(part, bags, mine)
     local found, short = {}, false
     for _, item in ipairs(bags) do
         local _, _, _, _, _, class, sub = C_Item.GetItemInfoInstant(item)
-        local fits = not Hidden(class) and not Hidden(sub) and class == Consumable() and sub == want
+        local fits
+        if part.quest then
+            fits = quests[item] == true or (not Hidden(class) and class == QUEST)
+        else
+            fits = not Hidden(class) and not Hidden(sub) and class == Consumable() and sub == want
+        end
         if fits and part.drink ~= nil then
             local _, spell = C_Item.GetItemSpell(item)
             local drinks = Drinks(item)
@@ -373,16 +410,28 @@ function A.Entries(id)
     local kind = A.Kind(id)
     if not kind then return {}, false end
     A.Parts()
-    local bags, mine = Bags(), math.max(Count(UnitLevel("player")), grown)
+    local mine = math.max(Count(UnitLevel("player")), grown)
     local of = { kind }
     if kind.parts then
         of = {}
         for _, part in ipairs(kind.parts) do of[#of + 1] = partOf[part] end
     end
-    local lists, take, short, room = {}, {}, false, F.MAX
+    local quest = false
+    for _, part in ipairs(of) do quest = quest or part.quest == true end
+    local bags, quests = Bags(quest)
+    local lists, take, short, room, had = {}, {}, false, F.MAX, {}
     for i, part in ipairs(of) do
-        local found, owes = Found(part, bags, mine)
-        lists[i], take[i], short = found, 0, short or owes
+        local found, owes = Found(part, bags, mine, quests)
+        -- an item of two parts (a quest item that is a potion too) is in the first of them alone
+        local list = {}
+        for _, one in ipairs(found) do
+            local key = (one.kind or "item") .. one.id
+            if not had[key] then
+                had[key] = true
+                list[#list + 1] = one
+            end
+        end
+        lists[i], take[i], short = list, 0, short or owes
     end
     -- the room is shared out one at a time, so that no part is crowded out by one before it
     local gave = true
@@ -713,19 +762,23 @@ function A.Refresh()
     return changed
 end
 
--- whether a flyout in use holds a kind of spells, alone or among a kind of the player's own
-local function HoldsSpells()
+-- whether a flyout in use holds a kind of spells (`what`: "flyouts") or quest items ("quest"), alone or among a kind
+-- of the player's own
+local function Holds(what)
     for _, flyout in ipairs(F.List() or {}) do
         local kind = flyout.auto and A.Kind(flyout.auto)
-        if kind and kind.flyouts then return true end
+        if kind and kind[what] then return true end
         for _, id in ipairs(kind and kind.parts or {}) do
             local part = A.Part(id)
-            if part and part.flyouts then return true end
+            if part and part[what] then return true end
         end
     end
     return false
 end
 
+-- a quest taken or gone changes which items the quest log has a button for
+local QUESTS = { QUEST_ACCEPTED = true, QUEST_REMOVED = true }
+for event in pairs(QUESTS) do pcall(events.RegisterEvent, events, event) end
 -- a spell learned is looked for in the flyouts of spells; a kind's macro is looked for on the bars when a
 -- slot changes, when the macro list does, at the login, and after a fight in which a slot changed
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "ACTIONBAR_SLOT_CHANGED",
@@ -746,16 +799,17 @@ events:SetScript("OnEvent", function(_, event, item)
         end
         return
     end
-    if event == "SPELLS_CHANGED" and not HoldsSpells() then return end
+    if event == "SPELLS_CHANGED" and not Holds("flyouts") then return end
+    if QUESTS[event] and not Holds("quest") then return end
     -- word on an item comes for every item anyone asks about: only one this waits for counts
     if event == "GET_ITEM_INFO_RECEIVED" and not owed[item] then return end
     if event == "PLAYER_LEVEL_UP" then grown = Count(item) end
-    if event ~= "GET_ITEM_INFO_RECEIVED" then
+    if event ~= "GET_ITEM_INFO_RECEIVED" and not QUESTS[event] then
         -- the bags or the character changed: what is owed is looked for anew
         looks = 0
         return A.Refresh()
     end
-    -- they come one at a time: once they have stopped coming
+    -- they come one at a time: once they have stopped coming (and the quest log has caught up)
     if queued then return end
     queued = true
     C_Timer.After(WORD, function()
