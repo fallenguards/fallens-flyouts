@@ -476,13 +476,34 @@ end
 -- as the client: the scripts run only when the frame's own state changes
 function Frame:Hide()
     if not self.shown then return end
+    local seen = self:IsVisible()
     self.shown = false
     if self.scripts.OnHide then self.scripts.OnHide(self) end
+    if seen then self:SeenWrap("OnHide") end
 end
 function Frame:Show()
     if self.shown then return end
     self.shown = true
     if self.scripts.OnShow then self.scripts.OnShow(self) end
+    if self:IsVisible() then self:SeenWrap("OnShow") end
+end
+-- a wrap of OnShow or OnHide, run as the frame comes into view or goes out of it (SecureHandlers.lua, Wrapped_ShowHide)
+function Frame:SeenWrap(script)
+    local wrap = self.wraps and self.wraps[script]
+    if not wrap then return end
+    local fn = assert(load("local self, owner = ...; " .. wrap.before, tostring(self.name), "t", W.env))
+    local outer = W.secure
+    W.secure = true
+    local ok, err = pcall(fn, self, wrap.header)
+    W.secure = outer
+    if not ok then error(err, 0) end
+end
+-- a bar button out of view or back in it with its bar: each frame it holds is told
+function Frame:BarSeen(on)
+    self.shown = on
+    for _, f in ipairs(W.all) do
+        if f.parent == self and f.shown then f:SeenWrap(on and "OnShow" or "OnHide") end
+    end
 end
 function Frame:SetShown(v) if v then self:Show() else self:Hide() end end
 function Frame:IsShown() return self.shown end

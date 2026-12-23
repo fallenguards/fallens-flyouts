@@ -87,7 +87,8 @@ local SHUT = [[
     do
         local open = owner:GetAttribute("open")
         if open then
-            owner:GetFrameRef("menu" .. open):Hide()
+            -- (one kept open, F.Pin, is this one only in the game's Quick Keybind Mode: it stays)
+            if not owner:GetAttribute("up" .. open) then owner:GetFrameRef("menu" .. open):Hide() end
             owner:SetAttribute("open", nil)
         end
         -- none is open by the mouse moved onto its button (F.HOVER)
@@ -100,6 +101,11 @@ local SHUT = [[
         local spot = owner:GetFrameRef("spot")
         if spot then spot:Hide() end
     end
+]]
+-- Flyout `mine`, kept open beside others (F.Pin), closed. It has no keys and is never the `open` one.
+F.CLOSE = [[
+    owner:SetAttribute("up" .. mine, nil)
+    owner:GetFrameRef("menu" .. mine):Hide()
 ]]
 -- Four frames set round the mouse where it is now, with a gap of a few pixels at the mouse itself: left of it,
 -- right of it, over it and under it, out past every edge of the screen. The mouse moved onto any of them says it
@@ -251,6 +257,12 @@ F.SPOT = [[
 -- they are never taken: the game's own word of a press shuts the flyout there. Not in the game's Quick Keybind
 -- Mode: a flyout is opened there to have keys set for its icons.
 local SHOW = [[
+    -- One kept open beside others (F.Pin) takes no keys and nothing else closes it: it is on screen (`up`), and not
+    -- the `open` one. In the game's Quick Keybind Mode it opens as any other.
+    if owner:GetAttribute("pin" .. mine) and not owner:GetAttribute("binding") then
+        owner:SetAttribute("up" .. mine, true)
+        owner:GetFrameRef("menu" .. mine):Show()
+    else
     owner:SetAttribute("open", mine)
     -- a radial flyout at the mouse stands with its middle where the mouse is as it opens (F.Style), kept on the screen
     if owner:GetAttribute("atmouse" .. mine) then
@@ -287,6 +299,7 @@ local SHOW = [[
         beats, beatMods = -1, nil
         beat:SetAttribute("statehidden", true)
         RegisterUnitWatch(beat)
+    end
     end
 ]]
 -- Binds openers (click name says if holdable), then the open flyout's shut keys, then its picks.
@@ -415,15 +428,22 @@ local OPENER_WRAP = [[
     end
     armed, picked = nil, nil
     local was = owner:GetAttribute("open")
+    -- kept open beside others (F.Pin): its key or a click on its arrow closes it, and leaves the open one be
+    if was ~= mine and owner:GetAttribute("up" .. mine) then
+]] .. F.CLOSE .. [[
+        return false
+    end
 ]] .. SHUT .. [[
     if was ~= mine then
 ]] .. SHOW .. [[
-        if button ~= "tap" then held = mine else held = nil end
+        -- (one kept open has nothing to hold its key for)
+        local holds = owner:GetAttribute("open") == mine
+        if button ~= "tap" and holds then held = mine else held = nil end
         -- (for the light on the icon pointed at while it is held, F.AimLook)
         owner:SetAttribute("aimheld", held == mine and owner:GetAttribute("aim" .. mine) and mine or nil)
         local at, with = strmatch(button, "^own(%d+)$"), strmatch(button, "^mod(%d+)$")
-        own = (at and owner:GetAttribute("okey" .. mine .. "_" .. at))
-            or (with and owner:GetAttribute("mokey" .. mine .. "_" .. with)) or nil
+        own = holds and ((at and owner:GetAttribute("okey" .. mine .. "_" .. at))
+            or (with and owner:GetAttribute("mokey" .. mine .. "_" .. with))) or nil
     else
         held, own = nil, nil
     end
@@ -518,6 +538,11 @@ local HOST_WRAP = [[
     end
     armed, held, picked, own = nil, nil, nil, nil
     local was = owner:GetAttribute("open")
+    -- one kept open beside others (F.Pin) is closed by a click on its button
+    if was ~= mine and owner:GetAttribute("up" .. mine) then
+]] .. F.CLOSE .. [[
+        return false
+    end
 ]] .. SHUT .. [[
     if was ~= mine then
 ]] .. SHOW .. [[
@@ -547,6 +572,8 @@ local HOME = [[
             menu:ClearAllPoints()
             menu:SetPoint(owner:GetAttribute("mp" .. mine), self, owner:GetAttribute("mrp" .. mine),
                 owner:GetAttribute("mx" .. mine), owner:GetAttribute("my" .. mine))
+            -- one kept open (F.Pin) is on screen again with its button
+            if owner:GetAttribute("up" .. mine) and grip:IsVisible() then menu:Show() end
             -- its keys are this button's. Under a modifier of one of them the picks are listed too, as
             -- the addon's own code lists them.
             local keys = owner:GetAttribute("bkeys-" .. name) or 0
@@ -646,6 +673,7 @@ local DROP_AFTER = [[
         owner:SetAttribute("hostof" .. had, nil)
         owner:SetAttribute("okeys" .. had, 0)
         owner:GetFrameRef("grip" .. had):Hide()
+        if owner:GetAttribute("up" .. had) then owner:GetFrameRef("menu" .. had):Hide() end
         owner:SetAttribute("adrift", true)
     end
     if mine then
@@ -704,6 +732,7 @@ F.HOST_LIFT = [[
     owner:SetAttribute("hostof" .. had, nil)
     owner:SetAttribute("okeys" .. had, 0)
     owner:GetFrameRef("grip" .. had):Hide()
+    if owner:GetAttribute("up" .. had) then owner:GetFrameRef("menu" .. had):Hide() end
     owner:SetAttribute("adrift", true)
     armed, held, picked, own = nil, nil, nil, nil
 ]] .. SHUT .. BIND .. [[
@@ -798,6 +827,8 @@ F.HOVER = [[
     local mine = self:GetAttribute("ffindex") or owner:GetAttribute("host-" .. self:GetName())
     -- the flyout's own word on it, else the one for every flyout (F.SetsLay)
     if not mine or owner:GetAttribute("open") == mine or not owner:GetAttribute("hover" .. mine) then return end
+    -- one kept open beside others (F.Pin) and open already
+    if owner:GetAttribute("up" .. mine) then return end
     -- only with its key held as the mouse comes onto it, where one is chosen (F.Hover): a player's ask (issue 9),
     -- "flyouts open whenever the mouse crosses their button, which happens a lot by accident"
     local need = owner:GetAttribute("hover" .. mine)
@@ -807,8 +838,21 @@ F.HOVER = [[
     end
     armed, held, picked, own = nil, nil, nil, nil
 ]] .. SHUT .. [[
-    hovered = mine
+    -- (one kept open beside others does not shut for the mouse leaving it)
+    if not owner:GetAttribute("pin" .. mine) then hovered = mine end
 ]] .. SHOW .. BIND
+-- The arrow is its bar button's child: out of sight with its bar, a flyout kept open (F.Pin) goes with it, and comes
+-- back with it. These run at the arrow's own hiding and showing, in a fight too.
+F.BAR_HID = [[
+    local f = self:GetAttribute("ffindex")
+    if not owner:GetAttribute("up" .. f) then return end
+    owner:GetFrameRef("menu" .. f):Hide()
+]]
+F.BAR_SHOWN = [[
+    local f = self:GetAttribute("ffindex")
+    if not owner:GetAttribute("up" .. f) or not owner:GetAttribute("hostof" .. f) then return end
+    owner:GetFrameRef("menu" .. f):Show()
+]]
 -- Action Bar 1 page turns (forms, stances, stealth, page arrows): rehang flyouts from `page-<slot>`.
 -- Run by a state driver (F.PageWrap): the bar is not protected itself, so a wrap on it never runs.
 F.PAGE = [[
@@ -852,6 +896,7 @@ F.PAGE = [[
                 owner:SetAttribute("hostof" .. had, nil)
                 owner:SetAttribute("okeys" .. had, 0)
                 owner:GetFrameRef("grip" .. had):Hide()
+        if owner:GetAttribute("up" .. had) then owner:GetFrameRef("menu" .. had):Hide() end
                 -- (none is noted for one hung at a turn at which the game gave no number for its slot: of a
                 -- mount, a battle pet or an equipment set there it tells secure code the kind alone)
                 if lead and owner:GetAttribute("main-" .. lead) == had then
@@ -931,6 +976,7 @@ F.SPAGE = [[
         owner:SetAttribute("hostof" .. had, nil)
         owner:SetAttribute("okeys" .. had, 0)
         owner:GetFrameRef("grip" .. had):Hide()
+        if owner:GetAttribute("up" .. had) then owner:GetFrameRef("menu" .. had):Hide() end
         if lead and owner:GetAttribute("main-" .. lead) == had then owner:SetAttribute("main-" .. lead, nil) end
         if owner:GetAttribute("open") == had then shut = true end
         changed = true
@@ -1103,6 +1149,10 @@ local LIFT = [[
             local paged = owner:GetAttribute("spkey" .. f)
             if paged and owner:GetAttribute(paged) == f then owner:SetAttribute(paged, nil) end
             owner:GetFrameRef("grip" .. f):Hide()
+            if owner:GetAttribute("up" .. f) then
+                owner:SetAttribute("up" .. f, nil)
+                owner:GetFrameRef("menu" .. f):Hide()
+            end
             if owner:GetAttribute("open") == f then
 ]] .. SHUT .. [[
             end
@@ -1644,7 +1694,7 @@ local function EntryTip(self)
         if key and key ~= "NONE" then how = TEXT.howHeld:format(key:sub(1, 1) .. key:sub(2):lower()) end
         GameTooltip:AddLine((last and TEXT.removeLast or TEXT.remove):format(how), 0.6, 0.6, 0.6, true)
         -- kept open after a cast, but for one click that shuts it (ENTRY_WRAP): that click is named
-        local keep = flyout and F.Keep(flyout)
+        local keep = flyout and not F.Pin(flyout) and F.Keep(flyout)
         local shuts = keep == "RightCloses" and TEXT.rightShuts or keep == "LeftCloses" and TEXT.leftShuts
         if shuts then GameTooltip:AddLine(shuts, 0.6, 0.6, 0.6, true) end
     end
@@ -2607,6 +2657,8 @@ local function Unit(f)
     root:WrapScript(opener, "OnClick", OPENER_WRAP)
     -- the mouse moved onto the arrow opens the flyout, with "Open a flyout on mouseover" on
     root:WrapScript(opener, "OnEnter", F.HOVER)
+    root:WrapScript(opener, "OnHide", F.BAR_HID)
+    root:WrapScript(opener, "OnShow", F.BAR_SHOWN)
     -- in a fight what is dropped on the arrow is added to the flyout
     root:WrapScript(opener, "OnReceiveDrag", [[
         if not (kind and PlayerInCombat()) then return end
@@ -2711,7 +2763,8 @@ local function Unit(f)
     -- These run inside the secure Show and Hide. An error here would stop
     -- the keys being bound, so the drawing runs guarded and is still reported.
     menu:HookScript("OnShow", function()
-        open = unit
+        -- (one kept open beside others is not the open one)
+        if root:GetAttribute("open") == f then open = unit end
         quiet = math.max(quiet, GetTime() + 0.5)
         xpcall(function()
             Arrow(unit, Look())
@@ -3165,6 +3218,8 @@ function Labels(unit)
     local style = pad and PadStyle()
     -- with "Show keys on flyout icons" off, none: in Quick Keybind Mode all the same (F.ShowKeys)
     local shown = F.ShowKeys(unit.flyout) or (ns.Keys ~= nil and ns.Keys.On())
+    -- one kept open beside others takes none (F.Pin)
+    if F.Pinned(unit) then shown = false end
     -- with "Automatically keybind flyouts" off for it, no key: a controller's symbol alone (F.Bind)
     local keyed = F.Bind(unit.flyout)
     local scale = F.WordScale(unit.flyout, unit.entries[1], unit.host)
@@ -3524,7 +3579,7 @@ function F.IconPictures(unit)
     if unit.hub:IsShown() and flyout and not flyout.icon then F.Redraw(unit.hub.icon, flyout.main) end
 end
 function F.Pictures()
-    if open then F.IconPictures(open) end
+    F.Each(F.IconPictures)
     for f = 1, used do F.PressEnded(units[f]) end
 end
 
@@ -3584,6 +3639,40 @@ function F.Respell()
                 if frame:GetAttribute("*spell*") ~= word then frame:SetAttribute("*spell*", word) end
             end
         end
+    end
+end
+
+-- each flyout on screen: the open one, and those kept open beside it (F.Pin)
+function F.Each(fn)
+    for f = 1, used do
+        if units[f].menu:IsShown() then fn(units[f]) end
+    end
+end
+function F.Showing()
+    local out = {}
+    F.Each(function(unit) out[#out + 1] = unit end)
+    return out
+end
+-- Which of them are open, held by flyout across a layout, and by character across a login.
+function F.Ups()
+    for f = 1, root and used or 0 do
+        local flyout = units[f].flyout
+        if flyout then Run(flyout).up = root:GetAttribute("up" .. f) end
+    end
+end
+function F.UpsKeep()
+    F.Ups()
+    local up, me = {}, P.Mine()
+    for _, flyout in ipairs(list or {}) do
+        if Run(flyout).up and type(flyout.uid) == "string" then up[flyout.uid] = true end
+    end
+    if me then me.up = next(up) ~= nil and up or nil end
+end
+function F.UpsBack()
+    local me = P.Mine()
+    local up = me and me.up
+    for _, flyout in ipairs(type(up) == "table" and list or {}) do
+        if up[flyout.uid or 0] then Run(flyout).up = true end
     end
 end
 
@@ -4091,9 +4180,11 @@ local function Rebind()
         unit.picks = Picks(unit)
         -- With "Automatically keybind flyouts" off for it, its icons are given no key: the mouse picks them, and in
         -- gamepad mode the controller's buttons (F.Bind)
-        local bound = F.Bind(unit.flyout)
+        local bound, pinned = F.Bind(unit.flyout), F.Pinned(unit)
+        -- (one kept open beside others: neither)
+        local function Of(pick) return pinned and {} or bound and { pick.key, pick.pad } or { pick.pad } end
         for i, pick in ipairs(unit.picks) do
-            for _, key in ipairs(bound and { pick.key, pick.pad } or { pick.pad }) do
+            for _, key in ipairs(Of(pick)) do
                 List(key, i)
                 plain[key] = true
             end
@@ -4144,7 +4235,7 @@ local function Rebind()
         root:SetAttribute("kmods" .. f, kinds)
         for mod in pairs(mods) do
             for i, pick in ipairs(unit.picks) do
-                for _, base in ipairs(bound and { pick.key, pick.pad } or { pick.pad }) do
+                for _, base in ipairs(Of(pick)) do
                     local under = mod .. base
                     if not base:find("-", 1, true) and not plain[under] then
                         List(under, i)
@@ -4158,7 +4249,7 @@ local function Rebind()
         local padMods = F.PadMods()
         for _, mod in ipairs(padMods) do
             for i, pick in ipairs(unit.picks) do
-                local under = pick.pad and mod .. pick.pad
+                local under = not pinned and pick.pad and mod .. pick.pad
                 if under and not pick.pad:find("-", 1, true) and not plain[under] then
                     List(under, i)
                     plain[under] = true
@@ -4175,13 +4266,13 @@ local function Rebind()
         for i = 1, MAX do
             local d = unit.defaults[i] or {}
             root:SetAttribute("xkey" .. f .. "_" .. i, bound and d.key or nil)
-            root:SetAttribute("xpad" .. f .. "_" .. i, d.pad)
+            root:SetAttribute("xpad" .. f .. "_" .. i, not pinned and d.pad or nil)
         end
         for i, frame in ipairs(unit.entries) do
             local entry, pick = frame.entry, unit.picks[i]
             local key, pad
             if bound and entry and pick and entry.key ~= nil and entry.key == pick.key then key = pick.key end
-            if entry and pick and entry.pad ~= nil and entry.pad == pick.pad then pad = pick.pad end
+            if entry and pick and not pinned and entry.pad ~= nil and entry.pad == pick.pad then pad = pick.pad end
             frame:SetAttribute("ffkey", key)
             frame:SetAttribute("ffpad", pad)
         end
@@ -4406,7 +4497,11 @@ function F.Apply()
             end
         end
     end
-    for _, unit in ipairs(units) do unit.menu:Hide() end
+    F.Ups()
+    for f, unit in ipairs(units) do
+        root:SetAttribute("up" .. f, nil)
+        unit.menu:Hide()
+    end
     root:SetAttribute("open", nil)
     -- no key counts as held or pressed across a layout
     root:Execute("armed, held, picked = nil, nil, nil")
@@ -4601,11 +4696,20 @@ function F.Apply()
         root:SetAttribute("plead" .. f, nil)
         root:SetAttribute("pkind" .. f, nil)
         root:SetAttribute("last" .. f, nil)
+        root:SetAttribute("pin" .. f, nil)
         if unit.wheel then unit.wheel:Hide() end
         unit.asleep = nil
     end
     root:SetAttribute("units", used)
     root:SetAttribute("adrift", nil)
+    -- those kept open are on screen again, each with its bar
+    for f = 1, used do
+        local unit = units[f]
+        local state = Run(unit.flyout)
+        if not F.Pinned(unit) then state.up = nil end
+        root:SetAttribute("up" .. f, state.up)
+        if state.up and not unit.asleep and unit.opener:IsVisible() then unit.menu:Show() end
+    end
     Carry()
     Rebind()
     -- what is on this character's bars now stays saved there unless the player takes it off (NEVER WIPED)
@@ -5248,7 +5352,8 @@ do
         if not away or InCombatLockdown() then return end
         HandBack()
         local shown = F.Open()
-        if begun and shown and F.Away(shown.flyout) and not root:GetAttribute("binding") then
+        local taken = shown and root:GetAttribute("away" .. shown.index)
+        if begun and taken and not root:GetAttribute("binding") then
             if not IsMouseButtonDown("LeftButton") and not IsMouseButtonDown("RightButton") then
                 -- both are up: here addon code may ask
                 SetOverrideBindingClick(away, true, "BUTTON1", AWAY, "LeftButton")
@@ -5702,17 +5807,18 @@ function F.PadInUse() return PadInUse(), witness end
 function F.Wrapped(name) return wrapped[name] == true end
 
 -- Per-flyout settings (`sets`), from the icon window's Advanced side; none set means the profile's.
--- On or off: hover, twice, away, other, keys, hide, ranks, keep, bind, fromLeft; close seconds (0 never), size, back.
+-- On or off: hover, twice, away, other, keys, hide, ranks, keep, pin, bind, fromLeft.
+-- Others: close seconds (0 never), size, back.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickLeft",
     "clickRight", "clickMiddle", "clickLeftCtrl", "clickLeftAlt", "clickLeftShift", "clickRightCtrl", "clickRightAlt",
     "clickRightShift", "clickMiddleCtrl", "clickMiddleAlt", "clickMiddleShift", "keyCtrl", "keyAlt", "keyShift",
     "wheel", "keyShown", "keep", "bind", "style", "ring", "ringShut", "ringMark", "indicator", "hub", "hints",
-    "spread", "fromLeft" }
+    "spread", "fromLeft", "pin" }
 -- (keyShown and keyCtrl, keyAlt, keyShift: its keys are bound afresh, to the button that casts or to its arrow; bind:
 -- its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
     keyCtrl = true, keyAlt = true, keyShift = true,
-    ring = true, ringMark = true, indicator = true, hub = true, spread = true, fromLeft = true }
+    ring = true, ringMark = true, indicator = true, hub = true, spread = true, fromLeft = true, pin = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
 -- this flyout's own word on a setting, or nil
@@ -5735,12 +5841,15 @@ end
 function F.SetsLay(unit)
     if not root or InCombatLockdown() or not unit then return end
     local f, flyout = unit.index, unit.flyout
-    local wait = F.CloseAfter(flyout)
-    root:SetAttribute("twice" .. f, F.Twice(flyout) or nil)
-    root:SetAttribute("away" .. f, F.Away(flyout) or nil)
-    root:SetAttribute("other" .. f, F.Other(flyout) or nil)
+    -- one kept open beside others: only its key and a click on its button close it
+    local pinned = F.Pinned(unit)
+    local wait = not pinned and F.CloseAfter(flyout)
+    root:SetAttribute("pin" .. f, pinned or nil)
+    root:SetAttribute("twice" .. f, not pinned and F.Twice(flyout) or nil)
+    root:SetAttribute("away" .. f, not pinned and F.Away(flyout) or nil)
+    root:SetAttribute("other" .. f, not pinned and F.Other(flyout) or nil)
     root:SetAttribute("hover" .. f, F.Hover(flyout) or nil)
-    root:SetAttribute("keep" .. f, F.Keep(flyout) or nil)
+    root:SetAttribute("keep" .. f, pinned or F.Keep(flyout) or nil)
     for key, told in pairs({ clickLeft = "clkleft", clickRight = "clkright", clickMiddle = "clkmiddle" }) do
         -- (in turn is told as a cast: what its button shows is the next of them, HOST_WRAP)
         local alone = F.Click(flyout, key)
@@ -6178,7 +6287,7 @@ do
         for f = 1, used do
             local unit = units[f]
             if unit.flyout and unit.host and unit.host:IsVisible() and (unit.host:IsMouseOver()
-                or unit.opener:IsMouseOver() or (open == unit and unit.menu:IsMouseOver())) then
+                or unit.opener:IsMouseOver() or (unit.menu:IsShown() and unit.menu:IsMouseOver())) then
                 over = unit
                 break
             end
@@ -6716,7 +6825,9 @@ end
 
 -- Automatically keybind flyouts: icons get keys while open (profile, on).
 -- Off, the mouse or controller picks; the flyout's own key opens and shuts it either way.
-function F.Bind(flyout)
+function F.Bind(flyout) return F.BindSet(flyout) and not (flyout and F.PinOn(flyout)) end
+-- the setting itself, whatever keeps the keys from being in use now (F.Pin)
+function F.BindSet(flyout)
     local own = F.Own(flyout, "bind")
     if own ~= nil then return own == true end
     local data = P.Data()
@@ -6774,6 +6885,33 @@ function F.SetKeep(on)
     if not data then return false end
     data.keep = KeepWord(on) or nil
     F.TellSets()
+    return true
+end
+
+-- Keep a flyout open when another opens (profile, off): several are open at once, picked from with the mouse. Its icons
+-- take no keys meanwhile (F.Bind), and those set stay saved.
+-- Not for a ring, nor for one around its button on the bars of gamepad mode (F.Pinned).
+function F.Pin(flyout)
+    local own = F.Own(flyout, "pin")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return data ~= nil and data.pin == true
+end
+function F.Pinned(unit) return unit.flyout ~= nil and not unit.radial and F.Pin(unit.flyout) end
+function F.PinOn(flyout)
+    local unit = F.UnitOf(flyout)
+    if unit then return F.Pinned(unit) end
+    return F.Style(flyout) == "standard" and F.Pin(flyout)
+end
+function F.SetPin(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.pin = on and true or nil
+    local shown = open and open.flyout
+    F.Apply()
+    local unit = shown and F.UnitOf(shown)
+    if unit then F.Show(unit.index) end
     return true
 end
 
@@ -7140,11 +7278,11 @@ do
     -- which of them, and of the open flyout's icons, have the green border of an equipped item alone: what is worn
     -- changed
     function F.Worns()
-        if open then
-            for _, frame in ipairs(open.entries) do
+        F.Each(function(unit)
+            for _, frame in ipairs(unit.entries) do
                 if frame.entry then frame.worn:SetShown(not F.wornOff and F.EntryWorn(frame.entry)) end
             end
-        end
+        end)
         for f = 1, used do
             local unit = units[f]
             if unit.hushedOn or unit.wornHost then F.FaceWorn(unit) end
@@ -7194,20 +7332,20 @@ do
             C_Timer.After(0.2, Again)
         end
         if all then
-            if open then State(open) end
+            F.Each(State)
             F.LastLooks()
             -- (a spell's picture can change with any of those words: pictures only)
             F.Pictures()
             return
         end
         -- (the open flyout's icons: the whole of their look, once, at a word of what can be cast or of a cooldown)
-        if open and (usable or cool) then State(open) end
+        if usable or cool then F.Each(State) end
         if usable then F.LastDims() end
         if cool then F.LastCools() end
         if lit then F.LastLits() end
         if worn then F.Worns() end
         -- (a macro on the open flyout comes to another spell with a cast or a cooldown too)
-        if picture then F.Pictures() elseif open and (lit or usable or cool) then F.IconPictures(open) end
+        if picture then F.Pictures() elseif lit or usable or cool then F.Each(F.IconPictures) end
     end)
     function F.Looks(event)
         F.looks[event and F.LOOKS[event] or "all"] = true
@@ -7902,8 +8040,13 @@ function F.Show(index)
     return true
 end
 
-function F.Shut()
+-- `unit`: that one, kept open beside others (F.Pin) or not; none: the open one
+function F.Shut(unit)
     if InCombatLockdown() or not root then return false end
+    if unit and open ~= unit then
+        root:Execute(("local owner, mine = self, %d\n"):format(unit.index) .. F.CLOSE)
+        return true
+    end
     root:Execute("local owner = self\n" .. SHUT .. BIND)
     return true
 end
@@ -8148,6 +8291,7 @@ events:SetScript("OnEvent", function(_, event, on)
     elseif event == "PLAYER_LOGOUT" then
         -- what is saved is the whole of each flyout, with what was picked last from it
         F.KeepLast()
+        F.UpsKeep()
         Whole(list)
     elseif event == "UPDATE_BINDINGS" then
         -- the key Mouseover Cast wants held is saved with the bindings
@@ -8157,7 +8301,7 @@ events:SetScript("OnEvent", function(_, event, on)
         end
         -- the game's bars relabel on this too
         sought = nil
-        if open then Labels(open) end
+        F.Each(Labels)
     elseif event == "ITEM_DATA_LOAD_RESULT" or event == "GET_ITEM_INFO_RECEIVED" then
         -- an item drawn before its data came: drawn again now
         F.awaited[on] = nil
@@ -8189,6 +8333,7 @@ end)
 
 ns.OnStart(function()
     F.Load()
+    F.UpsBack()
     P.OnChange(function()
         F.Load()
         if ready then F.Settle() end

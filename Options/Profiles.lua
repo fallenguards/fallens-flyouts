@@ -307,7 +307,11 @@ local function Fit(page, last)
     if page.scroll.UpdateScrollChildRect then page.scroll:UpdateScrollChildRect() end
 end
 ns.OptionsFit = Fit
-function UI.Fit() Fit(panel, panel.arrange and panel.arrange.foot) end
+function UI.Fit()
+    -- (its rows first: a wrapped line's height is known only once the page has its width)
+    if panel.arrange then ns.Arrange.LayGeneral() end
+    Fit(panel, panel.arrange and panel.arrange.foot)
+end
 
 -- A page scrolls inside the game's window (this one, and any other of the addon's): what it holds can
 -- be taller than the window, and nothing of it is drawn outside. The game's own slim scroll bar, there
@@ -988,6 +992,7 @@ do
         Note(F.FromLeft(), "number icons left to right: on")
         Note(F.Keep(), "keep a flyout open after casting from it: " .. (F.Keep() == true and "on"
             or F.Keep() == "RightCloses" and "on, a right-click closes it" or "on, a left-click closes it"))
+        Note(F.Pin(), "keep a flyout open when another opens: on")
         Note(F.CloseAfter() ~= nil, "close a flyout left open: after " .. tostring(F.CloseAfter()) .. " sec")
         Note(not F.Around(), "open around the button in gamepad mode: off")
         Note(F.Cross() ~= "dpad", "new flyouts pick with: " .. F.Cross())

@@ -570,7 +570,7 @@ function M.PreviewEnd(keep)
     if not InCombatLockdown() then
         Unpart(p)
         -- a flyout that was open before the preview stays open, as it was
-        if not keep and not p.wasOpen then F.Shut() end
+        if not keep and not p.wasOpen then F.Shut(p.unit) end
     else
         if ghost then ghost:Hide() end
         if catcher then catcher:Hide() end
@@ -621,7 +621,7 @@ function M.PreviewDrop()
     local why
     flyout, why = F.Stack(button, entry)
     if not flyout then
-        F.Shut()
+        F.Shut(not p.wasOpen and p.unit or nil)
         ns.Warn(why)
         return true
     end

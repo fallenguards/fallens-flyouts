@@ -16236,7 +16236,8 @@ do
         .. "Items I have none of: | Spell ranks: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
         .. "Mouse wheel action: | Flyout style: | Ring style: | "
-        .. "On key release: | Ring radius: | Center icon: | Indicator position: | Flyout indicator: | Hints: | Numbered:",
+        .. "On key release: | Ring radius: | Center icon: | Indicator position: | Flyout indicator: | Hints: | Numbered: | "
+        .. "Another flyout opens:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
     local atOnce = F.Own(F.At("ActionButton9"), "away") == false
@@ -20621,6 +20622,262 @@ do
         ("Lock flyouts under General: off at first %s, a tick locks %s, /ff unlock and /ff lock tick it %s %s, in a "
             .. "fight refused and left off %s"):format(tostring(offFirst), tostring(ticked), tostring(unticked),
             tostring(retick), tostring(stays)))
+end
+
+print("Keep a flyout open when another opens: several at once, in a fight as out of one")
+-- the bars and their keys, at each login of this part
+function BEFORE_LOGIN()
+    W.placed = { [5] = 9910, [6] = 9920, [7] = 9930, [8] = false }
+    for _, slot in ipairs({ "5", "6", "7" }) do W.base[slot] = "ACTIONBUTTON" .. slot end
+end
+boot()
+for _ = 1, 4 do flushAll() end
+do
+    local F, P = NS.Flyouts, NS.Profiles
+    offBars(F.List())
+    F.Apply()
+    for i, slot in ipairs({ 5, 6, 7 }) do
+        for n = 1, 2 do stack("ActionButton" .. slot, 9900 + i * 10 + n) end
+    end
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    local function at(slot)
+        local flyout = F.At("ActionButton" .. slot)
+        return flyout and F.UnitOf(flyout)
+    end
+    -- which are open, and which of them has the keys
+    local function now()
+        local out = {}
+        for _, slot in ipairs({ 5, 6, 7 }) do
+            local unit = at(slot)
+            if unit and unit.menu:IsShown() then
+                out[#out + 1] = slot .. (F.Open() == unit and "*" or "") .. (unit.entries[1].key.text == "1" and "" or "-")
+            end
+        end
+        return table.concat(out, " ")
+    end
+    -- what the key 2 casts now: the slot of its flyout
+    local function two()
+        local name = GetBindingAction("2", true):match("^CLICK (FallensFlyoutsEntry.+):Key$")
+        local frame = name and W.frames[name]
+        return frame and math.floor((frame.attrs.spell - 9900) / 10) + 4 or 0
+    end
+    local function mouse(frame)
+        W.under = frame
+        click(frame, true)
+        click(frame, false)
+        W.under = nil
+    end
+    local function fight(on)
+        if on then
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+        else
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+        end
+        for _ = 1, 4 do flushAll() end
+    end
+    local function closeAll()
+        for _, unit in ipairs(F.Showing()) do F.Shut(unit) end
+    end
+    -- the same presses, given back as one line
+    local function run()
+        local out = {}
+        local function note(what) out[#out + 1] = what .. " " .. now() .. "/" .. two() end
+        tap("5"); note("5:")
+        tap("6"); note("6:")
+        tap("2"); note("cast:")
+        tap("7"); note("7:")
+        tap("5"); note("5 again:")
+        mouse(W.frames.ActionButton6); note("click 6:")
+        tap("ESCAPE"); note("escape:")
+        tap("ESCAPE"); note("escape:")
+        out[#out + 1] = GetBindingAction("ESCAPE", true)
+        return table.concat(out, ", ")
+    end
+    check(run() == "5: 5*/5, 6: 6*/6, cast: /0, 7: 7*/7, 5 again: 5*/5, click 6: 6*/6, escape: /0, escape: /0, "
+        .. "TOGGLEGAMEMENU", "off as shipped, one at a time: " .. run())
+    check(F.SetPin(true) and P.Data().pin == true, "the setting is kept")
+    local want = "5: 5-/0, 6: 5- 6-/0, cast: 5- 6-/0, 7: 5- 6- 7-/0, 5 again: 6- 7-/0, click 6: 7-/0, "
+        .. "escape: 7-/0, escape: 7-/0, TOGGLEGAMEMENU"
+    local casts = #W.casts
+    local calm = run()
+    check(calm == want and table.concat(W.casts, " ", casts + 1)
+        == "bar:ACTIONBUTTON2 bar:TOGGLEGAMEMENU bar:TOGGLEGAMEMENU",
+        "on, each stays until its key or a click on its button, and none takes a key, 2 and Escape the game's: " .. calm)
+    closeAll()
+    fight(true)
+    local fought = run()
+    -- the mouse casts from one, and it stays
+    casts = #W.casts
+    mouse(at(7).entries[2])
+    local cast = W.casts[#W.casts]
+    fight(false)
+    check(fought == want, "and the same in a fight: " .. fought)
+    check(cast == "spell:9931" and #W.casts == casts + 1 and now() == "7-", "a click on an icon casts it, and it stays: "
+        .. tostring(cast) .. ", " .. now())
+    closeAll()
+    -- a key held and let go, after a cast
+    press("5"); tap("2"); release("5")
+    check(now() == "5-", "its key held, a pick key and the key let go: it stays: " .. now())
+    -- its own key closes it while it has the keys
+    tap("5")
+    check(now() == "", "its key again closes it: " .. now())
+    local five = F.At("ActionButton5")
+    check(five.entries[1] ~= nil and F.Bind(five) == false and F.BindSet(five) == true, "its keys are off, not its setting")
+    F.SetKey(five, 1, "Y")
+    -- the other closing settings leave it alone, and still close one that is not kept open
+    F.SetAway(true); F.SetOther(true); F.SetCloseAfter(1); F.SetKeep(false)
+    F.SetSets((F.At("ActionButton7")), { pin = false })
+    tap("5"); tap("6"); tap("7")
+    check(now() == "5- 6- 7*" and two() == 7, "one with a word of its own against it opens beside them: " .. now())
+    local u5, u7 = at(5), at(7)
+    check(root().attrs["away" .. u7.index] and root().attrs["autoclose" .. u7.index] == 10
+        and not root().attrs["away" .. u5.index] and not root().attrs["autoclose" .. u5.index]
+        and not root().attrs["other" .. u5.index] and root().attrs["keep" .. u5.index] == true,
+        "the secure code goes by each one's own")
+    tap("2")
+    check(now() == "5- 6-" and two() == 0, "a cast shuts that one alone, and the keys are the game's: " .. now())
+    F.SetAway(false); F.SetOther(false); F.SetCloseAfter(0)
+    F.SetSets((F.At("ActionButton7")), { pin = F.DEFAULT })
+    check(now() == "5- 6-", "a layout leaves them open: " .. now())
+    F.ApplyLater()
+    check(now() == "5- 6-" and not F.late, "one that waits for a flyout to shut does not wait for these: " .. now())
+    -- its bar out of view
+    fight(true)
+    W.frames.ActionButton6:BarSeen(false)
+    local hid = now() .. "/" .. two()
+    W.frames.ActionButton6:BarSeen(true)
+    local back = now()
+    W.frames.ActionButton5:BarSeen(false)
+    W.frames.ActionButton5:BarSeen(true)
+    fight(false)
+    check(hid == "5-/0" and back == "5- 6-" and now() == "5- 6-",
+        "its bar hidden in a fight it goes with it, and comes back with it: " .. hid .. ", " .. back .. ", " .. now())
+    -- dragged to another button in a fight
+    fight(true)
+    W.placed[8] = false
+    DragOff(W.frames.ActionButton6)
+    flushAll()
+    local lifted = now()
+    DropOn(W.frames.ActionButton8)
+    flushAll()
+    local moved = F.At("ActionButton8")
+    local dropped = moved ~= nil and F.UnitOf(moved).menu:IsShown()
+    fight(false)
+    check(not lifted:find("6", 1, true) and dropped, "dragged to another button in a fight it is open there: " .. lifted
+        .. ", " .. tostring(dropped))
+    closeAll()
+    check(#F.Showing() == 0, "all closed")
+    -- Action Bar 1 turned to another page and back in a fight
+    tap("5"); tap("7")
+    fight(true)
+    TurnPage(2)
+    flushAll()
+    local other = now() .. "/" .. two() .. "/" .. GetBindingAction("ESCAPE", true)
+    TurnPage(1)
+    flushAll()
+    local again = now()
+    fight(false)
+    check(other == "/0/TOGGLEGAMEMENU" and again == "5- 7-" and now() == "5- 7-",
+        "the bar turned to another page in a fight and back, they go and come with their buttons: " .. other .. ", "
+        .. again .. ", " .. now())
+    closeAll()
+    -- turned off with several open
+    tap("5"); tap("7")
+    F.SetPin(false)
+    check(now() == "", "turned off, they close: " .. now())
+    local own = false
+    for i = 1, 2 do own = own or F.Picked(F.At("ActionButton5"), i) == "Y" end
+    tap("5")
+    check(own and F.Bind(F.At("ActionButton5")) and now():find("^5") and two() == 5
+        and GetBindingAction("Y", true):find("FallensFlyoutsEntry", 1, true) ~= nil,
+        "and its keys are back, the one set for an icon among them: " .. now())
+    F.Shut()
+    F.SetKey(F.At("ActionButton5"), 1, nil)
+    F.SetPin(true)
+    -- a preview of a drop closes what it opened
+    F.Show(at(5).index)
+    F.Shut(at(5))
+    check(now() == "", "one closed by the addon's own code: " .. now())
+    -- a ring is not kept open
+    F.SetSets((F.At("ActionButton5")), { style = "button" })
+    check(not F.Pinned(at(5)) and not root().attrs["pin" .. at(5).index], "not a ring")
+    F.SetSets((F.At("ActionButton5")), { style = F.DEFAULT })
+    -- a login: open as they were, without the keys
+    tap("5"); tap("7")
+    boot()
+    for _ = 1, 4 do flushAll() end
+    F, P = NS.Flyouts, NS.Profiles
+    check(now() == "5- 7-" and two() == 0 and GetBindingAction("ESCAPE", true) == "TOGGLEGAMEMENU",
+        "after a login they are open, and the number keys and Escape are the game's: " .. now())
+    tap("7")
+    check(now() == "5-", "its key closes it: " .. now())
+    mouse(W.frames.ActionButton5)
+    check(now() == "", "a click on its button closes the other: " .. now())
+    boot()
+    for _ = 1, 4 do flushAll() end
+    F, P = NS.Flyouts, NS.Profiles
+    check(now() == "", "closed ones stay closed after a login: " .. now())
+    -- a pet battle: the number keys are the battle's
+    tap("5")
+    fire("PET_BATTLE_OPENING_START")
+    local battle = now() .. "/" .. two()
+    fire("PET_BATTLE_CLOSE")
+    check(battle == "5-/0" and now() == "5-", "a pet battle has the keys: " .. battle .. ", " .. now())
+    closeAll()
+    -- the settings page's box, and the window's row
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    local box = NS.ProfileUI.panel.arrange.pin
+    local warned = NS.ProfileUI.panel.arrange.pinWarn
+    local ticked = box:GetChecked() and warned:IsShown()
+    -- the red line stands under its own box and nothing else's, the rows under it lower meanwhile
+    local page = NS.ProfileUI.panel.arrange
+    local low = page.away.point[5]
+    check(warned.points[1][2] == box.words and warned.points[1][3] == "BOTTOMLEFT",
+        "the red line is right under the box it is about")
+    box.checked = false
+    box.scripts.OnClick(box)
+    check(low <= page.away.point[5] - warned:GetStringHeight() and page.away.point[5] == page.other.point[5],
+        ("the rows under it make room for it, and close up without it (%s, %s)"):format(tostring(low),
+            tostring(page.away.point[5])))
+    check(ticked and not F.Pin() and P.Data().pin == nil and W.popup == nil and not warned:IsShown(),
+        "the box on the General page: a red line while it is on, no question to turn it off")
+    box.checked = true
+    box.scripts.OnClick(box)
+    local asked = W.popup and W.popup.which == "FALLENSFLYOUTS_PIN"
+        and W.popup.text:find("|cffff2020While this is on, the keys", 1, true) ~= nil
+    check(asked and not F.Pin() and not box:GetChecked(), "ticked, it asks first, its cost in red")
+    StaticPopupDialogs.FALLENSFLYOUTS_PIN.OnCancel()
+    W.popup = nil
+    check(not F.Pin() and not box:GetChecked(), "Cancel leaves it off")
+    box.checked = true
+    box.scripts.OnClick(box)
+    acceptPopup()
+    check(F.Pin() and box:GetChecked() and warned:IsShown(), "Turn On Anyway turns it on")
+    F.SetPin(false)
+    W.popup = nil
+    local flyout = F.At("ActionButton5")
+    NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+    local sets = NS.Icon.advanced.sets
+    local free = sets.away:IsEnabled()
+    sets.pin:GenerateMenu()
+    for _, row in ipairs(sets.pin.rows) do
+        if row.label == "Keeps it open" then row.pick() end
+    end
+    check(W.popup ~= nil and W.popup.which == "FALLENSFLYOUTS_PIN_OWN" and not F.Pin(flyout), "the window's row asks too")
+    acceptPopup()
+    check(free and F.Pin(flyout) and not sets.away:IsEnabled() and not sets.keep:IsEnabled()
+        and not sets.bind:IsEnabled() and not sets.twice:IsEnabled() and NS.Icon.advanced.pinWarn:IsShown()
+        and not NS.Icon.advanced.keys[1]:IsShown()
+        and sets.hover:IsEnabled(), "the window's row, and the settings it stands over out of use")
+    offBars(F.List())
+    BEFORE_LOGIN = nil
 end
 
 print(fails == 0 and "FLYOUTS TEST: PASS" or ("FLYOUTS TEST: FAIL (" .. fails .. ")"))

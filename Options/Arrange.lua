@@ -152,6 +152,22 @@ local TEXT = {
     keepLeft = "Left-click",
     keepTip = "Casting from an open flyout leaves it open, so you can cast several in a row. Its keybind, a click on "
         .. "its button, or Escape closes it, as do the other closing settings that are on.",
+    pin = "Keep a flyout open when another opens",
+    pinTip = "Several flyouts can be open at once. Each stays open until you press its own key or click its button. "
+        .. "The other settings that close a flyout do not apply to it. Those open when you log out are open when you "
+        .. "log in. Not for a flyout that opens as a ring.",
+    -- what it costs, in red: in its tip and in the question before it is turned on
+    pinWarn = "While this is on, the keys and controller buttons for icons inside flyouts are off, as several open "
+        .. "flyouts would conflict over them. You pick the icons with the mouse. The keys you set are kept, and work "
+        .. "again when you turn this off.",
+    -- in short, under its box on the page
+    pinNote = "The keys and controller buttons for icons inside flyouts are off while this is on.",
+    -- the same for one flyout, in its window
+    pinWarnOwn = "While this is on, the keys and controller buttons for this flyout's icons are off. You pick them "
+        .. "with the mouse. The keys you set are kept, and work again when you turn this off.",
+    pinOn = "Turn On Anyway",
+    pinKeys = "Off while \"Keep a flyout open when another opens\" is on for this flyout.",
+    pinBar = "%s |cffff2020(keys off)|r",
     away = "Click elsewhere to shut a flyout",
     awayTip = "With a flyout open, a left or right click anywhere off it shuts it, and the click still does what "
         .. "it would. In combat, that one click on the game world targets what is under the mouse (left) or turns "
@@ -425,7 +441,7 @@ function A.KeysRefresh()
     -- them, and are set here) is the input in use: the words over the list, Show keys, the default binds, and the bar
     -- of each flyout that takes them. With none, the box that turns them on stands under the heading alone.
     local padIn = F.PadInUse()
-    local keyed = padIn or F.AnyOn(F.Bind)
+    local keyed = padIn or F.AnyOn(F.BindSet)
     w.keysNote:SetShown(keyed)
     w.keysShow:SetShown(keyed)
     w.fromLeft:SetShown(keyed)
@@ -436,7 +452,7 @@ function A.KeysRefresh()
     w.keysWait:SetPoint("RIGHT", keysHolder, "RIGHT", -EDGE, 0)
     local taking = {}
     for _, flyout in ipairs(list) do
-        if padIn or F.Bind(flyout) then taking[#taking + 1] = flyout end
+        if padIn or F.BindSet(flyout) then taking[#taking + 1] = flyout end
     end
     local last, drop = w.keysWait, -GAP
     local function Under(frame, down)
@@ -478,7 +494,7 @@ function A.KeysRefresh()
             local listening = waiting ~= nil and waiting.spot == true and waiting.i == i
             row.key:SetText(listening and TEXT.keyPress or KeyName(key or F.KEYS[i], pad or F.PADS[i]))
             row.key.tip = TEXT.spotTip:format(KeyName(F.KEYS[i], F.PADS[i]))
-            A.KeyUsable(row.key, F.AnyOn(F.Bind), TEXT.bindNeeds)
+            A.KeyUsable(row.key, F.AnyOn(F.BindSet), TEXT.bindNeeds)
             row.key.waiting = listening
             if row.key.SetSelected then row.key:SetSelected(listening) end
             Under(row, i == 1 and -ROW_TOP or 0)
@@ -499,7 +515,9 @@ function A.KeysRefresh()
         banner.flyout = flyout
         local icon, name = Face(flyout)
         banner.icon:SetTexture(icon)
-        banner.text:SetText(name)
+        -- (kept open beside others, its icons take none: said on its bar, and why on each key)
+        local pinned = F.PinOn(flyout)
+        banner.text:SetText(pinned and TEXT.pinBar:format(name) or name)
         local open = opened[flyout] == true
         banner.open = open
         banner.right:SetAtlas(open and BANNER.open or BANNER.shut, true)
@@ -517,7 +535,8 @@ function A.KeysRefresh()
                 local listening = waiting ~= nil and waiting.flyout == flyout and waiting.i == i
                 row.key:SetText(listening and TEXT.keyPress or KeyName(key, pad))
                 row.key.tip = TEXT.keyTip .. "\n" .. (own and TEXT.keyOwn or TEXT.keySpot)
-                A.KeyUsable(row.key, F.Bind(flyout), F.Own(flyout, "bind") == false and TEXT.bindOwn or TEXT.bindNeeds)
+                local why = F.Own(flyout, "bind") == false and TEXT.bindOwn or TEXT.bindNeeds
+                A.KeyUsable(row.key, F.Bind(flyout), pinned and TEXT.pinKeys or why, pinned)
                 -- lit as the game lights a key it is waiting to be given
                 row.key.waiting = listening
                 if row.key.SetSelected then row.key:SetSelected(listening) end
@@ -550,8 +569,9 @@ end
 
 -- A key's button in use, or grayed with why in red in its tip: with "Automatically keybind flyouts" off (`bound`)
 -- its icons take no keys, but in gamepad mode the controller's buttons still pick them, and are set here.
-function A.KeyUsable(button, bound, why)
-    local on = bound or F.PadInUse()
+-- `never`: nor are the controller's (F.Pin).
+function A.KeyUsable(button, bound, why, never)
+    local on = not never and (bound or F.PadInUse()) or false
     button:SetEnabled(on)
     button.warn = not on and why or nil
     if button.SetMotionScriptsWhileDisabled then button:SetMotionScriptsWhileDisabled(true) end
@@ -574,7 +594,12 @@ function A.LayGeneral()
     local w = W
     if not w.cells then return end
     -- rows under the mouseover box stand lower by its choice's line while that is shown
+    -- (and by the red line under the box beside it, for flyouts kept open)
     local down = w.hoverWith and w.hoverWith:IsShown() and (w.hoverWith.row:GetHeight() or 0) or 0
+    if w.pinWarn then
+        w.pinWarn:SetShown(F.Pin())
+        if F.Pin() then down = math.max(down, (w.pinWarn:GetStringHeight() or 0) + GAP / 2) end
+    end
     local taken = {}
     for _, cell in ipairs(w.cells) do
         local shown = cell.shown == nil or cell.shown() == true
@@ -638,6 +663,7 @@ function A.Boxes()
     end
     w.away:SetChecked(F.Away())
     w.other:SetChecked(F.Other())
+    w.pin:SetChecked(F.Pin())
     w.hover:SetChecked(F.Hover() and true or false)
     w.ringShut:SetChecked(F.RingShut())
     -- (nothing to a key that casts rather than opens)
@@ -674,7 +700,8 @@ function A.Boxes()
     w.close:SetShown(timed)
     if w.foot then
         w.foot:ClearAllPoints()
-        w.foot:SetPoint("TOPLEFT", w.closeOn, "BOTTOMLEFT", 0, timed and -(w.close:GetHeight() or 0) or 0)
+        local down = math.max(timed and w.close:GetHeight() or 0, F.Keep() and w.keepExcept.row:GetHeight() or 0)
+        w.foot:SetPoint("TOPLEFT", w.closeOn, "BOTTOMLEFT", 0, -down)
     end
 end
 
@@ -1030,6 +1057,34 @@ function A.Other(on)
     local ok, why = F.SetOther(on)
     if not ok and why then ns.Warn(why) end
     Shows("other", F.Other())
+end
+
+-- a flyout stays open when another is opened, or shuts as the game's own do
+function A.Pin(on)
+    local ok, why = F.SetPin(on)
+    if not ok and why then ns.Warn(why) end
+    -- the red line under the group with it, and the page as long as it is now
+    A.Refresh()
+end
+
+-- Asked first, its cost in red, at each tick on; turning it off asks nothing.
+StaticPopupDialogs.FALLENSFLYOUTS_PIN = {
+    text = "%s",
+    button1 = TEXT.pinOn,
+    button2 = CANCEL,
+    timeout = 0,
+    whileDead = 1,
+    hideOnEscape = 1,
+    preferredIndex = 3,
+    OnAccept = function() A.Pin(true) end,
+    OnCancel = function() Shows("pin", F.Pin()) end,
+}
+function A.AskPin(on)
+    if on and not F.Pin() and not InCombatLockdown() then
+        Shows("pin", F.Pin())
+        return StaticPopup_Show("FALLENSFLYOUTS_PIN", TEXT.twiceAsk:format(TEXT.pin, TEXT.pinTip, TEXT.pinWarn))
+    end
+    A.Pin(on)
 end
 
 -- the mouse moved onto a flyout's bar button opens the flyout, or only a click and its key do
@@ -1593,7 +1648,7 @@ function A.Build(page, above, scrolled)
         { text = TEXT.closing, rows = {
             -- what opens a flyout first, then what shuts it (a ring's closing as its key is let go stands by
             -- "Flyout style": A.BuildStyle)
-            { { "hover", TEXT.hover, TEXT.hoverTip, A.Hover } },
+            { { "hover", TEXT.hover, TEXT.hoverTip, A.Hover }, { "pin", TEXT.pin, TEXT.pinTip, A.AskPin } },
             { { "away", TEXT.away, TEXT.awayTip, A.Away }, { "other", TEXT.other, TEXT.otherTip, A.Other } },
             -- the box for a flyout left open, its slider under it (further down); beside it, a flyout kept open
             { { "closeOn", TEXT.close, TEXT.closeTip, A.CloseOn }, { "keep", TEXT.keep, TEXT.keepTip, A.Keep } },
@@ -1626,7 +1681,7 @@ function A.Build(page, above, scrolled)
     w.closing = groups[2].head
     -- (laid again as boxes and their choices come and go: A.LayGeneral)
     w.cells, w.cellSecond, w.cellStep = cells, second, step
-    w.twice.warn = TEXT.twiceWarn
+    w.twice.warn, w.pin.warn = TEXT.twiceWarn, TEXT.pinWarn
     -- (out of use it still shows its tip, which says why)
     if w.wheel.SetMotionScriptsWhileDisabled then w.wheel:SetMotionScriptsWhileDisabled(true) end
     if w.twice.SetMotionScriptsWhileDisabled then w.twice:SetMotionScriptsWhileDisabled(true) end
@@ -1682,6 +1737,14 @@ function A.Build(page, above, scrolled)
     w.foot = CreateFrame("Frame", nil, holder)
     w.foot:SetSize(FOOT, FOOT)
     w.foot:SetPoint("TOPLEFT", w.closeOn, "BOTTOMLEFT", 0, -math.max(line, w.keepExcept.row:GetHeight() or 0))
+    -- in red right under its own box while flyouts are kept open beside others: their icons take no keys
+    -- (A.LayGeneral)
+    w.pinWarn = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    w.pinWarn:SetPoint("TOPLEFT", w.pin.words, "BOTTOMLEFT", 0, -GAP / 2)
+    w.pinWarn:SetPoint("RIGHT", holder, "RIGHT", -EDGE, 0)
+    w.pinWarn:SetJustifyH("LEFT")
+    w.pinWarn:SetTextColor(WARN_R, WARN_G, WARN_B)
+    w.pinWarn:SetText(TEXT.pinNote)
     panel.arrange = w
     Watch()
     A.Refresh()

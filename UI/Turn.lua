@@ -306,9 +306,10 @@ function T.Next(flyout)
 end
 
 -- whether the mouse is on the open flyout, its bar button or the grip itself
+local function On(unit) return unit.menu:IsMouseOver() or (unit.host ~= nil and unit.host:IsMouseOver()) end
 local function Over()
     if not shown then return false end
-    if shown.menu:IsMouseOver() or (shown.host and shown.host:IsMouseOver()) then return true end
+    if On(shown) then return true end
     return grip ~= nil and grip:IsShown() and grip:IsMouseOver()
 end
 
@@ -317,6 +318,12 @@ end
 function T.Poll()
     local now = GetTime()
     local want = false
+    -- of several open, the one the mouse is on
+    if shown and not turning and not Over() then
+        for _, unit in ipairs(F.Showing()) do
+            if On(unit) then shown = unit end
+        end
+    end
     -- a flyout around its button has no end to pull
     if shown and shown.flyout and shown.menu:IsShown() and not shown.radial and not InCombatLockdown() then
         if turning or Over() then seenAt = now end
@@ -365,9 +372,9 @@ F.Watch(function(what, unit)
             if driver then driver:Hide() end
             Tell()
         end
-        if shown == unit then Offer(nil) end
+        if shown == unit then Offer(F.Showing()[1]) end
     elseif what == "laid" and shown and not turning then
-        if shown.flyout and shown.menu:IsShown() then T.Poll() else Offer(nil) end
+        if shown.flyout and shown.menu:IsShown() then T.Poll() else Offer(F.Showing()[1]) end
     end
 end)
 

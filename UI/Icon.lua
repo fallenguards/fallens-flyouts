@@ -222,11 +222,15 @@ local TEXT = {
     -- open but for one click that shuts it all the same (issue 8)
     keepRight = "Open, a right-click shuts it",
     keepLeft = "Open, a left-click shuts it",
+    pin = "Another flyout opens:",
+    -- why the other closing settings are out of use
+    pinNot = "Not while \"Another flyout opens\" is \"Keeps it open\".",
     bind = "Automatic keybinds:",
     fromLeft = "Numbered:",
     fromButton = "From its button",
     fromLeftOn = "Left to right",
     -- why its icons' keys are out of use (KeysFill)
+    pinKeys = "Not while \"Another flyout opens\" is \"Keeps it open\": its icons take no keys.",
     keysOff = "Off while \"Automatic keybinds\" is off for this flyout.",
     other = "Another ability's key:",
     close = "Left open:",
@@ -1104,6 +1108,8 @@ local SET_SPECS = {
     { key = "fromLeft", part = 3, row = 16, words = TEXT.fromLeft, page = "fromLeft", keysPage = true,
         choices = { { false, TEXT.fromButton }, { true, TEXT.fromLeftOn } },
         every = function() return F.FromLeft() end },
+    { key = "pin", part = 2, row = 5, words = TEXT.pin, page = "pin",
+        choices = { { false, TEXT.keepShuts }, { true, TEXT.keepOpen } }, every = function() return F.Pin() end },
 }
 -- the keybind's and the clicks' with Ctrl, Alt or Shift held: the same rows, for the one "Modifier" picks
 for _, mod in ipairs(F.MODS) do
@@ -1157,7 +1163,7 @@ local function SetPicked(key, value)
         if I.Lay then I.Lay() end
     end
     -- what its keybind does picked: the rows that go by it are in or out of use at once
-    if (key == "keyShown" or key == "back") and advanced.KeyBoxes then
+    if (key == "keyShown" or key == "back" or key == "pin" or key == "style") and advanced.KeyBoxes then
         advanced.KeyBoxes()
         -- (the box of its in-turn casting under the row is there only while it casts in turn)
         if I.Lay then I.Lay() end
@@ -1166,7 +1172,7 @@ local function SetPicked(key, value)
     -- its button: the sample by that row
     if (key == "style" or key == "indicator" or key == "ringMark") and I.Lay then I.Lay() end
     -- its icons given keys or none: their part and the row of keys on them there or not at once
-    if key == "bind" and advanced.KeysFill then
+    if (key == "bind" or key == "pin") and advanced.KeysFill then
         advanced.KeysFill()
         if I.Lay then I.Lay() end
     end
@@ -1175,22 +1181,24 @@ end
 local function PickSet(data)
     local spec, value = data.spec, data.value
     local words = ns.Arrange and ns.Arrange.TEXT
-    if spec.key == "twice" and words and not Comes("twice")
+    local key = spec.key
+    if (key == "twice" or key == "pin") and words and not Comes(key)
         and (value == true or (value == F.DEFAULT and spec.every())) then
-        StaticPopupDialogs.FALLENSFLYOUTS_TWICE_OWN = StaticPopupDialogs.FALLENSFLYOUTS_TWICE_OWN or {
+        local which = key == "pin" and "FALLENSFLYOUTS_PIN_OWN" or "FALLENSFLYOUTS_TWICE_OWN"
+        StaticPopupDialogs[which] = StaticPopupDialogs[which] or {
             text = "%s",
-            button1 = words.twiceOn,
+            button1 = words[key .. "On"],
             button2 = CANCEL,
             timeout = 0,
             whileDead = 1,
             hideOnEscape = 1,
             preferredIndex = 3,
-            OnAccept = function(_, picked) SetPicked("twice", picked) end,
+            OnAccept = function(_, picked) SetPicked(key, picked) end,
         }
-        StaticPopup_Show("FALLENSFLYOUTS_TWICE_OWN", words.twiceAsk:format(words.twice, words.twiceTip,
-            words.twiceWarn), nil, value)
+        StaticPopup_Show(which, words.twiceAsk:format(words[key], words[key .. "Tip"],
+            key == "pin" and words.pinWarnOwn or words.twiceWarn), nil, value)
         -- the drop down shows what the flyout has still
-        advanced.sets.twice:GenerateMenu()
+        advanced.sets[key]:GenerateMenu()
         return
     end
     SetPicked(spec.key, value)
@@ -1232,6 +1240,9 @@ function I.RingLetGo(flyout)
     if unit then return unit.circle ~= nil end
     return F.Style(flyout) ~= "standard"
 end
+-- the settings that one kept open beside others does not go by (F.Pin), and whether the window's is one
+I.PIN_OVER = { twice = true, away = true, other = true, close = true, keep = true, bind = true }
+function I.PinnedNow() return target ~= nil and F.PinOn(target) end
 -- the tip of a setting's drop down: the settings page's name for it and its tip, what it costs in red, and where the
 -- setting its "Default" follows is
 local function SetTip(self, spec)
@@ -1251,11 +1262,14 @@ local function SetTip(self, spec)
         if tip then GameTooltip:AddLine(tip, 1, 1, 1, true) end
     end
     if spec.key == "twice" and words.twiceWarn then GameTooltip:AddLine(words.twiceWarn, 1, 0.125, 0.125, true) end
+    if spec.key == "pin" and words.pinWarnOwn then GameTooltip:AddLine(words.pinWarnOwn, 1, 0.125, 0.125, true) end
     -- a row out of use: why
     if spec.key == "twice" and target and (F.KeyAction(target) ~= "open" or F.HelpHarm(target)) then
         GameTooltip:AddLine(TEXT.twiceNot, 1, 0.125, 0.125, true)
     elseif spec.key == "ring" and target and not F.Back(target) then
         GameTooltip:AddLine(TEXT.ringNeeds, 1, 0.125, 0.125, true)
+    elseif I.PIN_OVER[spec.key] and I.PinnedNow() then
+        GameTooltip:AddLine(spec.key == "bind" and TEXT.pinKeys or TEXT.pinNot, 1, 0.125, 0.125, true)
     elseif (spec.key == "keep" or spec.key == "twice") and target and I.RingLetGo(target) then
         GameTooltip:AddLine(spec.key == "keep" and TEXT.keepRing or TEXT.twiceRing, 1, 1, 1, true)
     elseif spec.key == "keyShown" and target and F.HelpHarm(target) then
@@ -1287,7 +1301,7 @@ local function KeysFill()
     local says = #entries > 0 and TEXT.keysHow or ""
     -- With "Automatic keybinds" off for it its icons take no keys, and their part is not there (Lay); but in gamepad
     -- mode the controller's buttons still pick them, and are set here.
-    local usable = target ~= nil and (F.Bind(target) or F.PadInUse())
+    local usable = target ~= nil and not I.PinnedNow() and (F.Bind(target) or F.PadInUse())
     -- the part is as tall as its rows of icons
     local rows = math.max(1, math.ceil(#entries / KEYS_ROW))
     advanced.keysPart.h = HEAD_H + KEYS_DOWN + rows * KEY_SLOT + (rows - 1) * KEY_GAP + KEY_UNDER
@@ -1344,6 +1358,7 @@ local function Lay()
     local warn = target and not target.kindId and I.ClicksWarn(target) or nil
     advanced.warn:SetText(warn or "")
     advanced.warnPart.h = warn and (advanced.warn:GetStringHeight() or 0) + WARN_GAP or 0
+    advanced.pinPart.h = (advanced.pinWarn:GetStringHeight() or 0) + WARN_GAP
     local y, first = 0, true
     for _, item in ipairs(advanced.stack) do
         local shown = item.shown == nil or item.shown()
@@ -1878,7 +1893,9 @@ local function BuildParts(content)
     end
     -- Its icons take keys, or a controller (whose buttons pick them) is the input in use: the rows of its icons' keys
     -- are there only then.
-    local function Keyed() return target ~= nil and (F.Bind(target) or F.PadInUse() == true) end
+    local function Keyed()
+        return target ~= nil and not I.PinnedNow() and (F.Bind(target) or F.PadInUse() == true)
+    end
 
     -- The parts stand in the order of the General page's. First how it opens: its style, off the bars of gamepad mode
     -- (there it opens around its button as those bars say), and the way it opens while it is no ring. (A setting of a
@@ -2010,6 +2027,14 @@ local function BuildParts(content)
         advanced.sets.twice:SetEnabled(not (target and (F.KeyAction(target) ~= "open" or F.HelpHarm(target))))
         -- what its keybind does: not while help or harm (a box of its own) has its key
         advanced.sets.keyShown:SetEnabled(target ~= nil and not F.HelpHarm(target))
+        -- (its key pressed again has a reason of its own to be out of use, above)
+        for key in pairs(I.PIN_OVER) do
+            if I.PinnedNow() then
+                advanced.sets[key]:SetEnabled(false)
+            elseif key ~= "twice" then
+                advanced.sets[key]:SetEnabled(true)
+            end
+        end
         -- the mouse wheel changes the one its button shows: for a flyout whose button shows the last one used
         advanced.sets.wheel:SetEnabled(target ~= nil and F.ShowsLast(target) and not F.KeyCasts(target))
         -- a ring's look is its background's
@@ -2063,6 +2088,16 @@ local function BuildParts(content)
     Set("other")
     Set("close")
     Set("keep")
+    -- (a strip alone: not a ring, nor one around its button)
+    Set("pin", function() return target ~= nil and not Ringed() end)
+    -- in red under it, what it costs, while it is on
+    advanced.pinWarn = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    advanced.pinWarn:SetWidth(CONTENT_W)
+    advanced.pinWarn:SetJustifyH("LEFT")
+    advanced.pinWarn:SetTextColor(RED_R, RED_G, RED_B)
+    advanced.pinWarn:SetText(ns.Arrange.TEXT.pinWarnOwn)
+    stack[#stack + 1] = { frame = advanced.pinWarn, h = 0, kind = "note", shown = I.PinnedNow }
+    advanced.pinPart = stack[#stack]
 
     -- the tooltip: its drop down, what the pick does beside it, and for words of one's own the box for them under it
     advanced.head = Head(TEXT.tipHead)
