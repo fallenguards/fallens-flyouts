@@ -230,11 +230,11 @@ end
 -- A bar addon's button that turns its own pages (Bartender4's and ConsolePort's buttons, of LibActionButton; any
 -- whose own secure code sets its "type" and "action" as a held modifier, a form or a page changes): by its name,
 -- whatever its page in view holds now, an empty one too (its "type" is then another than "action", and it is no bar
--- button to IsButton). Never a button of the game's own bars, nor of gamepad mode's: those are turned by the game.
+-- button to IsButton). Gamepad mode's buttons too, which the game turns by their ID. Never one of its other bars.
 local function PagedAsked(frame)
     if frame:IsForbidden() or not FrameIsType(frame, "CheckButton") then return false end
     local name = FrameName(frame)
-    if type(name) ~= "string" or name:find(DIALOG_COPIES) or name:find(PAD_BARS) then return false end
+    if type(name) ~= "string" or name:find(DIALOG_COPIES) then return false end
     for _, bar in ipairs(CLIENT_BARS) do
         if name:match("^" .. bar[1] .. "%d+$") then return false end
     end

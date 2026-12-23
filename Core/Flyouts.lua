@@ -883,15 +883,27 @@ F.PAGE = [[
 ]]
 -- Bartender4 and ConsolePort page turns: rehang flyouts after the button's own "type"/"action" set.
 -- Those bars page in their own secure code and tell addon code nothing; Wrapped_Attribute runs in a fight.
+-- A gamepad mode button is turned by its ID, and has "pressAndHoldAction" set by the game right after.
 F.SPAGE_PRE = [[
-    if (name == "type" or name == "action") and owner:GetAttribute("spwrap-" .. self:GetName()) then
+    local mine = self:GetName()
+    if not owner:GetAttribute("spwrap-" .. mine) then return end
+    if owner:GetAttribute("spad-" .. mine) then
+        if strlower(name) == "pressandholdaction" and self:GetID() ~= owner:GetAttribute("slot-" .. mine) then
+            return nil, true
+        end
+    elseif name == "type" or name == "action" then
         return nil, true
     end
 ]]
 F.SPAGE = [[
     local name = self:GetName()
     local slot
-    if self:GetAttribute("type") == "action" then slot = tonumber(self:GetAttribute("action")) end
+    if owner:GetAttribute("spad-" .. name) then
+        slot = self:GetID()
+        if slot == 0 then slot = nil end
+    elseif self:GetAttribute("type") == "action" then
+        slot = tonumber(self:GetAttribute("action"))
+    end
     owner:SetAttribute("slot-" .. name, slot)
     local kind, id
     if slot then kind, id = GetActionInfo(slot) end
@@ -4888,6 +4900,7 @@ function F.SelfPageWrap(name)
     F.pagedWrap[name] = done
     if done then
         root:SetAttribute("spwrap-" .. name, true)
+        root:SetAttribute("spad-" .. name, Bars.Pad(button) or nil)
         root:SetAttribute("slot-" .. name, Bars.Shown(button))
     end
     return done

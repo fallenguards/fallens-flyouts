@@ -9747,6 +9747,68 @@ do
         and r.attrs["page-97"] == nil, "none left behind for what follows")
 end
 
+print("gamepad mode's bars turned to another page: each page's flyout follows at once, in a fight too")
+do
+    login("Player-1-0000000P")
+    local F15 = NS.Flyouts
+    local padBar = W.frames.GamepadMainActionBarFrame or CreateFrame("Frame", "GamepadMainActionBarFrame", UIParent)
+    padBar:Show()
+    C_GamepadUI = { GetFirstGamepadActionStorageSlotIndex = function() return 181 end }
+    local A, B15 = "GamepadMainActionBarFramePageActionButton1", "GamepadMainActionBarFramePageActionButton2"
+    local first, second = actionButton(A, 181, padBar), actionButton(B15, 182, padBar)
+    -- The game's page turn (ActionBarButton.lua, UpdateWithStorageId): the ID, the action, then this attribute.
+    local function turn(page)
+        W.gameSets = true
+        for i, button in ipairs({ first, second }) do
+            button.id = 180 + (page - 1) * 24 + i
+            button.action = button.id
+            button:SetAttribute("pressAndHoldAction", false)
+        end
+        W.gameSets = nil
+    end
+    local function fight(on)
+        if on then fire("PLAYER_REGEN_DISABLED") end
+        W.combat = on
+        if not on then fire("PLAYER_REGEN_ENABLED") end
+    end
+    W.placed = W.placed or {}
+    W.placed[181], W.placed[182], W.placed[205], W.placed[206] = 831, 832, 833, 831
+    turn(1)
+    rebound()
+    flushAll()
+    stack(A, 834)
+    turn(2)
+    stack(A, 835)
+    rebound()
+    flushAll()
+    turn(1)
+    flushAll()
+    local r = root()
+    local one = F15.At(A)
+    local function host(name) return r.attrs["host-" .. name] end
+    check(one ~= nil and one.main.id == 831 and one.slot == 181, "on page 1 its own flyout, kept to its slot")
+    turn(2)
+    local two = F15.At(A)
+    check(two ~= nil and two.main.id == 833 and two.slot == 205 and host(B15) == nil and F15.Sleeps(one),
+        "turned to page 2: at once that page's flyout, and page 1's is on no other button that holds its ability")
+    for _ = 1, 3 do flushAll() end
+    check(F15.At(A) == two and F15.At(B15) == nil and one.host == A, "and so it stays once the bars were looked over")
+    fight(true)
+    turn(1)
+    check(F15.At(A) == one and host(A) == F15.UnitOf(one).index, "in a fight, back on page 1: its flyout the same moment")
+    turn(2)
+    check(F15.At(A) == two and host(A) == F15.UnitOf(two).index, "and page 2's again")
+    turn(1)
+    fight(false)
+    flushAll()
+
+    C_GamepadUI, W.cursor = nil, nil
+    offBars(F15.List())
+    for _, slot in ipairs({ 9, 181, 182, 205, 206 }) do W.placed[slot] = nil end
+    F15.Apply()
+    padBar:Hide()
+end
+
 print("a bar addon's button turned to another page by a held modifier: its flyout follows at once, in a fight too")
 do
     -- Bartender4 paging (Bar 1 to page 15 with Shift, the pad's L2): checked the moment the bar turns.

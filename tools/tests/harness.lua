@@ -97,6 +97,7 @@ function Frame:RegisterEvent(event)
 end
 Frame.RegisterUnitEvent = Frame.RegisterEvent
 function Frame:UnregisterEvent(event) if self.events then self.events[event] = nil end end
+function Frame:IsEventRegistered(event) return (self.events and self.events[event]) == true end
 function Frame:SetSize(w, h) self.w, self.h = w, h end
 -- a button lit as under the mouse, and let go of
 function Frame:LockHighlight() self.lit = true end
@@ -2240,6 +2241,7 @@ local function boot(alone)
         -- the game's own, in degrees (its global trigonometry works in degrees, its math table's in radians)
         atan2 = function(y, x) return math.deg((math.atan2 or math.atan)(y, x)) end,
         strfind = string.find,
+        strlower = string.lower,
         strsub = string.sub,
         tostring = tostring,
         tonumber = tonumber,
