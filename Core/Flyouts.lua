@@ -4741,6 +4741,42 @@ function F.Elsewhere(unit, host)
 end
 
 -- keeps each flyout on the button that holds its action
+-- One that went to a button of the game's own because its bar addon's button was not there yet (`left`: from that
+-- button, on this one) goes back once that button is there and holds its ability on the same slot, unless another
+-- flyout is that button's. Moved by hand since, it stays where it was put. True when it went back.
+function F.GoBack(flyout)
+    local left = flyout.left
+    if type(left) ~= "table" or left.on ~= flyout.host then
+        flyout.left = nil
+        return false
+    end
+    if F.OffHere(flyout) or Run(flyout).apart then return false end
+    local button, slot = Bars.Named(left.from), flyout.slot or flyout.at
+    if not (button and button:IsVisible()) or Bars.Slot(button) ~= slot or not Bars.Holds(button, flyout.main)
+        or F.SlotTaken(flyout, left.from, slot) then
+        return false
+    end
+    ns.Log(("%s goes back from %s to %s, which was not there before"):format(Name(flyout.main),
+        tostring(flyout.host), left.from))
+    Tell("follow", flyout, flyout.host, left.from)
+    flyout.host, flyout.left = left.from, nil
+    flyout.slot = F.SlotOn(button)
+    local state = Run(flyout)
+    state.lost, state.sought, state.was = nil, nil, nil
+    return true
+end
+-- After a login: with a flyout on a button of the game's that is out of view, the bar buttons are read afresh at these
+-- times, for a bar addon's that came late.
+F.LATE = { 5, 10, 20, 40 }
+function F.LookLate()
+    for _, flyout in ipairs(list or {}) do
+        local held = Bars.Stock(flyout.host) and Bars.Named(flyout.host)
+        if held and not held:IsVisible() and not F.Sleeps(flyout) then
+            moved = true
+            return
+        end
+    end
+end
 function F.Follow()
     if not list or InCombatLockdown() then return end
     for _, still in ipairs(stills) do
@@ -4752,6 +4788,7 @@ function F.Follow()
     moved = nil
     for _, flyout in ipairs(list) do
         local state, main = Run(flyout), flyout.main
+        if flyout.left and F.GoBack(flyout) then change = true end
         local held = Bars.Named(flyout.host)
         -- on a button of the game's own bars that a bar addon took off its bar: what it says it holds is no word on
         -- the flyout (F.Detached)
@@ -4845,6 +4882,10 @@ function F.Follow()
                 end
                 if found then
                     Tell("follow", flyout, flyout.host, found)
+                    if held == nil and not apart and (flyout.host or "") ~= "" and not Bars.Stock(flyout.host)
+                        and Bars.Stock(found) then
+                        flyout.left = { from = flyout.host, on = found }
+                    end
                     flyout.host, state.lost, state.sought, change = found, nil, nil, true
                     flyout.slot = F.SlotOn(Bars.Named(found))
                     state.apart, state.was = nil, nil
@@ -8342,6 +8383,7 @@ ns.OnStart(function()
     -- followed and the addon still becomes ready.
     -- bars are still being placed: laid again if one moved
     for step = 1, 11 do C_Timer.After(step * 0.25, F.Follow) end
+    for _, at in ipairs(F.LATE) do C_Timer.After(at, F.LookLate) end
     -- and once other addons have placed their bars and keys
     C_Timer.After(3, function()
         ready = true

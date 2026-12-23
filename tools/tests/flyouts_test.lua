@@ -6942,6 +6942,107 @@ do
     W.cvars.enableMouseoverCast = nil
 end
 
+print("a bar addon's button made long after the login: its flyout goes back to it, and only then")
+do
+    char.guid, char.class, char.name, char.swap, char.shift = "Player-1-000000LB", "MAGE", "Tester LB", false, nil
+    boot()
+    flushAll()
+    stack("ActionButton1", 501)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    flushAll()
+    local F, P = NS.Flyouts, NS.Profiles
+    local late = "LateBarButton36"
+    local saved = F.At("ActionButton1")
+    local bar = CreateFrame("Frame", "LateBar", UIParent)
+    bar.w, bar.h = 45, 45
+    local function pass() for _ = 1, 3 do W.clock = W.clock + 1 W.ticker() end flushAll() end
+    -- its button out of the game, or there and standing for `slot`
+    local made = actionButton(late, 1, bar)
+    local function there(slot)
+        for i = #W.all, 1, -1 do if W.all[i] == made then table.remove(W.all, i) end end
+        _G[late], W.frames[late] = nil, nil
+        if not slot then return end
+        made.attrs.action, made.action = slot, slot
+        _G[late], W.frames[late], W.all[#W.all + 1] = made, made, made
+    end
+    -- the login: saved on that button, which is not there, the game's own bar out of view
+    local function login()
+        there(nil)
+        saved.host, saved.left, saved.slot, saved.at = late, nil, nil, 1
+        W.frames.ActionButton1.shown = false
+        F.Moved()
+        pass()
+    end
+    login()
+    check(saved.host == "ActionButton1" and saved.left and saved.left.from == late,
+        "its button not there: on the game's own for the time being, the other remembered")
+    pass()
+    check(saved.host == "ActionButton1", "it stays there while the other is not there, a bar addon taken off for good")
+    P.Sync()
+    local spot = FallensFlyoutsDB.chars[char.guid].placed[saved.uid]
+    check(spot.left and spot.left.from == late and spot.left.on == "ActionButton1", "remembered over a logout")
+    there(1)
+    pass()
+    check(saved.host == late and saved.left == nil and F.At(late) == saved, "its button there again: back on it")
+    -- in a fight: when it is over
+    login()
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    there(1)
+    pass()
+    local fought = saved.host
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    pass()
+    check(fought == "ActionButton1" and saved.host == late, "the button made in a fight: back on it when the fight is over")
+    -- the button there holds something else
+    login()
+    there(3)
+    pass()
+    check(saved.host == "ActionButton1" and F.Lost(saved) == false, "never to a button that holds another ability")
+    there(1)
+    pass()
+    check(saved.host == late, "and back once it holds its own")
+    -- another flyout is that button's by then
+    login()
+    there(1)
+    local other = { uid = "late-other", host = late, slot = 1, at = 1, main = { kind = "spell", id = 101 },
+        entries = { { kind = "spell", id = 101 }, { kind = "spell", id = 777 } } }
+    table.insert(F.List(), other)
+    pass()
+    check(saved.host == "ActionButton1", "never to a button that is another flyout's")
+    for i = #F.List(), 1, -1 do if F.List()[i] == other then table.remove(F.List(), i) end end
+    -- moved by hand since
+    login()
+    saved.host = "ActionButton2"
+    pass()
+    check(saved.left == nil, "moved to another button since: the old one is forgotten")
+    -- one on the game's bars is never touched by any of it
+    saved.host, saved.slot, saved.at = "ActionButton1", 1, 1
+    W.frames.ActionButton1.shown = true
+    there(1)
+    F.Moved()
+    pass()
+    check(saved.host == "ActionButton1" and saved.left == nil, "one on the game's own bar in view stays on it")
+    -- stuck on the game's hidden bar since an older version, nothing remembered: the look after the login finds it
+    W.frames.ActionButton1.shown = false
+    there(nil)
+    F.Moved()
+    pass()
+    there(1)
+    F.LookLate()
+    pass()
+    check(saved.host == late, "one an older version left on the hidden bar goes to the button in view for its slot")
+    there(nil)
+    bar.shown = false
+    saved.host, saved.slot, saved.at, saved.left = "ActionButton1", 1, 1, nil
+    W.frames.ActionButton1.shown = true
+    F.Settle()
+    pass()
+    check(opens("1") and F.At("ActionButton1") == saved, "on its button as before")
+end
+
 print("the addon alone, with the dev folder off")
 char.guid, char.class, char.name, char.swap, char.shift = "Player-1-0000000G", "MAGE", "Tester G", false, nil
 boot()
