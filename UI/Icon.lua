@@ -1777,6 +1777,7 @@ local function SearchBox()
     box:SetMaxLetters(SEARCH_LETTERS)
     box:SetHeight(SEARCH_H)
     local words, kinds = border.IconSelectionText, border.IconTypeDropdown
+    if kinds then ns.List.Guard(kinds) end
     if words and kinds then
         box:SetPoint("LEFT", words, "RIGHT", SEARCH_GAP, 0)
         box:SetPoint("RIGHT", kinds, "LEFT", -SEARCH_GAP, 0)
@@ -1844,7 +1845,7 @@ local function BuildParts(content)
     local function Row(words, fill, tip, shown)
         local label = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         label:SetText(words)
-        local drop = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
+        local drop = ns.List.Drop(content)
         drop:SetWidth(DROP_W)
         drop:HookScript("OnEnter", tip)
         drop:HookScript("OnLeave", HideTip)
@@ -2101,7 +2102,7 @@ local function BuildParts(content)
 
     -- the tooltip: its drop down, what the pick does beside it, and for words of one's own the box for them under it
     advanced.head = Head(TEXT.tipHead)
-    advanced.drop = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
+    advanced.drop = ns.List.Drop(content)
     advanced.drop:SetWidth(TIP_DROP)
     advanced.drop:SetupMenu(function(_, root)
         local function IsOn(mode) return tipMode == mode end

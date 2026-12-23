@@ -214,7 +214,7 @@ local function Build()
     end
     A.RowWords(frame.clickLabels)
     for i, key in ipairs(clickRows) do
-        local drop = CreateFrame("DropdownButton", nil, optional, "WowStyle1DropdownTemplate")
+        local drop = ns.List.Drop(optional)
         drop:SetWidth(A.DropW())
         drop:SetPoint("TOPLEFT", frame.clicksHead, "BOTTOMLEFT", labelW + GAP, -GAP / 2 - (i - 1) * A.CLICK_STEP)
         frame.clickLabels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP), 0)

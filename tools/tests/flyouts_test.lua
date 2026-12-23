@@ -17878,6 +17878,76 @@ do
     time = hadTime
 end
 
+print("Gamepad mode: the addon's drop downs open its own list, never the game's menu")
+do
+    login("Player-1-00000008")
+    NS.ProfileUI.panel:Show()
+    flushAll()
+    local L, F8 = NS.List, NS.Flyouts
+    local drop = NS.ProfileUI.panel.stylePart.rows.style.drop
+    do
+        drop:OpenMenu()
+        check((drop.opened or 0) == 1 and L.Owner() == nil, "out of gamepad mode it opens the game's menu")
+        drop:CloseMenu()
+        W.padUI = true
+        drop:OpenMenu()
+        check(drop.opened == 1 and L.Owner() == drop, "in gamepad mode it opens the addon's list, not the game's menu")
+        local picked, other
+        for i = 1, 12 do
+            local row = L.Row(i)
+            if row and row.row and row:IsShown() then
+                if row.row.on then picked = row else other = other or row end
+            end
+        end
+        check(picked ~= nil and picked.ticked:IsShown() and other ~= nil and not other.ticked:IsShown(),
+            "the choice in use is ticked")
+        local was = F8.Style()
+        other.scripts.OnClick(other)
+        check(F8.Style() ~= was and L.Owner() == nil, "a click on another choice sets it and shuts the list")
+        drop:OpenMenu()
+        drop:OpenMenu()
+        check(L.Owner() == nil, "a second press on the drop down shuts it")
+        drop:OpenMenu()
+        fire("GLOBAL_MOUSE_DOWN", "LeftButton")
+        check(L.Owner() == nil, "a press elsewhere shuts it")
+        drop:OpenMenu()
+        NS.ProfileUI.panel:Hide()
+        drop:Hide()
+        check(L.Owner() == nil, "it goes with its drop down")
+        drop:Show()
+        -- boxes: the list stays up, drawn anew
+        NS.AutoUI.panel:Show()
+        local boxes = NS.AutoUI.panel.drop
+        boxes:OpenMenu()
+        local first = L.Row(1)
+        check(L.Owner() == boxes and first.row.kind == "box" and not first.row.on, "kinds to tick are boxes")
+        first.scripts.OnClick(first)
+        check(L.Owner() == boxes and L.Row(1).row.on and L.Row(1).ticked:IsShown(), "a box ticked leaves the list up")
+        first.scripts.OnClick(first)
+        L.Close()
+        NS.AutoUI.panel:Hide()
+        local ran
+        L.Buttons(drop, { { "One", function() ran = 1 end }, { "Two", function() ran = 2 end } })
+        L.Row(2).scripts.OnClick(L.Row(2))
+        check(ran == 2 and L.Owner() == nil, "a menu of buttons: the one clicked runs, and it shuts")
+        W.padUI = nil
+        F8.SetStyle(was)
+    end
+    -- a drop down or a menu made anywhere else would open the game's own
+    local loose = {}
+    for line in io.lines("FallensFlyouts.toc") do
+        local file = line:gsub("\r", ""):match("^([^#].*%.lua)$")
+        file = file and file:gsub("\\", "/")
+        if file and file ~= "UI/List.lua" then
+            local text = io.open(file):read("*a")
+            for _, word in ipairs({ '"DropdownButton"', "MenuUtil", "CreateContextMenu" }) do
+                if text:find(word, 1, true) then loose[#loose + 1] = file .. " " .. word end
+            end
+        end
+    end
+    check(#loose == 0, "every drop down and menu is made in UI/List.lua: " .. table.concat(loose, ", "))
+end
+
 print("NEVER WIPED: no shipped file removes a flyout but through the gate, with the player's hand named")
 do
     -- Every call that takes a flyout off the bars or out of Your Flyouts names why, as its second word: a word of

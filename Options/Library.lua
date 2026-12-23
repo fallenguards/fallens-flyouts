@@ -521,7 +521,7 @@ end
 -- the drop down and the grid on a page, under `above`; what comes after hangs on the frame given back
 function L.Build(content, above)
     page = { content = content, slots = {} }
-    local drop = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
+    local drop = ns.List.Drop(content)
     drop:SetPoint("TOPLEFT", above, "BOTTOMLEFT", ns.OPTIONS_STEP_ROOM, -GAP * 2)
     drop:SetWidth(DROP_W)
     drop:SetupMenu(function(_, root)
@@ -552,7 +552,7 @@ function L.Build(content, above)
     intro:SetPoint("RIGHT", content, "RIGHT", -GAP * 2, 0)
     intro:SetJustifyH("LEFT")
     intro:SetText(TEXT.shareIntro)
-    local include = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
+    local include = ns.List.Drop(content)
     include:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -GAP * 2)
     include:SetWidth(DROP_W)
     -- boxes to tick: no one choice before or after (ns.OptionsSteps)

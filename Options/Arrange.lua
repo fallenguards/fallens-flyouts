@@ -1396,7 +1396,7 @@ local function MakeRows(part, on, keys, rows)
             drop.reset = A.ResetButton(on, "spread")
             drop.reset:SetPoint("LEFT", drop.RightText or drop, "RIGHT", GAP, 0)
         else
-            drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
+            drop = ns.List.Drop(on)
             drop:SetWidth(A.DropW())
             drop:HookScript("OnEnter", ShowTip)
             drop:HookScript("OnLeave", HideTip)
@@ -1593,7 +1593,7 @@ function A.BuildClicks(page, scrolled, above)
         part.labels[key] = label
     end
     for i, key in ipairs(rows) do
-        local drop = CreateFrame("DropdownButton", nil, on, "WowStyle1DropdownTemplate")
+        local drop = ns.List.Drop(on)
         drop:SetWidth(A.DropW())
         -- (room at its left for the game's step arrow: ns.OptionsSteps)
         drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM,
@@ -1720,7 +1720,7 @@ function A.Build(page, above, scrolled)
         local label = holder:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         label:SetText(text)
         label:SetPoint("LEFT", row, "LEFT", 0, 0)
-        local drop = CreateFrame("DropdownButton", nil, holder, "WowStyle1DropdownTemplate")
+        local drop = ns.List.Drop(holder)
         drop:SetWidth(CHOICE_W)
         drop:SetPoint("LEFT", label, "RIGHT", GAP + ns.OPTIONS_STEP_ROOM, 0)
         drop.label, drop.tip, drop.row = label, tip, row
@@ -1817,7 +1817,7 @@ function A.BuildPad(page, scrolled)
     crossLabel:SetPoint("TOPLEFT", p.around, "BOTTOMLEFT", 0, -GAP)
     crossLabel:SetText(TEXT.faces)
     p.crossLabel = crossLabel
-    p.faces = CreateFrame("DropdownButton", nil, padHolder, "WowStyle1DropdownTemplate")
+    p.faces = ns.List.Drop(padHolder)
     p.faces:SetPoint("TOPLEFT", crossLabel, "BOTTOMLEFT", ns.OPTIONS_STEP_ROOM, -GAP / 2)
     p.faces:SetWidth(260)
     p.faces.tip = TEXT.facesTip

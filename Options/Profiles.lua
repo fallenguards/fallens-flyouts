@@ -1,7 +1,7 @@
 local _, ns = ...
 -- luacheck: globals SLASH_FALLENSFLYOUTS1 SLASH_FALLENSFLYOUTS2 SlashCmdList StaticPopupDialogs
 -- luacheck: globals FallensFlyouts_OnAddonCompartmentClick
--- luacheck: read globals CreateFrame Settings MenuUtil StaticPopup_Show InCombatLockdown C_Timer
+-- luacheck: read globals CreateFrame Settings StaticPopup_Show InCombatLockdown C_Timer
 -- luacheck: read globals OKAY CANCEL YES NO GameTooltip SettingsPanel SmartNavigation
 -- luacheck: read globals MenuInputContext hooksecurefunc SmartNavigation_AddJumpNavigationOverride
 -- luacheck: read globals SMART_NAV_INPUT_DIRECTION
@@ -199,14 +199,14 @@ end
 local function CopyFromMenu(owner)
     local others = Others()
     if #others == 0 then return Warn(TEXT.noOthers) end
-    MenuUtil.CreateContextMenu(owner, function(_, root)
-        for _, entry in ipairs(others) do
-            root:CreateButton(UI.Label(entry), function()
-                Confirm(TEXT.askCopyFrom:format(P.Profile(), entry.name),
-                    function() return P.CopyProfileFrom(entry.name) end)
-            end)
-        end
-    end)
+    local choices = {}
+    for i, entry in ipairs(others) do
+        choices[i] = { UI.Label(entry), function()
+            Confirm(TEXT.askCopyFrom:format(P.Profile(), entry.name),
+                function() return P.CopyProfileFrom(entry.name) end)
+        end }
+    end
+    ns.List.Buttons(owner, choices)
 end
 
 local BUTTONS = {
@@ -538,7 +538,7 @@ function UI.BuildProfiles()
     profiles.measure = profiles:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     profiles.measure:Hide()
 
-    local dropdown = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
+    local dropdown = ns.List.Drop(content)
     dropdown:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", ns.OPTIONS_STEP_ROOM, -GAP * 2)
     dropdown:SetWidth(DropWidth())
     dropdown:SetupMenu(UI.Fill)

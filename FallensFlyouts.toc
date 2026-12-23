@@ -15,6 +15,7 @@ Core\Profiles.lua
 Core\Core.lua
 Core\Bars.lua
 UI\Art.lua
+UI\List.lua
 Core\Binds.lua
 Core\OnPictures.lua
 Core\Active.lua

@@ -274,7 +274,7 @@ function UI.Build()
     -- the player's own: a list of kinds to tick, a button that makes a flyout of them, and their row
     local ownHead = ns.OptionsRule(Line(TEXT.ownHead, "GameFontNormalLarge", slash, GAP * 3))
     local ownIntro = Line(TEXT.ownIntro, "GameFontHighlight", ownHead, GAP)
-    local drop = CreateFrame("DropdownButton", nil, content, "WowStyle1DropdownTemplate")
+    local drop = ns.List.Drop(content)
     drop:SetPoint("TOPLEFT", ownIntro, "BOTTOMLEFT", 0, -GAP * 2)
     drop:SetWidth(DROP_W)
     if drop.SetDefaultText then drop:SetDefaultText(TEXT.kinds) end

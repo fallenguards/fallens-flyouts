@@ -400,7 +400,10 @@ function Frame:GetMenuDescription()
         for i, row in ipairs(rows or {}) do
             out[i] = {
                 row = row,
+                text = row.label,
                 IsRadio = function() return row.radio == true end,
+                IsCheckbox = function() return row.box == true end,
+                IsEnabled = function() return not row.off end,
                 IsSelected = function() return row.on ~= nil and row.on() == true end,
                 CanSelect = function() return not row.off end,
                 EnumerateElementDescriptions = function() return ipairs(Describe(row.rows)) end,
@@ -433,6 +436,7 @@ function Frame:SetSelectionTranslator(fn) self.translate = fn end
 function Frame:SetSelectionText(fn) self.selectionFunc = fn end
 function Frame:GetScript(k) return self.scripts[k] end
 function Frame:IsMouseOver() return self.over == true end
+function Frame:Raise() self.raised = true end
 -- an edit box's room kept clear about its text
 function Frame:SetTextInsets(left, right, top, bottom) self.insets = { left, right, top, bottom } end
 -- whether it takes the keyboard (a frame that does keeps every key from the game)
