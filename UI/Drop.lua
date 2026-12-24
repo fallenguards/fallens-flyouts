@@ -318,7 +318,8 @@ function D.Show()
     local shown = 0
     for _, button in ipairs(Bars.Known() or Bars.All()) do
         local name = button:GetName()
-        if Bars.Used(button) and (F.At(name) or Bars.Action(button)) and (not back or F.At(name) == back.flyout) then
+        if Bars.Used(button) and (F.At(name) or Bars.Action(button)) and (not back or F.At(name) == back.flyout)
+            and not Bars.Twin(button, Bars.Known()) then
             local tab = Tab(button, name)
             Place(tab, button)
             tab:Show()

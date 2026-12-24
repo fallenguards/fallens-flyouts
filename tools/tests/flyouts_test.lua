@@ -7043,6 +7043,76 @@ do
     check(opens("1") and F.At("ActionButton1") == saved, "on its button as before")
 end
 
+print("a flyout on the game's see-through bar goes to the bar addon's button in view for that slot")
+do
+    char.guid, char.class, char.name, char.swap, char.shift = "Player-1-000000LC", "MAGE", "Tester LC", false, nil
+    boot()
+    flushAll()
+    stack("ActionButton1", 501)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    flushAll()
+    local F = NS.Flyouts
+    local saved, game = F.At("ActionButton1"), W.frames.ActionButton1
+    local bar = CreateFrame("Frame", "ClearTwinBar", UIParent)
+    bar.w, bar.h = 45, 45
+    local own = actionButton("ClearTwinButton1", 1, bar)
+    own.mouse = true
+    local function pass() for _ = 1, 3 do W.clock = W.clock + 1 W.ticker() end flushAll() end
+    local alpha, mouse = game.alpha, game.mouse
+    local function set(a, m, slot, seen)
+        saved.host, saved.slot, saved.at, saved.left = "ActionButton1", 1, 1, nil
+        game.alpha, game.mouse, bar.shown = a, m, seen ~= false
+        own.attrs.action, own.action = slot or 1, slot or 1
+        F.Settle()
+        pass()
+        return saved.host
+    end
+    local count, icons = #F.List(), #saved.entries
+    check(set(1, true) == "ActionButton1", "the game's button seen: it stays, though another stands for its slot")
+    check(set(0, true) == "ActionButton1", "faded out, the mouse on it still: it stays")
+    check(set(0.3, false) == "ActionButton1", "seen faintly: it stays")
+    check(set(0, false, 3) == "ActionButton1", "see-through, the other button on another slot: it stays")
+    check(set(0, false, 1, false) == "ActionButton1", "see-through, the other button out of view: it stays")
+    bar.shown = true
+    F.LookLate()
+    pass()
+    check(saved.host == "ClearTwinButton1" and F.At("ClearTwinButton1") == saved, "that one in view later: it goes there")
+    local other = { uid = "clear-other", host = "ClearTwinButton1", slot = 1, at = 1, main = { kind = "spell", id = 101 },
+        entries = { { kind = "spell", id = 101 }, { kind = "spell", id = 777 } } }
+    table.insert(F.List(), other)
+    check(set(0, false) == "ActionButton1", "never to a button that is another flyout's")
+    for i = #F.List(), 1, -1 do if F.List()[i] == other then table.remove(F.List(), i) end end
+    -- in a fight: when it is over
+    game.alpha, game.mouse = 1, true
+    set(1, true)
+    game.alpha, game.mouse = 0, false
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    saved.host = "ActionButton1"
+    pass()
+    local fought = saved.host
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    pass()
+    check(fought == "ActionButton1" and saved.host == "ClearTwinButton1", "in a fight it stays put, and goes when it is over")
+    check(#F.List() == count and #saved.entries == icons, "no flyout and no icon lost in any of it")
+    -- one plus for the slot, on the button in view
+    W.cursor = { "spell", 7, "spell", 777, 777 }
+    fire("CURSOR_CHANGED")
+    flushAll()
+    local ghost, real = NS.Drop.Tab("ActionButton1"), NS.Drop.Tab("ClearTwinButton1")
+    check(real and real:IsShown() and not (ghost and ghost:IsShown()), "the + stands on the button in view alone")
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    flushAll()
+    game.alpha, game.mouse, bar.shown = alpha, mouse, false
+    saved.host, saved.slot, saved.at = "ActionButton1", 1, 1
+    F.Settle()
+    pass()
+    check(saved.host == "ActionButton1" and opens("1"), "the game's bar seen again and the other gone: on it as before")
+end
+
 print("the addon alone, with the dev folder off")
 char.guid, char.class, char.name, char.swap, char.shift = "Player-1-0000000G", "MAGE", "Tester G", false, nil
 boot()

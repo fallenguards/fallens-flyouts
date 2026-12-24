@@ -853,6 +853,23 @@ function B.FindSlot(slot, buttons, hidden)
     return nil
 end
 
+-- A button nobody can see or use though its bar counts as shown: fully transparent, the mouse off.
+function B.Clear(button)
+    local alpha = Plain(button:GetEffectiveAlpha())
+    return button:IsVisible() and alpha ~= nil and alpha < 0.01 and not button:IsMouseEnabled()
+end
+-- The bar addon's button in view for the slot of a clear button of the game's, by name; else nil.
+function B.Twin(button, buttons)
+    local slot = button and B.Stock(button:GetName()) and B.Clear(button) and B.Slot(button)
+    if not slot then return nil end
+    for _, one in ipairs(buttons or {}) do
+        if one:IsVisible() and B.Slot(one) == slot and not B.Stock(one:GetName()) and not B.Clear(one) then
+            return one:GetName()
+        end
+    end
+    return nil
+end
+
 -- every button that holds an action right now, shown or not, as a set of names
 function B.Holders(main, buttons)
     local out = {}

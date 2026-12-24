@@ -4765,13 +4765,35 @@ function F.GoBack(flyout)
     state.lost, state.sought, state.was = nil, nil, nil
     return true
 end
+-- One on a clear button of the game's (Bars.Clear) goes to the bar addon's button in view for that slot, unless
+-- another flyout is that button's. `look` hands the buttons, read afresh when told true. True when it went.
+function F.FromClear(flyout, search, look)
+    local state, held = Run(flyout), Bars.Stock(flyout.host) and Bars.Named(flyout.host)
+    if not (held and flyout.main) or not Bars.Clear(held) or F.OffHere(flyout) or F.Sleeps(flyout) then
+        state.clear = nil
+        return false
+    end
+    if state.apart or (state.clear and not search) then return false end
+    local first = not state.clear
+    state.clear = true
+    if not Bars.Holds(held, flyout.main) then return false end
+    local slot, twin = Bars.Slot(held), Bars.Twin(held, look(first))
+    if not twin or F.SlotTaken(flyout, twin, slot) then return false end
+    ns.Log(("%s goes from %s, which is see-through, to %s, in view for its slot %s"):format(Name(flyout.main),
+        flyout.host, twin, tostring(slot)))
+    Tell("follow", flyout, flyout.host, twin)
+    flyout.host, flyout.left = twin, nil
+    flyout.slot = F.SlotOn(Bars.Named(twin))
+    state.lost, state.sought, state.was, state.clear = nil, nil, nil, nil
+    return true
+end
 -- After a login: with a flyout on a button of the game's that is out of view, the bar buttons are read afresh at these
 -- times, for a bar addon's that came late.
 F.LATE = { 5, 10, 20, 40 }
 function F.LookLate()
     for _, flyout in ipairs(list or {}) do
         local held = Bars.Stock(flyout.host) and Bars.Named(flyout.host)
-        if held and not held:IsVisible() and not F.Sleeps(flyout) then
+        if held and not F.Sleeps(flyout) and (not held:IsVisible() or Bars.Clear(held)) then
             moved = true
             return
         end
@@ -4786,9 +4808,15 @@ function F.Follow()
     local search, change, buttons = moved ~= nil, false, nil
     local anew, walked = moved == true, false
     moved = nil
+    local function look(first)
+        if (first or anew) and not walked then buttons, walked = Bars.All(true), true end
+        buttons = buttons or Bars.Known() or Bars.All(true)
+        return buttons
+    end
     for _, flyout in ipairs(list) do
         local state, main = Run(flyout), flyout.main
         if flyout.left and F.GoBack(flyout) then change = true end
+        if F.FromClear(flyout, search, look) then change = true end
         local held = Bars.Named(flyout.host)
         -- on a button of the game's own bars that a bar addon took off its bar: what it says it holds is no word on
         -- the flyout (F.Detached)

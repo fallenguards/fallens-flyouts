@@ -1032,11 +1032,14 @@ do
             if value ~= nil then sets[#sets + 1] = key .. " " .. tostring(value) end
         end
         local where = tostring(flyout.host ~= "" and flyout.host or "?")
-        return ("%s: led by %s; %d icons (%s); %s%s%s%s%s%s%s"):format(where,
+        local held = ns.Bars.Named(flyout.host)
+        return ("%s: led by %s; %d icons (%s); %s%s%s%s%s%s%s%s"):format(where,
             lead, #F.Full(flyout), table.concat(kinds, ", "), shape,
             own > 0 and ("; " .. own .. " own keys") or "",
             flyout.auto and ("; fills itself (" .. tostring(flyout.auto) .. ")") or "",
             F.Sleeps(flyout) and "; on another page of its bar" or "",
+            held and (not held:IsVisible() and "; its button is hidden"
+                or ns.Bars.Clear(held) and "; its button is see-through") or "",
             F.InOrder(flyout) and "; it casts its icons in turn" or "",
             F.HelpHarmOn(flyout) and "; its key casts help or harm"
                 or (F.HelpHarmBroken(flyout) and "; help or harm without its two spells, its key casts nothing" or ""),
