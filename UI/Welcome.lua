@@ -739,6 +739,16 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.16.0", date = "2026-12-24", parts = {
+        { name = "Added", items = {
+            "New \"Flyout direction\" setting on the General page. It sets the default direction your flyouts " ..
+                "open in, for all action bars or bar by bar. You can still change a single flyout by hovering " ..
+                "over it while it is open and dragging the icon that appears at its end.",
+            "You can now lock a single flyout, so nothing dragged onto it changes it. Right-click its button " ..
+                "and set \"Lock\" on the \"Settings (this flyout)\" tab. You can still lock them all at once with " ..
+                "\"Lock flyouts\" on the General page or /ff lock.",
+        } },
+    } },
     { version = "1.15.0", date = "2026-12-24", parts = {
         { name = "Added", items = {
             "New \"Quest Items\" automatic flyout. It holds the quest items in your bags that you can use. Drag " ..

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.16.0] - 2026-12-24
+
+### Added
+- New "Flyout direction" setting on the General page. It sets the default direction your flyouts open in, for all action bars or bar by bar. You can still change a single flyout by hovering over it while it is open and dragging the icon that appears at its end.
+- You can now lock a single flyout, so nothing dragged onto it changes it. Right-click its button and set "Lock" on the "Settings (this flyout)" tab. You can still lock them all at once with "Lock flyouts" on the General page or /ff lock.
+
 ## [1.15.0] - 2026-12-24
 
 ### Added
