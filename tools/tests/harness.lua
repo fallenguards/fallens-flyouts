@@ -190,6 +190,8 @@ function Frame:EnableMouse(v) self.mouse = v end
 function Frame:IsMouseEnabled() return self.mouse == true end
 -- told to take the mouse's movement and no click of it (the client's SetMouseClickEnabled)
 function Frame:SetMouseClickEnabled(v) self.clicksOff = not v end
+-- told to take clicks and none of the mouse's movement (the client's SetMouseMotionEnabled)
+function Frame:SetMouseMotionEnabled(v) self.motionOff = not v end
 -- A frame that takes a press and hands it on to what is under it, and the mouse's movement likewise (the
 -- client's SetPropagateMouseClicks and SetPropagateMouseMotion). In a fight the client refuses both to addon
 -- code on a protected frame (W.guard, further down).

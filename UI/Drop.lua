@@ -19,6 +19,7 @@ local TEXT = {
     kind = "Only spells, items, toys, mounts and macros go in a flyout.",
 }
 D.GROW_FROM, D.BADGE_OUT, D.BADGE_PAST, D.TEXT = GROW_FROM, BADGE_OUT, BADGE_PAST, TEXT
+D.BADGE_HIT = BADGE_HIT
 -- With a spell dragged the game lifts its bars to the top strata, and the plus goes over them.
 -- For items and macros it stands OVER levels above its button; the lift is polled (LOOK), not evented.
 local LAYER, LEVEL, OVER, LOOK = "TOOLTIP", 9000, 30, 0.1
@@ -183,6 +184,37 @@ local function TabEnter(tab)
     GameTooltip:Show()
 end
 
+-- In a fight the plus of a button with no flyout takes no mouse: what is let go there goes through it to the
+-- frame under it (F.Catcher), which is as large as the plus. The slot grows while the mouse is on that.
+local function FightLook(tab)
+    local over = tab:IsMouseOver()
+    if over == tab.lit then return end
+    tab.lit = over
+    if not over then
+        if pop and pop.tab == tab then
+            pop.tab = nil
+            pop.pulse:Stop()
+            pop:SetScript("OnUpdate", nil)
+            pop:Hide()
+        end
+        tab.badge:Show()
+        return
+    end
+    local entry = D.Carried()
+    Pop()
+    LayPop(tab)
+    pop.tab = tab
+    pop.icon:SetTexture(entry and F.Icon(entry) or nil)
+    pop.ring:SetVertexColor(1, 1, 1)
+    pop.plus:Show()
+    tab.badge:Hide()
+    pop.at = GROW_FROM
+    pop:SetScale(GROW_FROM * F.Size())
+    pop:Show()
+    pop.pulse:Play()
+    Grow(GROW_TO)
+end
+
 local function TabLeave(tab)
     -- its flyout open for it: the gap follows the cursor on, and the flyout ends it (UI/Move.lua)
     local preview = ns.Move and ns.Move.Preview()
@@ -229,6 +261,7 @@ local function Tab(button, name)
         if self.since < LOOK then return end
         self.since = 0
         Layer(self)
+        if self.fresh then FightLook(self) end
     end)
     tab.host, tab.button = name, button
     tab.badge = tab:CreateTexture(nil, "ARTWORK")
@@ -257,6 +290,7 @@ function D.Hide()
     if ns.Move and ns.Move.Preview() then ns.Move.PreviewEnd() end
     for _, tab in pairs(tabs) do
         TabLeave(tab)
+        tab.fresh, tab.lit = nil, nil
         tab:Hide()
     end
 end
@@ -280,6 +314,22 @@ local function ShowInFight()
         else
             tab:SetPoint("CENTER", unit.opener, "CENTER")
         end
+        tab.badge:Show()
+        Layer(tab)
+        tab:Show()
+        shown = shown + 1
+    end
+    -- A button with no flyout: the plus stands where it does out of a fight, and the secure code makes the flyout
+    -- at a drop on the frame under it.
+    for _, made in ipairs(F.Makeable()) do
+        local side = Art.SIDES[made.way]
+        local tab = Tab(made.button, made.name)
+        tab:EnableMouse(false)
+        tab.way, tab.side, tab.fresh, tab.lit = made.way, side, true, nil
+        if made.scale then tab:SetScale(made.scale) end
+        tab:ClearAllPoints()
+        tab:SetSize(BADGE_HIT, BADGE_HIT)
+        tab:SetPoint("CENTER", made.button, side.to, side.x * BADGE_OUT, side.y * BADGE_OUT)
         tab.badge:Show()
         Layer(tab)
         tab:Show()
@@ -377,7 +427,7 @@ end)
 
 -- A flyout moved in a fight with the cursor still full: redraw the marks.
 F.Watch(function(what)
-    if (what ~= "moved" and what ~= "unhung") or not InCombatLockdown() then return end
+    if (what ~= "moved" and what ~= "unhung" and what ~= "made") or not InCombatLockdown() then return end
     lastKind = nil
     Refresh()
 end)

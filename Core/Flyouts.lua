@@ -1212,7 +1212,7 @@ local CARRIED = [[
 -- `to`: the place it takes, as out of a fight. Let go on the plus it goes in by the button, the others moving
 -- out a place (there the flyout opens with its free place by the button, UI/Move.lua); let go on the rim of an
 -- icon, on that side of the icon (LAND).
-local ADD = CARRIED .. [[
+F.ADD_TAIL = [[
     if owner:GetAttribute("still" .. f) then
         owner:CallMethod("Refused", owner:GetAttribute("auto" .. f) and "auto" or "fight")
         return
@@ -1269,6 +1269,124 @@ local ADD = CARRIED .. [[
 ]] .. GROW .. [[
     return "clear"
 ]]
+local ADD = CARRIED .. F.ADD_TAIL
+-- A flyout made in a fight: what is let go on the plus of a bar button that has none, where a frame of the addon's
+-- takes the drop (F.Catcher). A spare flyout's frames, laid out before the fight for the way that button's flyouts
+-- open (F.Spares), are hung on the button; its first icon is given the button's own ability, and the one let go is
+-- added as on a flyout's arrow. The addon is told (Created, then Added) to save and draw. A button that holds
+-- nothing that leads one, or has no spare left: nothing is taken, as with no such frame there. On a button that has
+-- a flyout the frame stands over the flyout's arrow: what is let go there is added to the flyout, as on the arrow.
+F.CREATE = [[
+    if not (kind and PlayerInCombat()) then return false end
+    local catcher = self
+    if not catcher:GetAttribute("ffarmed") then return false end
+    self = catcher:GetParent()
+    local name = self and self:GetName()
+    if not name then return false end
+    local had = owner:GetAttribute("host-" .. name)
+    if had then
+        local f = had
+        local to, part, landLifted, landAt = 1, nil, nil, nil
+]] .. ADD .. [[
+    end
+    local slot = owner:GetAttribute("slot-" .. name)
+    local lkind, lid
+    if slot then lkind, lid = GetActionInfo(slot) end
+    if not (lkind == "spell" or lkind == "item" or lkind == "macro") or not lid or tonumber(lid) ~= lid then
+        return owner:CallMethod("Uncaught", name, "holds nothing that leads a flyout") or false
+    end
+    local lmark = lkind .. ":" .. lid
+    local way = catcher:GetAttribute("ffway")
+    local f
+    for i = 1, way and owner:GetAttribute("spares-" .. way) or 0 do
+        local spare = owner:GetAttribute("spare-" .. way .. "_" .. i)
+        if spare and not f and not owner:GetAttribute("born" .. spare) then f = spare end
+    end
+    local first = f and owner:GetAttribute("at" .. f .. "_1")
+    local licon = first and owner:GetFrameRef(first)
+    if not licon then return owner:CallMethod("Uncaught", name, "no spare left") or false end
+    if owner:GetAttribute("locked" .. f) then return owner:CallMethod("Uncaught", name, "locked") or false end
+    local to, part, landLifted, landAt = nil, nil, nil, nil
+]] .. CARRIED .. [[
+    -- the button's own ability let go on its own plus
+    if mark == lmark or (base and "spell:" .. base == lmark) then
+        owner:CallMethod("Refused", "twice")
+        return
+    end
+    owner:SetAttribute("born" .. f, true)
+    local mine, was, on = f, nil, nil
+]] .. HOME .. [[
+    do
+        local kind, id = lkind, lid
+]] .. F.SPMOVE .. [[
+    end
+    -- on a button of Action Bar 1 it is that page's, as one laid there (F.PAGE)
+    if owner:GetAttribute("paging") then
+        for i = 1, owner:GetAttribute("mainbuttons") or 0 do
+            local button = owner:GetFrameRef("mainbutton" .. i)
+            if button and button:GetName() == name and not button:GetAttribute("action") then
+                owner:SetAttribute("page-" .. slot, f)
+                owner:SetAttribute("pslot" .. f, slot)
+            end
+        end
+    end
+    -- in this button's measure (told as the fight began)
+    local gscale, mscale = catcher:GetAttribute("ffgscale"), catcher:GetAttribute("ffmscale")
+    if gscale then grip:SetScale(gscale) end
+    if mscale then menu:SetScale(mscale) end
+    -- its first icon: the button's own ability
+    do
+        local lhow, lcasts, lhelp, lharm = lkind, lid, nil, nil
+        if lkind == "spell" then
+            lhelp, lharm = IsSpellHelpful(lid), IsSpellHarmful(lid)
+            if not lhelp and not lharm then lhelp, lharm = true, true end
+        elseif lkind == "item" then
+            lcasts = "item:" .. lid
+            if owner:GetAttribute("toy" .. lid) then lhow, lcasts = "toy", lid end
+            lhelp, lharm = IsHelpfulItem(lid), IsHarmfulItem(lid)
+        end
+        licon:SetAttribute("ffkey", nil)
+        licon:SetAttribute("ffpad", nil)
+        licon:SetAttribute("type", lhow)
+        licon:SetAttribute("spell", nil)
+        licon:SetAttribute("*spell*", nil)
+        licon:SetAttribute("item", nil)
+        licon:SetAttribute("macro", nil)
+        licon:SetAttribute("toy", nil)
+        licon:SetAttribute("macrotext", nil)
+        licon:SetAttribute("outfit-index", nil)
+        licon:SetAttribute("action", nil)
+        licon:SetAttribute(lhow, lcasts)
+        licon:SetAttribute("ffmark", lmark)
+        licon:SetAttribute("fhelp", lhelp or nil)
+        licon:SetAttribute("fharm", lharm or nil)
+        licon:Show()
+    end
+    owner:SetAttribute("count" .. f, 1)
+    owner:SetAttribute("room" .. f, (owner:GetAttribute("room" .. f) or 1) - 1)
+    has = ";" .. lmark .. ";"
+    owner:SetAttribute("holds" .. f, has)
+    -- (one led by the same ability on another button keeps the name: that one is followed by it, F.Stack)
+    if not owner:GetAttribute("main-" .. lmark) then owner:SetAttribute("main-" .. lmark, f) end
+    owner:SetAttribute("lead" .. f, lmark)
+    -- the modifiers of the button's keys: its icons' keys are listed under each too (KEYS_OF)
+    do
+        local seen, mods = ";", 0
+        for i = 1, owner:GetAttribute("bkeys-" .. name) or 0 do
+            local mod = strmatch(owner:GetAttribute("bkey-" .. name .. "_" .. i), "^(.*%-).")
+            if mod and not strfind(seen, ";" .. mod .. ";", 1, true) then
+                seen, mods = seen .. mod .. ";", mods + 1
+                owner:SetAttribute("mod" .. f .. "_" .. mods, mod)
+            end
+        end
+        owner:SetAttribute("mods" .. f, mods)
+    end
+    do
+        local by = 1
+]] .. GROW .. [[
+    end
+    owner:CallMethod("Created", f, name, lkind, lid)
+]] .. F.ADD_TAIL
 -- A drop on an icon replaces it, as on a bar slot; the old ability goes onto the cursor.
 -- Not in an auto flyout. The addon is told (Swapped) to save and redraw.
 local SWAP = CARRIED .. [[
@@ -1887,6 +2005,8 @@ local function Build()
     root.Lifted = function(_, ...) xpcall(F.Lifted, geterrorhandler(), ...) end
     root.Landed = function(_, ...) xpcall(F.Landed, geterrorhandler(), ...) end
     root.Added = function(_, ...) xpcall(F.Added, geterrorhandler(), ...) end
+    root.Created = function(_, ...) xpcall(F.Created, geterrorhandler(), ...) end
+    root.Uncaught = function(_, ...) xpcall(F.Uncaught, geterrorhandler(), ...) end
     root.Refused = function(_, ...) xpcall(F.Refused, geterrorhandler(), ...) end
     root.Swapped = function(_, ...) xpcall(F.Swapped, geterrorhandler(), ...) end
     root.Paged = function(_, ...) xpcall(F.Paged, geterrorhandler(), ...) end
@@ -4159,6 +4279,7 @@ local function Reach()
                     F.HOST_LIFT)
             end
             HostWrap(button, name)
+            F.Catcher(button, name)
             -- a bar addon's button that turns its own pages: its turns followed (F.SPAGE), its slot known from page
             -- to page for a flyout dropped on it in a fight
             F.SelfPageWrap(name)
@@ -4175,7 +4296,8 @@ local function Rebind()
     Bars.KeyMap(true)
     -- the keys of the game's own bar buttons, read with none of the addon's own bound
     F.OtherKeys()
-    for f = 1, used do
+    -- (the spares too: one made into a flyout in a fight has its icons' keys ready, F.CREATE)
+    for f = 1, used + F.spared do
         local unit = units[f]
         local mods, plain, listed = {}, {}, 0
         local function List(key, i)
@@ -4481,6 +4603,239 @@ local function Whole(flyouts)
 end
 
 -- lays every flyout on its button; waits out a fight
+-- A flyout made in a fight (F.CREATE). Nothing can be laid out in one, so it is all there beforehand:
+-- F.Spares: spare flyouts, laid out at each laying out as a new flyout would be on a bar button, for each way the
+--   bars' flyouts open, asleep on no button, past the flyouts in use (F.spared of them). The secure code hangs one on
+--   the button a flyout is made on.
+-- F.Catcher: on each bar button, a frame of the game's guarded kind where the plus stands on one with no flyout
+--   (UI/Drop.lua), in use through a fight alone (F.CatchArm, F.CatchRest). It takes what is let go on it and
+--   nothing else: a click goes through it to what is under it, and the mouse's movement is not its own.
+-- F.Created: the addon's side, as F.Added is of an add.
+-- F.makes: on. The dev addon turns it off at its start until its own test of it is asked for (/ffdev make).
+F.spared, F.spareLeft, F.catchers, F.makes = 0, {}, {}, true
+do
+    local DEPTH, LEVEL = 2, 9000
+    local WAYS = { "UP", "DOWN", "LEFT", "RIGHT" }
+    F.SPARE_DEPTH = DEPTH
+    -- whether this client can have a frame take a drop and hand clicks on
+    local function Can()
+        return type(UIParent.SetPropagateMouseClicks) == "function"
+            and type(UIParent.SetMouseMotionEnabled) == "function"
+    end
+
+    function F.Spares(from)
+        for _, way in ipairs(WAYS) do root:SetAttribute("spares-" .. way, nil) end
+        F.spared, F.spareLeft = 0, {}
+        if not (F.makes and ready) or F.Style() ~= "standard" or not Can() then return 0 end
+        -- the ways flyouts open on the bars in view, read off one button of each bar, and a button to lay the
+        -- spares out on
+        local ways, ref, bars = {}, nil, {}
+        for _, button in ipairs(Bars.Known() or {}) do
+            local name = button:GetName()
+            local bar = name and name:gsub("%d+$", "")
+            if bar and not bars[bar] and button:IsVisible() and not Bars.Pad(button) then
+                bars[bar] = true
+                ref = ref or button
+                local way = Bars.Way(button)
+                if Art.SIDES[way] then ways[way] = true end
+            end
+        end
+        if not ref then return 0 end
+        local n = 0
+        for _, way in ipairs(WAYS) do
+            if ways[way] then
+                for i = 1, DEPTH do
+                    n = n + 1
+                    local f = from + n
+                    local unit = Unit(f)
+                    -- as a flyout just made: no word of its own on anything, opening that way
+                    unit.flyout = { host = "", entries = {}, side = way }
+                    unit.host, unit.asleep, unit.home, unit.spare = ref, nil, nil, way
+                    Lay(unit)
+                    Laid()[""] = nil
+                    -- asleep, on no button
+                    unit.opener:SetParent(UIParent)
+                    unit.opener:Hide()
+                    unit.asleep, unit.host, unit.keys = true, nil, {}
+                    Face(unit)
+                    unit.face:SetParent(unit.opener)
+                    Named(unit)
+                    unit.label:SetParent(unit.opener)
+                    if unit.wheel then unit.wheel:Hide() end
+                    for _, key in ipairs({ "hostof", "lead", "pslot", "plead", "pkind", "last", "pin", "born" }) do
+                        root:SetAttribute(key .. f, nil)
+                    end
+                    root:SetAttribute("spare-" .. way .. "_" .. i, f)
+                end
+                root:SetAttribute("spares-" .. way, DEPTH)
+                F.spareLeft[way] = DEPTH
+            end
+        end
+        F.spared = n
+        return n
+    end
+
+    function F.Catcher(button, name)
+        local all = F.catchers
+        if not F.makes then return nil end
+        if all[name] ~= nil or InCombatLockdown() or not root then return all[name] end
+        all[name] = false
+        if not Can() or Bars.Pad(button) then return false end
+        local made, frame = pcall(CreateFrame, "Frame", nil, button, "SecureFrameTemplate")
+        if not made or not frame then return false end
+        frame:Hide()
+        local hit = ns.Drop and ns.Drop.BADGE_HIT or 22
+        frame:SetSize(hit, hit)
+        frame:EnableMouse(true)
+        frame:SetMouseMotionEnabled(false)
+        frame:SetPropagateMouseClicks(true)
+        if not pcall(root.WrapScript, root, frame, "OnReceiveDrag", F.CREATE) then return false end
+        frame.button = button
+        all[name] = frame
+        return frame
+    end
+
+    -- As a fight begins, the last moment it can be done: each stands where the plus of its button would, in the
+    -- button's measure, told the way a flyout made there opens.
+    function F.CatchArm()
+        if InCombatLockdown() then return end
+        local known = Bars.Known() or {}
+        local out = ns.Drop and ns.Drop.BADGE_OUT or 4
+        local size = F.Size()
+        for _, button in ipairs(known) do
+            local name = button:GetName()
+            local frame = name and F.catchers[name]
+            if frame then
+                local way = F.makes and F.spared > 0 and button:IsVisible() and not Bars.Twin(button, known)
+                    and Bars.Way(button)
+                local side = way and F.spareLeft[way] and Art.SIDES[way]
+                if side then
+                    local grown, scale = Bars.Size(button), Bars.Scale(button)
+                    frame:SetScale(grown)
+                    frame:ClearAllPoints()
+                    frame:SetPoint("CENTER", button, side.to, side.x * out, side.y * out)
+                    frame:SetFrameLevel(LEVEL)
+                    frame:SetAttribute("ffway", way)
+                    frame:SetAttribute("ffgscale", grown)
+                    frame:SetAttribute("ffmscale", scale * size)
+                    -- not where the button's ability leads a flyout that fills itself (F.Stack refuses there)
+                    local action = Bars.Action(button)
+                    local kept = action and F.OnSlot(action, Bars.Slot(button))
+                    local armed = true
+                    if kept and kept.auto then armed = nil end
+                    frame:SetAttribute("ffarmed", armed)
+                    frame:Show()
+                    frame.armed, frame.way, frame.scale = true, way, scale
+                else
+                    frame:Hide()
+                    frame.armed = nil
+                end
+            end
+        end
+    end
+    function F.CatchRest()
+        if InCombatLockdown() then return end
+        for _, frame in pairs(F.catchers) do
+            if frame then
+                frame:Hide()
+                frame.armed = nil
+            end
+        end
+    end
+
+    -- In a fight: the bar buttons with no flyout that one can be made on now, each with where its plus stands
+    -- (read as the fight began: a bar's measure may be kept from addon code in one).
+    function F.Makeable()
+        local out = {}
+        if F.Locked() then return out end
+        for name, frame in pairs(F.catchers) do
+            if frame and frame.armed and (F.spareLeft[frame.way] or 0) > 0 and not F.At(name) then
+                local button = frame.button
+                local read, action = pcall(Bars.Action, button)
+                local leads = read and action
+                    and (action.kind == "spell" or action.kind == "item" or action.kind == "macro")
+                if leads and button:IsVisible() and frame:GetAttribute("ffarmed") then
+                    out[#out + 1] = { button = button, name = name, way = frame.way, scale = frame.scale }
+                end
+            end
+        end
+        return out
+    end
+
+    -- The secure code made a flyout on a bar button in a fight, on a spare's frames (F.CREATE): it is saved, and
+    -- drawn, which addon code may still do then. Its first icon is the button's own ability; what was let go
+    -- follows at once (F.Added). All of it is laid afresh when the fight is over.
+    function F.Created(f, name, kind, id)
+        local unit, host = units[f], Bars.Named(name)
+        if not (unit and unit.spare and host and list) then return end
+        local main = { kind = kind, id = id }
+        if kind == "macro" then main = Macros.Entry(id) or { kind = kind, id = (GetMacroInfo(id)) } end
+        -- as F.Stack: one kept for this ability on this slot that shows nothing is made anew, its own ability first
+        local flyout = F.OnSlot(main, Bars.Slot(host))
+        if flyout and (flyout.auto or F.Sleeps(flyout) or Run(flyout).unit) then flyout = nil end
+        if flyout then
+            if F.Bare(flyout) then
+                F.LeadIn(flyout)
+                if flyout.all then flyout.entries = { flyout.all[1] } end
+            end
+        else
+            flyout = { host = name, main = main, entries = { Copy(main) }, cross = true, dpadFirst = true }
+            list[#list + 1] = flyout
+        end
+        flyout.host, flyout.slot = name, F.SlotOn(host)
+        local state = Run(flyout)
+        state.lost, state.unit = nil, unit
+        -- the spares before it are frames in no use for the rest of the fight
+        for i = used + 1, f - 1 do
+            if units[i].spare then units[i].flyout, units[i].picks = nil, nil end
+        end
+        if f > used then used = f end
+        local way = unit.spare
+        F.spareLeft[way] = math.max(0, (F.spareLeft[way] or 1) - 1)
+        unit.flyout, unit.host, unit.home, unit.asleep, unit.spare = flyout, host, host, nil, nil
+        hosted[name] = true
+        unit.keys = OpenKeys(unit)
+        for i, frame in ipairs(unit.entries) do
+            frame.flyout, frame.entry, frame.entryIndex = flyout, flyout.entries[i], i
+        end
+        local first = unit.entries[1]
+        if first and first.entry then first.icon:SetTexture(F.Shown(first.entry)) end
+        -- its marks on the button: drawings, which follow in a fight
+        local side = Art.SIDES[unit.side]
+        if side then
+            unit.arrow:ClearAllPoints()
+            unit.arrow:SetPoint(side.to, host, side.to, side.x * ARROW_OUT, side.y * ARROW_OUT)
+        end
+        unit.glow:ClearAllPoints()
+        unit.glow:SetPoint("TOPLEFT", host, "TOPLEFT", -Art.GLOW, Art.GLOW)
+        unit.glow:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", Art.GLOW, -Art.GLOW)
+        unit.ring:ClearAllPoints()
+        unit.ring:SetPoint("TOPLEFT", host, "TOPLEFT")
+        F.Marks(unit, host)
+        Face(unit)
+        Named(unit)
+        Repick(unit)
+        pending = true
+        Labels(unit)
+        State(unit)
+        ns.Log(("in a fight a flyout was made on %s, of %s"):format(name, Name(main)))
+        Tell("made", unit)
+    end
+    -- on or off, laid out for it at once
+    function F.SetMakes(on)
+        if InCombatLockdown() then return false, TEXT.fight end
+        F.makes = on == true
+        if not F.makes then F.CatchRest() end
+        F.Apply()
+        return true
+    end
+    -- for the dev log: a drop that reached the frame and made nothing, and why
+    function F.Uncaught(name, why)
+        ns.Log(("in a fight a drop on the plus of %s made no flyout: %s"):format(tostring(name), tostring(why)))
+        Tell("uncaught", name, why)
+    end
+end
+
 function F.Apply()
     if InCombatLockdown() then
         pending = true
@@ -4579,7 +4934,7 @@ function F.Apply()
         if host and #flyout.entries > 0 and (sleeps or not taken[name]) then
             used = used + 1
             local unit = Unit(used)
-            unit.flyout, unit.host, unit.asleep = flyout, host, nil
+            unit.flyout, unit.host, unit.asleep, unit.spare = flyout, host, nil, nil
             -- the button it is laid on, awake or asleep (Rebind reads the keys of one asleep off it)
             unit.home = host
             state.unit = unit
@@ -4628,6 +4983,7 @@ function F.Apply()
             end
         end
     end
+    F.Spares(used)
     F.tops = nil
     -- what this laying out read of the macros its flyouts hold: the game's next word that macros changed is
     -- held against it (MacrosChanged)
@@ -4685,8 +5041,9 @@ function F.Apply()
             if not taken[name] and not sleeping[name] then laid[name] = nil end
         end
     end
-    for f = used + 1, #units do
+    for f = used + F.spared + 1, #units do
         local unit = units[f]
+        unit.spare = nil
         unit.opener:SetParent(UIParent)
         unit.opener:Hide()
         unit.flyout, unit.host, unit.placed, unit.keys, unit.home = nil, nil, nil, {}, nil
@@ -4707,7 +5064,7 @@ function F.Apply()
         if unit.wheel then unit.wheel:Hide() end
         unit.asleep = nil
     end
-    root:SetAttribute("units", used)
+    root:SetAttribute("units", used + F.spared)
     root:SetAttribute("adrift", nil)
     -- those kept open are on screen again, each with its bar
     for f = 1, used do
@@ -5957,7 +6314,9 @@ end
 -- keys changed since the secure code was told them (F.SetOther).
 function F.TellSets()
     if InCombatLockdown() or not root then return end
-    for f = 1, used do F.SetsLay(units[f]) end
+    for f = 1, used + F.spared do
+        if units[f].flyout then F.SetsLay(units[f]) end
+    end
     F.AwayWrap()
     F.OtherWrap()
     F.HoverWrap()
@@ -7695,7 +8054,10 @@ function F.Added(f, n, kind, id, to, part)
     Tell("added", unit, n)
 end
 -- and refused to: said in red, as out of a fight
-function F.Refused(why) ns.Warn(TEXT[why] or TEXT.fight) end
+function F.Refused(why)
+    ns.Warn(TEXT[why] or TEXT.fight)
+    Tell("refused", why)
+end
 -- for the log: where on an icon something was let go in a fight, as the secure code read it (F.WHERE)
 function F.Along(part)
     -- a reading the game keeps from addon code is not looked at
@@ -8438,6 +8800,7 @@ events:SetScript("OnEvent", function(_, event, on)
         F.HandSeen()
         if next(inHand) then C_Timer.After(LET_GO, LetGo) end
     elseif event == "PLAYER_REGEN_ENABLED" then
+        F.CatchRest()
         if pending then F.Settle() end
         CastSettings()
         if F.respell then F.Respell() end
@@ -8452,6 +8815,8 @@ events:SetScript("OnEvent", function(_, event, on)
         CastSettings()
         -- and the last moment a flyout can be laid for where its bar is now
         F.Follow()
+        -- and the frames that take what is let go on a plain button's plus
+        F.CatchArm()
         -- a flyout open as the fight begins has the two mouse buttons taken for a press on the world
         F.AwayFight(true)
     elseif event == "PLAYER_ENTERING_WORLD" then
