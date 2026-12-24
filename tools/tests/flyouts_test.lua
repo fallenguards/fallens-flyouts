@@ -7114,6 +7114,15 @@ do
     pass()
     check(fought == "ActionButton1" and saved.host == "ClearTwinButton1", "in a fight it stays put, and goes when it is over")
     check(#F.List() == count and #saved.entries == icons, "no flyout and no icon lost in any of it")
+    -- looked for by its ability alone (a preset's macro just set down): the button in view first
+    local both = { game, own }
+    local first = NS.Bars.Find(saved.main, both)
+    bar.shown = false
+    local alone = NS.Bars.Find(saved.main, both)
+    bar.shown = true
+    check(first == "ClearTwinButton1" and alone == "ActionButton1",
+        "one just set down goes to the button in view, to the see-through one only with no other: "
+        .. tostring(first) .. ", " .. tostring(alone))
     -- one plus for the slot, on the button in view
     W.cursor = { "spell", 7, "spell", 777, 777 }
     fire("CURSOR_CHANGED")

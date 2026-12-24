@@ -819,12 +819,18 @@ end
 -- First shown button holding an action, by name; `hidden` falls back to hidden game bars.
 -- `apart`: buttons passed over, those that held a flyout lifted by hand (B.Holders).
 function B.Find(main, buttons, hidden, apart)
+    local clear
     for _, button in ipairs(buttons or B.All(true)) do
         if button:IsVisible() and B.Holds(button, main) then
             local name = button:GetName()
-            if not (apart and apart[name]) then return name end
+            if not (apart and apart[name]) then
+                -- a see-through one only where no other holds it
+                if not B.Clear(button) then return name end
+                clear = clear or name
+            end
         end
     end
+    if clear then return clear end
     if not hidden or apart then return nil end
     for _, bar in ipairs(CLIENT_BARS) do
         for i = 1, 12 do
