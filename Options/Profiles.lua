@@ -51,6 +51,7 @@ local TEXT = {
     -- /ff lock, /ff unlock
     lockedNow = "Flyouts are locked. Dragging onto them changes nothing until you type /ff unlock.",
     unlockedNow = "Flyouts are unlocked.",
+    unlockedBut = "Flyouts are unlocked, except the ones locked in their own settings.",
     noOthers = "There is no other profile to copy from.",
     -- the home page: what a flyout is made and kept with, and where the rest is
     homeIntro = "General holds the settings for every flyout. Your Flyouts lists each flyout you have made, to put "
@@ -887,7 +888,8 @@ SlashCmdList.FALLENSFLYOUTS = function(msg)
         if not ok then return ns.Warn(why) end
         -- the box under General, with the page built
         if ns.Arrange and ns.Arrange.Boxes then ns.Arrange.Boxes() end
-        return ns.Note(word == "lock" and TEXT.lockedNow or TEXT.unlockedNow)
+        if word == "lock" then return ns.Note(TEXT.lockedNow) end
+        return ns.Note(ns.Flyouts.AnyOn(ns.Flyouts.Locked) and TEXT.unlockedBut or TEXT.unlockedNow)
     end
     ns.OpenOptions()
 end

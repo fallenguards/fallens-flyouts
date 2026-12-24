@@ -356,7 +356,7 @@ function M.Aim(place)
     F.Pickup(entry)
     carried = { unit = was.unit, flyout = was.flyout, entry = entry, from = was.from }
     -- /ff lock: its own plus, now that it is carried (the cursor's word may have come first)
-    if F.Locked() and ns.Drop and ns.Drop.Show then ns.Drop.Show() end
+    if F.Locked(was.flyout) and ns.Drop and ns.Drop.Show then ns.Drop.Show() end
     was.unit.entries[was.from]:SetAlpha(0)
     Shorten(carried)
     Driver():Show()
@@ -682,7 +682,7 @@ function M.PreviewStart(tab)
         end
     end
     -- /ff lock: nothing from elsewhere is taken in; one of its own icons, carried off it, still is
-    if not skip and F.Locked() then return false end
+    if not skip and F.Locked(flyout) then return false end
     local n = #flyout.entries - (skip and 1 or 0)
     local full = #F.Full(flyout) - (skip and 1 or 0) >= F.MAX
     -- open already (an icon carried off it, or opened by hand), it stays open when the preview ends: its

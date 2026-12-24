@@ -245,6 +245,12 @@ local TEXT = {
     ranks = "Spell ranks:",
     inOrder = "In rank order",
     asPlaced = "As placed",
+    lock = "Lock:",
+    lockName = "Lock this flyout",
+    lockTip = "Locked, this flyout takes nothing dragged onto it, and no + appears on it. Its own icons can still be "
+        .. "moved and dragged off.",
+    lockOn = "Locked",
+    lockOff = "Unlocked",
     percent = "%d%%",
     seconds = "%d sec",
     -- last in a drop down's tip: where the setting its "Default" follows is
@@ -1110,6 +1116,8 @@ local SET_SPECS = {
         every = function() return F.FromLeft() end },
     { key = "pin", part = 2, row = 5, words = TEXT.pin, page = "pin",
         choices = { { false, TEXT.keepShuts }, { true, TEXT.keepOpen } }, every = function() return F.Pin() end },
+    { key = "lock", part = 3, row = 17, words = TEXT.lock, name = TEXT.lockName, tip = TEXT.lockTip, page = "lock",
+        choices = { { true, TEXT.lockOn }, { false, TEXT.lockOff } }, every = function() return F.Locked() end },
 }
 -- the keybind's and the clicks' with Ctrl, Alt or Shift held: the same rows, for the one "Modifier" picks
 for _, mod in ipairs(F.MODS) do
@@ -2072,6 +2080,7 @@ local function BuildParts(content)
     -- (only where the client's spells have ranks)
     Set("ranks", function() return ByHand() and F.HasRanks() end)
     Set("hide", ByHand)
+    Set("lock", ByHand)
     Set("bind")
     Set("keys", Keyed)
     -- (only one that runs to the left is numbered either way)

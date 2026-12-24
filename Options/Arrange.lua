@@ -197,7 +197,7 @@ local TEXT = {
     -- /ff lock as a box, for players who never type it (F.SetLocked)
     lock = "Lock flyouts",
     lockTip = "A locked flyout takes nothing dragged onto it, and no + appears. Its own icons can still be moved and "
-        .. "dragged off. Typing /ff lock or /ff unlock does the same.",
+        .. "dragged off. Typing /ff lock or /ff unlock does the same. A flyout can have its own choice in its window.",
     hints = "Show hints in tooltips",
     hintsTip = "A gray line at the foot of a flyout's tooltips says what a click or a button does there: the "
         .. "click on its bar button that changes what the button shows and its name, a drag to move an icon. For "

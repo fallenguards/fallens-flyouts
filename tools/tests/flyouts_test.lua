@@ -16726,7 +16726,7 @@ do
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
         .. "Mouse wheel action: | Flyout style: | Ring style: | "
         .. "On key release: | Ring radius: | Center icon: | Indicator position: | Flyout indicator: | Hints: | Numbered: | "
-        .. "Another flyout opens:",
+        .. "Another flyout opens: | Lock:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()
     local atOnce = F.Own(F.At("ActionButton9"), "away") == false
@@ -21013,7 +21013,7 @@ do
     SlashCmdList.FALLENSFLYOUTS("lock")
     local said = W.errors[#W.errors]
     check(F3.Locked() and NS.Profiles.Data().locked == true and #W.errors == errors + 1
-        and tostring(said):find("/ff unlock", 1, true) ~= nil and root().attrs.locked == true,
+        and tostring(said):find("/ff unlock", 1, true) ~= nil and root().attrs["locked" .. unit().index] == "locked",
         "/ff lock: locked for the profile, told to the combat code, and said in the game's line: " .. tostring(said))
     carry(502)
     local noPlus = not plusShown()
@@ -21141,7 +21141,7 @@ do
     F3.Show(unit().index)
     DropOn(entry(unit().index, 2))
     flushAll()
-    check(not F3.Locked() and NS.Profiles.Data().locked == nil and root().attrs.locked == nil and plusBack
+    check(not F3.Locked() and NS.Profiles.Data().locked == nil and root().attrs["locked" .. unit().index] == nil and plusBack
         and held() ~= was and tostring(unlockSaid) == "Flyouts are unlocked.",
         "/ff unlock: the plus again, and a drop on an icon takes its place: " .. held())
     -- not in a fight
@@ -21163,7 +21163,7 @@ do
     local offFirst = box ~= nil and box:IsShown() and not box:GetChecked()
     box.checked = true
     box.scripts.OnClick(box)
-    local ticked = F3.Locked() and root().attrs.locked == true
+    local ticked = F3.Locked() and root().attrs["locked" .. unit().index] == "locked"
     SlashCmdList.FALLENSFLYOUTS("unlock")
     local unticked = not box:GetChecked()
     SlashCmdList.FALLENSFLYOUTS("lock")
@@ -21181,6 +21181,131 @@ do
         ("Lock flyouts under General: off at first %s, a tick locks %s, /ff unlock and /ff lock tick it %s %s, in a "
             .. "fight refused and left off %s"):format(tostring(offFirst), tostring(ticked), tostring(unticked),
             tostring(retick), tostring(stays)))
+end
+
+-- One flyout locked by its own setting, the rest not; and one unlocked while the rest are locked. In a fight as out.
+do
+    print("Lock this flyout: one alone, over the lock for every flyout, in a fight as out of one")
+    char.guid, char.name = "Player-1-0000LOCK", "Tester Lock"
+    boot()
+    flushAll()
+    local F, D = NS.Flyouts, NS.Drop
+    stack("ActionButton1", 501)
+    stack("ActionButton2", 601)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    for _ = 1, 4 do flushAll() end
+    local a, b = F.At("ActionButton1"), F.At("ActionButton2")
+    local function count(flyout) return #F.Full(flyout) end
+    local function carry(id)
+        W.cursor = id and { "spell", 7, "spell", id, id } or nil
+        fire("CURSOR_CHANGED")
+        for _ = 1, 2 do flushAll() end
+    end
+    local function plus(name)
+        local tab = D.Tab(name)
+        return tab ~= nil and tab:IsShown() == true
+    end
+    local function unit(name) return select(2, F.At(name)) end
+    -- a drop on each one's plus, and on an icon of each
+    local function calm()
+        carry(502)
+        local out = { plus("ActionButton1"), plus("ActionButton2"), plus("ActionButton3") }
+        for i, name in ipairs({ "ActionButton1", "ActionButton2" }) do
+            carry(502)
+            F.Show(unit(name).index)
+            local icon, before = unit(name).entries[2], tostring(F.At(name).entries[2].id)
+            local errors = #W.errors
+            DropOn(icon)
+            flushAll()
+            local now = tostring(F.At(name).entries[2].id)
+            out[i + 3] = now ~= before
+            out[i + 5] = #W.errors > errors and W.errors[#W.errors] or nil
+            if now ~= before then
+                F.Replace(F.At(name), 2, { kind = "spell", id = tonumber(before) })
+            end
+            F.Shut()
+        end
+        carry(nil)
+        return out
+    end
+    -- the same in a fight, on the arrow: a third icon taken in, or refused
+    local function fight()
+        local out = {}
+        W.guard = true
+        fire("PLAYER_REGEN_DISABLED")
+        W.combat = true
+        carry(504)
+        out.plus = { plus("ActionButton1"), plus("ActionButton2") }
+        for i, name in ipairs({ "ActionButton1", "ActionButton2" }) do
+            W.cursor = { "spell", 7, "spell", 504, 504 }
+            local before, errors = count(F.At(name)), #W.errors
+            DropOn(unit(name).opener)
+            for _ = 1, 2 do flushAll() end
+            out[i] = count(F.At(name)) > before
+            out[i + 2] = #W.errors > errors and W.errors[#W.errors] or nil
+        end
+        W.cursor = nil
+        W.combat = false
+        fire("PLAYER_REGEN_ENABLED")
+        W.guard = nil
+        carry(nil)
+        for _ = 1, 4 do flushAll() end
+        for _, name in ipairs({ "ActionButton1", "ActionButton2" }) do
+            local one = F.At(name)
+            for i = count(one), 1, -1 do
+                if one.entries[i].id == 504 then F.Remove(one, i) end
+            end
+        end
+        for _ = 1, 4 do flushAll() end
+        return out
+    end
+    F.SetSets(a, { lock = true })
+    local one, oneFight = calm(), fight()
+    check(not one[1] and one[2] and one[3] and not one[4] and one[5] and one[6] == F.TEXT.lockedOwn and one[7] == nil,
+        ("one locked: no plus on it, one on the other and on a plain button; a drop on an icon refused there, saying "
+        .. "so, and taken by the other (%s %s %s %s %s %s)"):format(tostring(one[1]), tostring(one[2]),
+        tostring(one[3]), tostring(one[4]), tostring(one[5]), tostring(one[6])))
+    check(not oneFight.plus[1] and oneFight.plus[2] and not oneFight[1] and oneFight[2]
+        and oneFight[3] == F.TEXT.lockedOwn,
+        ("and in a fight the same (%s %s %s %s %s)"):format(tostring(oneFight.plus[1]), tostring(oneFight.plus[2]),
+        tostring(oneFight[1]), tostring(oneFight[2]), tostring(oneFight[3])))
+    -- its own icons still move and come off
+    F.Show(unit("ActionButton1").index)
+    local first = tostring(a.entries[1].id)
+    F.Move(a, 1, 2)
+    check(tostring(a.entries[2].id) == first, "locked, its own icons still change places")
+    F.Move(a, 2, 1)
+    -- /ff unlock leaves its own lock, and says so
+    SlashCmdList.FALLENSFLYOUTS("unlock")
+    check(F.Locked(a) and not F.Locked(b) and tostring(W.errors[#W.errors]):find("except", 1, true) ~= nil,
+        "/ff unlock leaves a flyout's own lock, and says so: " .. tostring(W.errors[#W.errors]))
+    -- its own word the other way: all locked, this one not
+    F.SetSets(a, { lock = false })
+    F.SetLocked(true)
+    local two, twoFight = calm(), fight()
+    check(two[1] and not two[2] and not two[3] and two[4] and not two[5] and two[7] == F.TEXT.locked,
+        ("all locked but one: the plus on that one alone, and it alone takes a drop (%s %s %s %s %s)"):format(
+        tostring(two[1]), tostring(two[2]), tostring(two[3]), tostring(two[4]), tostring(two[5])))
+    check(twoFight.plus[1] and not twoFight.plus[2] and twoFight[1] and not twoFight[2]
+        and twoFight[4] == F.TEXT.locked, ("and in a fight the same (%s %s %s %s %s)"):format(
+        tostring(twoFight.plus[1]), tostring(twoFight.plus[2]), tostring(twoFight[1]), tostring(twoFight[2]),
+        tostring(twoFight[4])))
+    F.SetSets(a, { lock = F.DEFAULT })
+    check(F.Locked(a) and a.sets == nil, "with Default it goes by the lock for every flyout, and keeps no word of its own")
+    F.SetLocked(false)
+    -- its row in the window, by hand made flyouts only, and in the search over the settings
+    NS.Icon.Open(a)
+    NS.Icon.Side(2)
+    local adv = NS.Icon.popup.advanced or NS.Icon.advanced
+    if adv then
+        check(adv.sets.lock:IsShown(), "the window's settings have its Lock row")
+        NS.Icon.PickSet({ spec = { key = "lock", every = function() return F.Locked() end }, value = true })
+        check(F.Own(a, "lock") == true, "picked there, it is the flyout's at once")
+    end
+    NS.Icon.popup:CancelButton_OnClick()
+    local found = NS.Search.Find("lock flyouts")
+    check(found[1] ~= nil and found[1].name == NS.Arrange.TEXT.lock, "Lock flyouts is found by the settings' search")
 end
 
 print("Keep a flyout open when another opens: several at once, in a fight as out of one")

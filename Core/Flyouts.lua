@@ -59,6 +59,7 @@ local TEXT = {
     full = "That flyout is full.",
     twice = "That is in the flyout already.",
     locked = "Flyouts are locked. Type /ff unlock to drag onto them again.",
+    lockedOwn = "This flyout is locked. Unlock it in its window, under \"Settings (this flyout)\".",
     ranked = "\"Keep a spell's ranks in order\" is on, so its ranks stay in order.",
     -- picked up from Your Flyouts: the ability that leads it is one this character cannot pick up
     place = "This character cannot pick up %s to put the flyout on a bar.",
@@ -1221,9 +1222,10 @@ local ADD = CARRIED .. [[
     local icon = name and owner:GetFrameRef(name)
     -- /ff lock: nothing is taken in but one of its own icons, lifted off it, coming back (LIFT left it on the spot
     -- past the last)
-    if owner:GetAttribute("locked") and not (icon and name == fromLift and icon:GetAttribute("ffmark") == mark) then
+    local locked = owner:GetAttribute("locked" .. f)
+    if locked and not (icon and name == fromLift and icon:GetAttribute("ffmark") == mark) then
         lifted, liftedAt = fromLift, landAt or liftedAt
-        owner:CallMethod("Refused", "locked")
+        owner:CallMethod("Refused", locked)
         return
     end
     if room < 1 or not icon then
@@ -1270,9 +1272,10 @@ local ADD = CARRIED .. [[
 -- A drop on an icon replaces it, as on a bar slot; the old ability goes onto the cursor.
 -- Not in an auto flyout. The addon is told (Swapped) to save and redraw.
 local SWAP = CARRIED .. [[
-    if owner:GetAttribute("locked") then
+    local locked = owner:GetAttribute("locked" .. f)
+    if locked then
         lifted, liftedAt = fromLift, landAt or liftedAt
-        owner:CallMethod("Refused", "locked")
+        owner:CallMethod("Refused", locked)
         return
     end
     if owner:GetAttribute("auto" .. f) then
@@ -2488,22 +2491,24 @@ local function CastSettings()
     if free then root:SetAttribute("mousefree", true) else root:SetAttribute("mousefree", nil) end
     -- with the bars locked an icon is lifted only with the game's key for it, in a fight as out of one
     root:SetAttribute("barslocked", F.BarsLocked() or nil)
-    -- /ff lock: nothing carried onto a flyout is taken in, in a fight as out of one
-    root:SetAttribute("locked", F.Locked() or nil)
 end
 F.CastSettings = CastSettings
 -- /ff lock and /ff unlock: while locked nothing dragged onto a flyout changes it (no plus marks, no drop on an icon or
--- its arrow); its own icons still move and come off as the game's bar lock lets them. The profile's.
-function F.Locked()
+-- its arrow); its own icons still move and come off as the game's bar lock lets them. The profile's, or a flyout's own.
+function F.Locked(flyout)
+    local own = F.Own(flyout, "lock")
+    if own ~= nil then return own == true end
     local data = P.Data()
     return data ~= nil and data.locked == true
 end
+-- the words (TEXT) for a drop refused by a locked flyout
+function F.LockedBy(flyout) return F.Own(flyout, "lock") == true and "lockedOwn" or "locked" end
 function F.SetLocked(on)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
     if not data then return false end
     if on then data.locked = true else data.locked = nil end
-    CastSettings()
+    F.TellSets()
     local kind = GetCursorInfo()
     if ns.Drop and kind and (kind == "spell" or kind == "item" or kind == "macro" or Bars.Kinds[kind]) then
         ns.Drop.Show()
@@ -5857,7 +5862,8 @@ function F.Roomy()
     for f = 1, used do
         local unit = units[f]
         local flyout = unit.flyout
-        if flyout and unit.host and not flyout.auto and not unit.radial and #Full(flyout) < MAX then
+        if flyout and unit.host and not flyout.auto and not unit.radial and #Full(flyout) < MAX
+            and not F.Locked(flyout) then
             out[#out + 1] = unit
         end
     end
@@ -5883,7 +5889,7 @@ F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "
     "clickRight", "clickMiddle", "clickLeftCtrl", "clickLeftAlt", "clickLeftShift", "clickRightCtrl", "clickRightAlt",
     "clickRightShift", "clickMiddleCtrl", "clickMiddleAlt", "clickMiddleShift", "keyCtrl", "keyAlt", "keyShift",
     "wheel", "keyShown", "keep", "bind", "style", "ring", "ringShut", "ringMark", "indicator", "hub", "hints",
-    "spread", "fromLeft", "pin" }
+    "spread", "fromLeft", "pin", "lock" }
 -- (keyShown and keyCtrl, keyAlt, keyShift: its keys are bound afresh, to the button that casts or to its arrow; bind:
 -- its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
@@ -5932,6 +5938,8 @@ function F.SetsLay(unit)
         end
     end
     root:SetAttribute("showslast" .. f, F.ShowsLast(flyout) or nil)
+    -- locked: nothing carried onto it is taken in, in a fight as out of one
+    root:SetAttribute("locked" .. f, F.Locked(flyout) and F.LockedBy(flyout) or nil)
     root:SetAttribute("autoclose" .. f, wait and wait * 10 or nil)
     -- a ring around the mouse's way closes as its key is let go (F.RingShut)
     root:SetAttribute("ringshut" .. f, (unit.circle ~= nil and F.RingShut(flyout)) or nil)
@@ -7735,7 +7743,7 @@ function F.Dropped(frame, own)
     end
     -- locked: only one of its own icons, carried off it, is taken back (`own`: told so by UI/Move.lua, which took it
     -- off first)
-    if not had and own ~= true and F.Locked() then return ns.Warn(TEXT.locked) end
+    if not had and own ~= true and F.Locked(flyout) then return ns.Warn(TEXT[F.LockedBy(flyout)]) end
     local entry = ns.Drop and ns.Drop.Carried()
     if not entry then return end
     if Same(old, entry) then return ClearCursor() end

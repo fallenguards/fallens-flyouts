@@ -59,7 +59,9 @@ local function TakeDrop(tab)
     local own = F.At(tab.button:GetName())
     -- /ff lock: one of its own icons, carried off it, goes back; nothing else (a plus may be left up)
     local carried = ns.Move and ns.Move.Carried()
-    if F.Locked() and not (own and carried and carried.flyout == own) then return ns.Warn(F.TEXT.locked) end
+    if F.Locked(own) and not (own and carried and carried.flyout == own) then
+        return ns.Warn(F.TEXT[F.LockedBy(own)])
+    end
     if own and ns.Move then ns.Move.Detach(own) end
     local flyout, why = F.Stack(tab.button, entry)
     if not flyout then return ns.Warn(why) end
@@ -311,14 +313,16 @@ end
 -- every button that has a flyout or whose action can lead one
 function D.Show()
     D.Hide()
-    -- /ff lock: no plus, but the one of a flyout whose own icon is carried off it (UI/Move.lua), to put it back
-    local back = F.Locked() and ns.Move and ns.Move.Carried()
-    if F.Locked() and (not back or InCombatLockdown()) then return end
     if InCombatLockdown() then return ShowInFight() end
+    -- locked: no plus, but the one of a flyout whose own icon is carried off it (UI/Move.lua), to put it back
+    local carried = ns.Move and ns.Move.Carried()
+    local back = carried and carried.flyout
     local shown = 0
     for _, button in ipairs(Bars.Known() or Bars.All()) do
         local name = button:GetName()
-        if Bars.Used(button) and (F.At(name) or Bars.Action(button)) and (not back or F.At(name) == back.flyout)
+        local flyout = F.At(name)
+        if Bars.Used(button) and (flyout or Bars.Action(button))
+            and (not F.Locked(flyout) or (flyout ~= nil and flyout == back))
             and not Bars.Twin(button, Bars.Known()) then
             local tab = Tab(button, name)
             Place(tab, button)
@@ -350,7 +354,7 @@ local function Refresh()
     local fits = kind == "spell" or kind == "item" or kind == "macro" or Bars.Kinds[kind] ~= nil
     Bared(fits)
     -- (locked, every change: what may go in is one of a flyout's own icons only while it is carried)
-    if kind == lastKind and not F.Locked() then return end
+    if kind == lastKind and not F.AnyOn(F.Locked) then return end
     lastKind = kind
     if fits then D.Show() else D.Hide() end
 end
