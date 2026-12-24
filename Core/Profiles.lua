@@ -41,6 +41,7 @@ P.HANDS = {
     icons = "its icons taken out until none but its button's own was left",
     letgo = "its ability lifted off its button by hand and let go of",
     unbind = "unbound and removed in Edit Action Bar",
+    plain = "its ability put on its empty slot again by hand, as a plain button",
     kind = "its kind of the player's own deleted",
 }
 local BIN_MAX, BIN_DAYS = 50, 30

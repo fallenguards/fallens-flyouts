@@ -4805,7 +4805,7 @@ function F.Follow()
         if still() then return end
     end
     -- `moved` says why the buttons are looked at again: "slot" for a bar slot that changed, true for anything else
-    local search, change, buttons = moved ~= nil, false, nil
+    local search, change, buttons = moved ~= nil, F.PlainNow(), nil
     local anew, walked = moved == true, false
     moved = nil
     local function look(first)
@@ -5775,6 +5775,7 @@ function F.Settle(later)
         pending = true
         return
     end
+    F.PlainNow()
     for f = 1, used do units[f].lifted = nil end
     for i = #(list or {}), 1, -1 do
         -- Its icons taken out in the fight until none but its button's own was left: it goes, if that is so still.
@@ -8006,6 +8007,95 @@ local function LetGo()
     end
 end
 
+-- What the cursor carries: `held`, once seen on it still a moment after it was picked up; `ended`, when it was let go
+-- of. Bars put back by code (a talent loadout's, a bar saver's) pick up and set down at once; a hand never does.
+F.HAND_PUT, F.HAND_HELD = 0.2, 0.05
+function F.HandSeen()
+    local now, what, hand = GetTime(), ns.Drop and ns.Drop.Carried(), F.handHas
+    -- as a drop begins the client names the spell carried 0: no other spell, the same drag still
+    if what and what.id == 0 then return end
+    if what then
+        -- told empty and full again within one moment: the same drag still
+        if hand and hand.ended and now - hand.ended < F.HAND_HELD and Same(hand.what, what) then hand.ended = nil end
+        if not hand or hand.ended or not Same(hand.what, what) then
+            hand = { what = what }
+            F.handHas = hand
+            C_Timer.After(F.HAND_HELD, function()
+                local still = F.handHas == hand and not hand.ended and ns.Drop.Carried()
+                if still and Same(still, hand.what) then hand.held = true end
+            end)
+        end
+    elseif hand and not hand.ended then
+        hand.ended = now
+        -- let go of: the slots are read at once and a moment on, however late the client tells of them
+        if hand.held then
+            for _, after in ipairs({ 0, F.HAND_HELD }) do
+                C_Timer.After(after, function()
+                    if F.handHas == hand and hand.ended then F.PutPlain(nil, nil, hand.what) end
+                end)
+            end
+        end
+    end
+end
+function F.ByHand(what)
+    local hand, now = F.handHas, GetTime()
+    return hand ~= nil and hand.held == true and hand.ended ~= nil and Same(hand.what, what)
+        and now - hand.ended <= F.HAND_PUT
+end
+-- A flyout off its button, waiting: its ability dragged onto a slot of its own by hand is a plain button there, and
+-- the flyout is off these bars, kept in Your Flyouts. Put there by no hand, the flyout is back (F.Follow).
+-- `slot`: the one it was put on, nil for any of its own; `sure`: a hand's for certain (the pad's dialog); `what`: what
+-- a hand has just let go of. Settled in F.PlainNow, after a fight if in one.
+function F.PutPlain(slot, sure, what)
+    if not (ready and list) then return end
+    local hand, now = F.handHas, GetTime()
+    for _, flyout in ipairs(list) do
+        local state, main = Run(flyout), flyout.main
+        local waits = state.lost
+        -- its slot told of while the cursor is not empty yet: remembered, should it be laid there before the let go
+        if slot and waits and main and hand and hand.held and not hand.ended and Same(hand.what, main) then
+            state.near = now
+        elseif what and state.near and hand and hand.ended and hand.ended - state.near <= F.HAND_HELD then
+            waits = true
+        end
+        if main and not flyout.auto and waits and not state.plain
+            and (sure or (what and Same(what, main)) or F.ByHand(main)) then
+            local on
+            local slots = { flyout.at or flyout.slot or false }
+            for _, at in ipairs(type(flyout.stood) == "table" and flyout.stood or {}) do slots[#slots + 1] = at end
+            for _, at in ipairs(slots) do
+                if at and (slot == nil or slot == at) and Bars.HoldsAt(at, main) then on = on or at end
+            end
+            local free = state.sought ~= "hand" and not state.was and not inHand[flyout] and not F.OffHere(flyout)
+            ns.Log(("put by hand: %s waits; on its slot %s; free %s (sought %s, was %s, in hand %s, off %s)"):format(
+                Name(main), tostring(on), tostring(free), tostring(state.sought), tostring(state.was ~= nil),
+                tostring(inHand[flyout]), tostring(F.OffHere(flyout))))
+            if on and free then
+                state.plain = true
+                if not moved then
+                    moved = "slot"
+                    C_Timer.After(0.1, F.Sync)
+                end
+            end
+        end
+    end
+end
+function F.PlainNow()
+    if InCombatLockdown() then return false end
+    local went = false
+    for i = #(list or {}), 1, -1 do
+        local flyout = list[i]
+        local state = Run(flyout)
+        if state.plain then
+            state.plain = nil
+            ns.Log(("%s was put on its slot by hand: a plain button there, its flyout is off these bars, kept in Your "
+                .. "Flyouts"):format(Name(flyout.main)))
+            went = F.LeaveSpec(flyout) or F.Unplace(flyout, "plain") or went
+        end
+    end
+    return went
+end
+
 -- takes an entry out; one left with only its lead goes
 function F.Remove(flyout, i)
     if InCombatLockdown() then return false, TEXT.fight end
@@ -8155,6 +8245,7 @@ function FallensFlyouts_KeyTarget(buttonName, key)
     return OPENER .. unit.index, how
 end
 
+F.Sync = Sync
 -- fn() after every lay: flyouts made, moved or gone, or the bars changed. Never in a fight.
 function FallensFlyouts_Watch(fn)
     F.Watch(function(what)
@@ -8317,6 +8408,8 @@ events:SetScript("OnEvent", function(_, event, on)
     if event == "GET_ITEM_INFO_RECEIVED" and not F.awaited[on] then return end
     if event == "ACTIONBAR_SLOT_CHANGED" then
         F.Looks(event)
+        F.HandSeen()
+        if type(on) == "number" and on > 0 then F.PutPlain(on) end
         if ready and list and #list > 0 then Lifted(on) end
         if ready and list and #list > 0 and not moved then
             -- what a slot holds changed, not the bars: F.Follow looks through the buttons it knows
@@ -8326,6 +8419,7 @@ events:SetScript("OnEvent", function(_, event, on)
     elseif event == "CVAR_UPDATE" then
         if on == "enableMouseoverCast" then CastSettings() end
     elseif event == "CURSOR_CHANGED" then
+        F.HandSeen()
         if next(inHand) then C_Timer.After(LET_GO, LetGo) end
     elseif event == "PLAYER_REGEN_ENABLED" then
         if pending then F.Settle() end
@@ -8352,6 +8446,7 @@ events:SetScript("OnEvent", function(_, event, on)
     elseif event == "TRANSMOG_OUTFITS_CHANGED" then
         F.OutfitsChanged()
     elseif event == "ACTIONBAR_SHOWGRID" or event == "ACTIONBAR_HIDEGRID" then
+        F.HandSeen()
         -- whether the bars are moved before or after this is told is not ours to know: looked at twice
         C_Timer.After(0, Layers)
         C_Timer.After(0.2, Layers)

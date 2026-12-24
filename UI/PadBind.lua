@@ -1293,6 +1293,7 @@ local function Placed(frame, slot, possess)
     -- set down, the picked up ability is the game's to move: Edit Flyout is no longer offered for it
     picked = nil
     if possess then return Skip("a pet bar button") end
+    F.PutPlain(slot, true)
     if InCombatLockdown() then return Skip("in a fight") end
     if type(slot) ~= "number" then return Skip("no slot given") end
     local box = frame.BindingInfoFrame

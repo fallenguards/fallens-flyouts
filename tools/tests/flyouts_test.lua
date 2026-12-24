@@ -5020,6 +5020,23 @@ do
         W.placed[9] = nil
         fire("ACTIONBAR_SLOT_CHANGED", 9)
         flushAll()
+        -- one that waits there, its slot emptied by no hand: the pad's own bind of its ability is a hand's too
+        do
+            stack("ActionButton7", 772)
+            local waits = NS.Flyouts.At("ActionButton7")
+            W.cursor = nil
+            fire("CURSOR_CHANGED")
+            W.placed[7] = false
+            W.clock = W.clock + 1
+            fire("ACTIONBAR_SLOT_CHANGED", 7)
+            for _ = 1, 4 do flushAll() end
+            local lost = kept(waits) and NS.Flyouts.Lost(waits)
+            bind(771, 7)
+            dialog:ExitBindingMode()
+            for _ = 1, 4 do flushAll() end
+            check(lost and select(2, GetActionInfo(7)) == 771 and NS.Flyouts.At("ActionButton7") == nil and not kept(waits),
+                "a waiting flyout's ability bound to its button with the controller: a plain button")
+        end
         -- Left while it still holds the flyout's ability (the game's ExitEditMode sets it down on no button, as its
         -- Unbind does): the flyout goes with it, and so for a flyout that lies along its button as well, which has no
         -- Edit Flyout.
@@ -7111,6 +7128,188 @@ do
     F.Settle()
     pass()
     check(saved.host == "ActionButton1" and opens("1"), "the game's bar seen again and the other gone: on it as before")
+end
+
+print("a flyout waiting off its button: its spell dragged back by hand is a plain button; put back by no hand, it is back")
+do
+    char.guid, char.class, char.name, char.swap, char.shift = "Player-1-000000PL", "MAGE", "Tester PL", false, nil
+    boot()
+    flushAll()
+    local F, P = NS.Flyouts, NS.Profiles
+    W.placed = W.placed or {}
+    W.placed[9], W.placed[10] = 9711, false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    flushAll()
+    local flyout
+    local function settle() for _ = 1, 4 do W.clock = W.clock + 0.3 flushAll() end F.Follow() flushAll() end
+    local function own()
+        for _, one in ipairs(F.List()) do if one == flyout then return true end end
+        return false
+    end
+    local function kept()
+        for _, one in ipairs(P.Library()) do if one == flyout or one.uid == flyout.uid then return true end end
+        return false
+    end
+    -- its slot emptied where the addon saw no hand do it (the same character on another computer), and it waits
+    local function waiting()
+        W.placed[9] = 9711
+        fire("ACTIONBAR_SLOT_CHANGED", 9)
+        settle()
+        if not own() then
+            stack("ActionButton9", 9712)
+            W.cursor = nil
+            fire("CURSOR_CHANGED")
+            settle()
+            flyout = F.At("ActionButton9")
+        end
+        W.placed[9] = false
+        fire("ACTIONBAR_SLOT_CHANGED", 9)
+        settle()
+        return own() and F.Lost(flyout)
+    end
+    -- the spell carried from the spellbook for a while and set down; `held` nil: picked up and put within one frame
+    local function put(id, slot, held)
+        W.cursor = { "spell", 7, "spell", id, id }
+        fire("CURSOR_CHANGED")
+        if held then
+            W.clock = W.clock + held
+            flushAll()
+        end
+        W.placed[slot], W.cursor = id, nil
+        fire("CURSOR_CHANGED")
+        fire("ACTIONBAR_SLOT_CHANGED", slot)
+    end
+    check(waiting(), "its slot emptied by no hand seen: it waits, nothing is removed")
+    W.placed[9] = 9711
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    settle()
+    check(F.At("ActionButton9") == flyout, "its spell back by no hand: it is back")
+    waiting()
+    put(9711, 9)
+    settle()
+    check(F.At("ActionButton9") == flyout, "picked up and put within one frame, as code puts bars back: it is back")
+    waiting()
+    put(9711, 9, 0.8)
+    settle()
+    check(F.At("ActionButton9") == nil and not own() and kept(),
+        "dragged there from the spellbook: a plain button, the flyout off the bars and still in Your Flyouts")
+    settle()
+    F.Moved()
+    F.Settle()
+    settle()
+    check(F.At("ActionButton9") == nil, "and it stays plain")
+    waiting()
+    put(9713, 9, 0.8)
+    settle()
+    check(own() and F.Lost(flyout), "another spell dragged there: it waits on")
+    put(9711, 10, 0.8)
+    settle()
+    check(own() and F.Lost(flyout) and F.At("ActionButton10") == nil, "its spell dragged to a slot it never was on: it waits on")
+    W.placed[10] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    W.placed[9] = 9711
+    W.clock = W.clock + 2
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    settle()
+    check(F.At("ActionButton9") == flyout, "a drag long over does not count: its spell back by no hand, it is back")
+    -- the client's word of a drop in other orders: each is a plain button
+    local function carry()
+        waiting()
+        W.cursor = { "spell", 7, "spell", 9711, 9711 }
+        fire("CURSOR_CHANGED")
+        W.clock = W.clock + 0.8
+        flushAll()
+    end
+    for name, drop in pairs({
+        ["the slot told of before the cursor is empty"] = function()
+            W.placed[9] = 9711
+            fire("ACTIONBAR_SLOT_CHANGED", 9)
+            W.cursor = nil
+            fire("CURSOR_CHANGED")
+        end,
+        ["as WoW Forever tells it: the cursor a spell of number 0, then empty, then the slot"] = function()
+            W.cursor = { "spell", 7, "spell", 0, 0 }
+            fire("ACTIONBAR_HIDEGRID")
+            W.cursor = nil
+            fire("CURSOR_CHANGED")
+            W.placed[9] = 9711
+            fire("ACTIONBAR_SLOT_CHANGED", 9)
+        end,
+        ["no slot named"] = function()
+            W.cursor = nil
+            fire("CURSOR_CHANGED")
+            W.placed[9] = 9711
+            fire("ACTIONBAR_SLOT_CHANGED", 0)
+        end,
+        ["the slot read as empty still as it is told of"] = function()
+            W.cursor = nil
+            fire("ACTIONBAR_SLOT_CHANGED", 9)
+            fire("CURSOR_CHANGED")
+            W.placed[9] = 9711
+        end,
+        ["the cursor told empty, full and empty"] = function()
+            W.placed[9] = 9711
+            W.cursor = nil
+            fire("CURSOR_CHANGED")
+            W.cursor = { "spell", 7, "spell", 9711, 9711 }
+            fire("CURSOR_CHANGED")
+            W.cursor = nil
+            fire("CURSOR_CHANGED")
+            fire("ACTIONBAR_SLOT_CHANGED", 9)
+        end,
+    }) do
+        carry()
+        drop()
+        settle()
+        check(F.At("ActionButton9") == nil and not own() and kept(), "dragged there, " .. name .. ": a plain button")
+    end
+    -- a loadout fills the slot while the same spell is still on the cursor: no hand put it there
+    waiting()
+    W.cursor = { "spell", 7, "spell", 9711, 9711 }
+    fire("CURSOR_CHANGED")
+    W.clock = W.clock + 0.8
+    flushAll()
+    W.placed[9] = 9711
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    settle()
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    settle()
+    check(F.At("ActionButton9") == flyout, "its slot filled by a loadout while the spell is still carried: it is back")
+    -- in a fight, the same
+    waiting()
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    put(9711, 9, 0.8)
+    settle()
+    local fought = F.At("ActionButton9") == nil
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    settle()
+    check(fought and F.At("ActionButton9") == nil and not own() and kept(), "dragged there in a fight: plain in it and after it")
+    -- put on its button from Your Flyouts it is on it
+    W.placed[9] = false
+    fire("ACTIONBAR_SLOT_CHANGED", 9)
+    settle()
+    for _, one in ipairs(P.Library()) do if one.uid == flyout.uid then flyout = one end end
+    F.PutOnBar(flyout)
+    fire("CURSOR_CHANGED")
+    W.clock = W.clock + 0.8
+    PlaceAction(9)
+    fire("CURSOR_CHANGED")
+    settle()
+    check(F.At("ActionButton9") == flyout, "dragged there from Your Flyouts: it is back on its button")
+    -- moved by hand, it goes along
+    PickupAction(9)
+    fire("CURSOR_CHANGED")
+    W.clock = W.clock + 0.8
+    settle()
+    PlaceAction(10)
+    fire("CURSOR_CHANGED")
+    settle()
+    check(F.At("ActionButton10") == flyout, "its button moved by hand: it goes along")
+    W.placed[9], W.placed[10] = nil, nil
+    for _, slot in ipairs({ 9, 10 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
 end
 
 print("the addon alone, with the dev folder off")
