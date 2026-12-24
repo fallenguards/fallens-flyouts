@@ -7267,12 +7267,18 @@ do
             count:ClearAllPoints()
             -- Hung from the point the button's own number hangs from, sized by its own text. Laid over that number's
             -- box it drew nothing: the box has no size while the slot holds no stack (a spell under an item shown).
+            -- A point the game keeps from addon code (in a fight, on some bars) cannot be handed on, nor one of another
+            -- addon's that this text may not hang from: the picture's own corner then. A point kept from it is asked
+            -- for again at the next showing.
             local point, to, toPoint, x, y
             if mark then point, to, toPoint, x, y = mark:GetPoint(1) end
-            if point then
-                count:SetPoint(point, to, toPoint, x, y)
-            else
+            local kept = Hidden(point) or Hidden(to) or Hidden(toPoint) or Hidden(x) or Hidden(y)
+            local whole = not kept and type(point) == "string" and type(toPoint) == "string" and type(x) == "number"
+                and type(y) == "number"
+            if not (whole and pcall(count.SetPoint, count, point, to, toPoint, x, y)) then
+                count:ClearAllPoints()
                 count:SetPoint("BOTTOMRIGHT", unit.face, "BOTTOMRIGHT", -2, 2)
+                if kept then unit.lookOn = nil end
             end
         end
         if type(own) == "table" and own.GetFrameLevel then

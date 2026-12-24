@@ -19155,6 +19155,27 @@ do
     local hung = own ~= nil and count.allOf == nil and count.point ~= nil and count.point[1] == "BOTTOMRIGHT"
         and count.point[2] == host and count.point[4] == -2 and count.point[5] == 2
     local said = count:IsShown() and count.text == "12"
+    -- The button's own number hung by a point the game keeps from addon code (a fight, on some bars): nothing of it is
+    -- handed on. The number hangs from the picture's own corner, with no error, and from the button's point again
+    -- once that can be read.
+    local keptOk, keptAt, backAt = true, "no number of its own", "no number of its own"
+    if own then
+        local SECRET, caught = {}, #W.caught
+        issecretvalue = function(v) return v == SECRET end
+        own.GetPoint = function() return SECRET, SECRET, SECRET, SECRET, SECRET end
+        unit.lookOn = nil
+        keptOk = pcall(F.LastLook, unit) and #W.caught == caught
+        keptAt = tostring(count.point and count.point[1]) .. " of " .. (count.point and count.point[2] == unit.face
+            and "its picture" or "another")
+        own.GetPoint, issecretvalue = nil, nil
+        F.LastLook(unit)
+        backAt = tostring(count.point and count.point[1]) .. " of " .. (count.point and count.point[2] == host
+            and "its button" or "another")
+    end
+    check(keptOk and keptAt == (own and "BOTTOMRIGHT of its picture" or keptAt)
+        and backAt == (own and "BOTTOMRIGHT of its button" or backAt),
+        ("the button's own point kept from addon code: no error, the number at the picture's corner (%s), and at the "
+        .. "button's point again once it can be read (%s)"):format(keptAt, backAt))
     flyout.showLast, flyout.last = nil, nil
     F.Remove(flyout, #flyout.entries)
     W.bags, W.stacks, W.counts = nil, nil, nil

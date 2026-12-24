@@ -121,6 +121,11 @@ function Frame:SetAlpha(v) self.alpha = v end
 -- the last anchor given: point, frame, its point, x, y
 -- A frame's anchors: every one set since they were last cleared (points), and the last of them (point).
 function Frame:SetPoint(...)
+    -- a value the game keeps from addon code is refused, in the client's own words for it
+    for i = 1, select("#", ...) do
+        assert(not (issecretvalue and issecretvalue((select(i, ...)))),
+            'SetPoint(): Usage: ("point" [, region or nil] [, "relativePoint"] [, offsetX, offsetY]')
+    end
     self.point = { ... }
     self.points = self.points or {}
     self.points[#self.points + 1] = self.point
