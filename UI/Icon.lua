@@ -201,7 +201,7 @@ local TEXT = {
     clickDoing = { clickLeft = "left-clicking", clickRight = "right-clicking", clickMiddle = "middle-clicking" },
     opens = "Direction:",
     -- Followed by the grip icon's picture (I.GripMark).
-    opensNote = "Or drag the icon that shows past the end of the open flyout.",
+    opensNote = "Or put your mouse on the open flyout and drag the icon that appears at its end.",
     closingHead = "Opening and closing",
     looksHead = "Size and background",
     iconsHead = "Icons",
@@ -251,6 +251,21 @@ local TEXT = {
         .. "moved and dragged off.",
     lockOn = "Locked",
     lockOff = "Unlocked",
+    -- the direction flyouts open in by default, on the General page (Core/Ways.lua)
+    -- (one line that reads as a sentence: Flyouts on <bar> open <direction>)
+    wayBar = "Flyouts on",
+    wayBarName = "Action bar",
+    wayBarTip = "The action bar to choose the direction for.",
+    way = "open",
+    wayName = "Flyout direction",
+    wayTip = "The direction flyouts on that action bar open from their buttons.",
+    ways = { AUTO = "Automatic", UP = "Up", DOWN = "Down", LEFT = "Left", RIGHT = "Right" },
+    allBars = "All action bars",
+    barName = "Action Bar %d",
+    -- two bars of one number, from two addons
+    barTwin = "%s, %s",
+    barSet = "%s (%s)",
+    waySame = "Same as all bars",
     percent = "%d%%",
     seconds = "%d sec",
     -- last in a drop down's tip: where the setting its "Default" follows is
@@ -262,7 +277,7 @@ local TEXT = {
     ringNeeds = "Not while this flyout's \"Background\" is \"None\".",
     keepRing = "A ring opened by holding its key closes as the key is let go either way.",
     twiceRing = "A ring opened by holding its key closes as the key is let go, so this is for one opened by a click.",
-    defaultBar = "\"Default\" is the way its action bar opens it.",
+    wayAt = "\"Flyout direction\"",
     clicksAt = "\"Keybind and clicks on a flyout's button\"",
     sizeAt = "\"Flyout size\"",
     backAt = "\"Show the flyout background\" and \"Background opacity\"",
@@ -1012,6 +1027,8 @@ function I.ActionTip(key, flyout)
     if key == "hub" then return { TEXT.hubTip } end
     if key == "spread" then return { TEXT.spreadTip } end
     if key == "indicator" then return { TEXT.indicatorTip } end
+    if key == "way" then return { TEXT.wayTip } end
+    if key == "wayBar" then return { TEXT.wayBarTip } end
     if key == "wheel" then return { F.Wheel(flyout) and TEXT.wheelOnTip or TEXT.wheelOffTip } end
     if key == "modifier" then return { TEXT.modifierTip } end
     local mod, base = F.MOD_OF[key], F.MOD_BASE[key]
@@ -1883,7 +1900,7 @@ local function BuildParts(content)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(TEXT.opensTip, 1, 1, 1, 1, true)
         if not Pad() then GameTooltip:AddLine(TEXT.opensNote .. I.GripMark(), 1, 1, 1, true) end
-        GameTooltip:AddLine(TEXT.defaultBar, AT_GRAY, AT_GRAY, AT_GRAY, true)
+        GameTooltip:AddLine(TEXT.defaultAt:format(TEXT.wayAt), AT_GRAY, AT_GRAY, AT_GRAY, true)
         GameTooltip:Show()
     end
     local function PadTip(self)

@@ -43,6 +43,15 @@ local TEXT = {
     ringNeeds = "Needs \"Show the flyout background\".",
     ringShutTip = "A ring opened by holding its key closes as the key is let go, casting the icon the mouse points "
         .. "at. A ring opened by a click stays open.",
+    -- the last part of the General page: the direction flyouts open in by default (Core/Ways.lua)
+    wayHead = "Flyout direction",
+    wayNote = "Automatic opens flyouts toward the middle of the screen. Bars that run side to side open them up or "
+        .. "down, and vertical bars open them left or right.",
+    -- (the grip's picture, then the tab's name)
+    wayOwn = "You can also turn a single flyout. Put your mouse on it while it is open and drag "
+        .. "the%s that appears at its end, or pick a \"Direction\" on its \"%s\" tab. It keeps "
+        .. "that direction whatever is set here.",
+    wayPad = "In gamepad mode every bar has the same direction.",
     -- General page heading, in the red of "For this flyout only...": each flyout can have its own settings.
     -- %s names the click set to open a flyout's window (I.WinClick), else the Your Flyouts right-click.
     each = "These settings are for every flyout. You can change them for individual flyouts by %s their flyout "
@@ -1348,6 +1357,142 @@ function A.SampleLay(button, radial, by, flyout, out, page)
     button:SetScript("OnUpdate", hover and SampleHover or nil)
     SampleMark(button)
 end
+-- the bar the direction is chosen for now; nil: every one
+local wayBar
+local function BarWords(bar, bars)
+    local IT = ns.Icon.TEXT
+    local words = IT.barName:format(bar.n)
+    for _, other in ipairs(bars) do
+        if other ~= bar and other.n == bar.n then
+            words = IT.barTwin:format(words, (bar.key:gsub(":%d+$", "")))
+            break
+        end
+    end
+    local own = ns.Ways.Of(bar.key)
+    return own and IT.barSet:format(words, IT.ways[own]) or words
+end
+function A.PickBar(key)
+    wayBar = key or nil
+    A.StyleRefresh()
+end
+function A.WayBar() return wayBar end
+local function FillBars(_, root)
+    local bars, there = ns.Ways.Bars(), false
+    for _, bar in ipairs(bars) do there = there or bar.key == wayBar end
+    if not there then wayBar = nil end
+    local function IsOn(key) return (not A.PadBars() and wayBar or false) == key end
+    root:CreateRadio(ns.Icon.TEXT.allBars, IsOn, A.PickBar, false)
+    for _, bar in ipairs(bars) do root:CreateRadio(BarWords(bar, bars), IsOn, A.PickBar, bar.key) end
+end
+local function FillWays(_, root)
+    local Ways, IT = ns.Ways, ns.Icon.TEXT
+    -- (the bars of gamepad mode go by the one for every bar)
+    local bar = not A.PadBars() and wayBar or nil
+    local function IsOn(way) return (Ways.Of(bar) or Ways.SAME) == way end
+    local function Pick(way)
+        local ok, why = Ways.Set(bar, way)
+        if not ok and why then ns.Warn(why) end
+        A.Refresh()
+    end
+    if bar then root:CreateRadio(IT.waySame, IsOn, Pick, Ways.SAME) end
+    for _, way in ipairs(Ways.LIST) do root:CreateRadio(IT.ways[way], IsOn, Pick, way) end
+end
+-- Whether any flyout opens in a row, which is what the direction is for: by the setting for every flyout, or its own
+local function AnyRow()
+    if A.PadBars() then
+        if not F.Around() then return true end
+    elseif F.Style() == "standard" then
+        return true
+    end
+    local units, used = F.Units()
+    for f = 1, used do
+        local unit = units[f]
+        if unit.flyout and not unit.radial and not unit.circle then return true end
+    end
+    return false
+end
+-- The last part of the page: what Automatic does and how one flyout is turned, then one line that reads as a sentence,
+-- its bar and its direction chosen in it. On a page too narrow for it the direction stands under the bar.
+local waysPart
+function A.BuildWays(page, scrolled, above)
+    if waysPart then return waysPart.foot end
+    local on, IT = scrolled or page, ns.Icon.TEXT
+    local part = { above = above, on = on, rows = {} }
+    part.head = Head(on, TEXT.wayHead, above, -GAP * 2.5)
+    part.note = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    part.note:SetPoint("TOPLEFT", part.head, "BOTTOMLEFT", 0, -GAP)
+    part.note:SetPoint("RIGHT", on, "RIGHT", -EDGE, 0)
+    part.note:SetJustifyH("LEFT")
+    part.note:SetText(TEXT.wayNote .. "\n\n" .. TEXT.wayOwn:format(ns.Icon.GripMark(), IT.tabAdvanced))
+    local bars = { IT.allBars, IT.barSet:format(IT.barName:format(8), IT.ways.AUTO) }
+    local ways = { IT.waySame }
+    for _, words in pairs(IT.ways) do ways[#ways + 1] = words end
+    for _, key in ipairs({ "wayBar", "way" }) do
+        local label = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        local widest = 0
+        for _, words in ipairs(key == "way" and ways or bars) do
+            label:SetText(words)
+            widest = math.max(widest, label:GetStringWidth() or 0)
+        end
+        label:SetText(IT[key])
+        local drop = ns.List.Drop(on)
+        drop:SetWidth(math.ceil(widest) + DROP_ROOM)
+        drop:HookScript("OnEnter", ShowTip)
+        drop:HookScript("OnLeave", HideTip)
+        drop.tipKey, drop.tipTitle = key, IT[key .. "Name"]
+        drop:SetupMenu(key == "way" and FillWays or FillBars)
+        if drop.SetMotionScriptsWhileDisabled then drop:SetMotionScriptsWhileDisabled(true) end
+        ns.OptionsSteps(drop)
+        part.rows[key] = { label = label, drop = drop }
+    end
+    local bar, way = part.rows.wayBar, part.rows.way
+    bar.label:SetPoint("LEFT", part.note, "BOTTOMLEFT", 0, -GAP * 1.5 - ROW_MID)
+    bar.drop:SetPoint("LEFT", bar.label, "RIGHT", GAP + ns.OPTIONS_STEP_ROOM, 0)
+    part.foot = CreateFrame("Frame", nil, on)
+    part.foot:SetSize(FOOT, FOOT)
+    page.styleRows = page.styleRows or {}
+    page.styleRows.wayBar, page.styleRows.way = bar, way
+    page.waysPart, waysPart = part, part
+    A.WaysRefresh()
+    return part.foot
+end
+function A.WaysRefresh()
+    local part = waysPart
+    if not part then return end
+    local shown, pad = AnyRow(), A.PadBars()
+    part.head:SetShown(shown)
+    if part.head.rule then part.head.rule:SetShown(shown) end
+    part.note:SetShown(shown)
+    for _, row in pairs(part.rows) do
+        row.label:SetShown(shown)
+        row.drop:SetShown(shown)
+        row.drop:GenerateMenu()
+    end
+    local bar, way = part.rows.wayBar, part.rows.way
+    bar.drop:SetEnabled(not pad)
+    bar.drop.warn = pad and TEXT.wayPad or nil
+    local step = GAP + ns.OPTIONS_STEP_ROOM
+    local wide = (bar.label:GetStringWidth() or 0) + bar.drop:GetWidth() + (way.label:GetStringWidth() or 0)
+        + way.drop:GetWidth() + step * 4 + EDGE * 2
+    local room = part.on:GetWidth() or 0
+    part.two = room > 0 and wide > room
+    way.label:ClearAllPoints()
+    way.drop:ClearAllPoints()
+    if part.two then
+        way.drop:SetPoint("TOPLEFT", bar.drop, "BOTTOMLEFT", 0, -GAP / 2)
+        way.label:SetPoint("RIGHT", way.drop, "LEFT", -step, 0)
+    else
+        way.label:SetPoint("LEFT", bar.drop, "RIGHT", step, 0)
+        way.drop:SetPoint("LEFT", way.label, "RIGHT", step, 0)
+    end
+    part.foot:ClearAllPoints()
+    if shown then
+        part.foot:SetPoint("TOPLEFT", part.note, "BOTTOMLEFT", 0,
+            -GAP * 1.5 - ROW_MID * 2 - (part.two and ROW_MID * 2 + GAP / 2 or 0))
+    else
+        part.foot:SetPoint("TOPLEFT", part.above, "BOTTOMLEFT", 0, 0)
+    end
+end
 function A.FillStyle(key)
     return function(_, root)
         local IT = ns.Icon.TEXT
@@ -1517,10 +1662,13 @@ local function LayPart(part, shows)
     end
     return first, n
 end
+-- the bars of gamepad mode are the ones in use
+function A.PadBars() return ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true end
 function A.StyleRefresh()
+    A.WaysRefresh()
     local page = stylePage
     if not page then return end
-    local pad = ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true
+    local pad = A.PadBars()
     local radial = (not pad and F.Style() ~= "standard") or (pad and F.Around())
     local shows = {
         style = not pad,
@@ -1747,6 +1895,8 @@ function A.Build(page, above, scrolled)
     w.pinWarn:SetJustifyH("LEFT")
     w.pinWarn:SetTextColor(WARN_R, WARN_G, WARN_B)
     w.pinWarn:SetText(TEXT.pinNote)
+    -- the page's last part, and where the page ends
+    w.pageEnd = A.BuildWays(page, scrolled, w.foot)
     panel.arrange = w
     Watch()
     A.Refresh()

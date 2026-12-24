@@ -311,7 +311,7 @@ ns.OptionsFit = Fit
 function UI.Fit()
     -- (its rows first: a wrapped line's height is known only once the page has its width)
     if panel.arrange then ns.Arrange.LayGeneral() end
-    Fit(panel, panel.arrange and panel.arrange.foot)
+    Fit(panel, panel.arrange and panel.arrange.pageEnd)
 end
 
 -- A page scrolls inside the game's window (this one, and any other of the addon's): what it holds can
@@ -976,6 +976,12 @@ do
         Note(F.ShowLast(), "show the last used ability on its button: on")
         Note(F.KeyAction() ~= "open", "keybind action: " .. F.KeyAction())
         Note(F.Locked(), "locked (/ff lock)")
+        local Ways = ns.Ways
+        Note(Ways.Of() ~= Ways.AUTO, "flyouts open: " .. Ways.Of():lower())
+        for _, bar in ipairs(Ways.Bars()) do
+            local way = Ways.Of(bar.key)
+            Note(way ~= nil, ("flyouts of %s open: %s"):format(bar.key, tostring(way):lower()))
+        end
         for _, key in ipairs({ "clickLeft", "clickRight", "clickMiddle" }) do
             Note(F.Click(nil, key) ~= F.CLICK_KEYS[key], key .. ": " .. F.Click(nil, key))
         end

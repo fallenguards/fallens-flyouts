@@ -98,6 +98,13 @@ function B.Stock(name)
     return type(name) == "string" and ClientCommand(name) ~= nil
 end
 
+-- the number of one of the game's bars, by its buttons' name without theirs
+function B.Number(stem)
+    for n, bar in ipairs(CLIENT_BARS) do
+        if bar[1] == stem then return n end
+    end
+end
+
 -- The keys that press the game's own bar buttons by the game's own commands now, each with its button's name,
 -- in the order of the bars. A key another addon has taken for a button of its own presses that button, and is
 -- not among them. Read off the last reading of the keys (B.KeyMap).
@@ -337,8 +344,10 @@ function B.Tall(host)
     return false, "nothing"
 end
 
--- away from the bar it sits in, toward the middle of the screen
+-- the direction set for its bar, else away from the bar it sits in, toward the middle of the screen
 function B.Way(host)
+    local set = ns.Ways and ns.Ways.For(host)
+    if set then return set, "as set" end
     local tall, from = B.Tall(host)
     local x, y = host:GetCenter()
     x, y = Plain(x), Plain(y)

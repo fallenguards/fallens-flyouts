@@ -12,6 +12,7 @@ local TEXT = {
     none = "No setting of that name.",
     byChoice = "%s -> %s",
     ring = "Needs a Radial \"Flyout style\"",
+    row = "Needs a flyout of the Standard style",
     fight = "The options open out of a fight.",
 }
 S.TEXT = TEXT
@@ -55,14 +56,17 @@ local function Gather()
     -- how a flyout opens and looks: a row not there for the style in use goes to the style's
     local choices = { style = Joined(IT.styles, F.STYLES), ring = Joined(IT.rings, F.RINGS),
         hub = Joined(IT.hubs, F.HUBS), indicator = Joined(IT.indicators, F.INDICATORS),
-        ringMark = Joined(IT.ringMarks, ns.Art.MARK_ORDER) }
+        ringMark = Joined(IT.ringMarks, ns.Art.MARK_ORDER), way = Joined(IT.ways, ns.Ways.LIST) }
     local rows = general.styleRows
-    for _, key in ipairs({ "style", "ring", "spread", "hub", "indicator", "ringMark" }) do
-        Adds(IT[key .. "Name"], function() return table.concat(I.ActionTip(key), " ") end, choices[key], function()
-            local row = rows[key]
-            if row.drop:IsShown() then return row.drop, row.label end
-            return rows.style.drop, rows.style.label, TEXT.ring
-        end).find = I.ActionWords(key)
+    for _, key in ipairs({ "style", "way", "wayBar", "ring", "spread", "hub", "indicator", "ringMark" }) do
+        local one = Adds(IT[key .. "Name"], function() return table.concat(I.ActionTip(key), " ") end, choices[key],
+            function()
+                local row = rows[key]
+                if row.drop:IsShown() then return row.drop, row.label end
+                return rows.style.drop, rows.style.label, (key == "way" or key == "wayBar") and TEXT.row or TEXT.ring
+            end)
+        one.find = I.ActionWords(key)
+        if key == "way" or key == "wayBar" then one.also = "default direction orientation action bar" end
     end
     -- its keybind and clicks
     local does = Joined(IT, { "doesOpen", "doesCast", "doesTurn", "doesWin", "doesNone" })

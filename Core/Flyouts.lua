@@ -3850,7 +3850,9 @@ local function Lay(unit)
     -- At login the bars are not placed yet, and a login in a fight cannot
     -- be laid again: the way and scale last used on this button stand in.
     local last = not ready and Laid()[flyout.host]
-    if last and Art.SIDES[last.way] then way, runs, scale = last.way, "as last laid", last.scale or scale end
+    if last and Art.SIDES[last.way] then
+        way, runs, scale = ns.Ways.For(host) or last.way, "as last laid", last.scale or scale
+    end
     local sideName, runName, centered = F.Shape(flyout, way)
     local side, along, count = Art.SIDES[sideName], Art.SIDES[runName], #flyout.entries
     -- the strip stands or lies by the way its icons run; the grip and arrow go by the button's side

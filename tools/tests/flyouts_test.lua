@@ -1301,7 +1301,7 @@ do
     check(inside >= 12 and #outside == 0, ("all %d of the page's controls are inside it; outside: %s"):format(inside,
         table.concat(outside, ", ")))
     -- it scrolls as far as its lowest line, the foot of the list of flyout keys
-    local last = page.arrange.foot
+    local last = page.arrange.pageEnd
     content.rect, last.rect = { 0, 500, 1000, 999 }, { 0, 20, 300, 280 }
     scroll.h = 500
     NS.ProfileUI.Fit()
@@ -3592,7 +3592,8 @@ do
         local said = false
         -- With the grip's picture after the text, at a letter's height.
         for _, line in ipairs(W.tipLines or {}) do
-            if line[1] == "Or drag the icon that shows past the end of the open flyout. |A:common-icon-move:14:14|a" then
+            if line[1] == "Or put your mouse on the open flyout and drag the icon that appears at its end. "
+                .. "|A:common-icon-move:14:14|a" then
                 said = true
             end
         end
@@ -3696,7 +3697,7 @@ do
         and wheres[3] == '"Default" follows "Show the flyout background" and "Background opacity" on the General page (/ff).'
         and wheres[4] == '"Default" follows "Keybind and clicks on a flyout\'s button" on the General page (/ff).'
         and wheres[5] == '"Default" follows "Show keys on flyout icons" on the Keybindings page (/ff).'
-        and wheres[6] == '"Default" is the way its action bar opens it.',
+        and wheres[6] == '"Default" follows "Flyout direction" on the General page (/ff).',
         "each drop down's tip ends with where its Default is set: " .. table.concat(wheres, " | "))
     for _, spec in ipairs(NS.Icon.SET_SPECS) do
         local line = last(adv.sets[spec.key])
@@ -18849,7 +18850,9 @@ do
     NS.Arrange.Refresh()
     -- (the arrow's row where a flyout opens in a row)
     local padOff = not part.rows.style.drop:IsShown() and not part.rows.ring.drop:IsShown()
-        and not part.rows.ringMark.drop:IsShown() and not part.head:IsShown() and part.rows.indicator.drop:IsShown()
+        and not part.rows.ringMark.drop:IsShown() and part.rows.indicator.drop:IsShown()
+        and not part.head:IsShown() and NS.ProfileUI.panel.styleRows.way.drop:IsShown()
+        and not NS.ProfileUI.panel.styleRows.wayBar.drop:IsEnabled()
     -- and a flyout on a bar of gamepad mode opens around its button as the pad's buttons lie, whatever the style
     F.SetAround(true)
     F.SetStyle("mouse")
@@ -21306,6 +21309,129 @@ do
     NS.Icon.popup:CancelButton_OnClick()
     local found = NS.Search.Find("lock flyouts")
     check(found[1] ~= nil and found[1].name == NS.Arrange.TEXT.lock, "Lock flyouts is found by the settings' search")
+end
+
+-- The direction flyouts open in by default, for every bar and for one bar over it.
+do
+    print("Flyouts open: a default direction, for every action bar and bar by bar")
+    char.guid, char.name = "Player-1-0000WAYS", "Tester Ways"
+    boot()
+    flushAll()
+    local F, Ways, P, B = NS.Flyouts, NS.Ways, NS.Profiles, NS.Bars
+    stack("ActionButton1", 501)
+    stack("ActionButton2", 601)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    for _ = 1, 4 do flushAll() end
+    local a = F.At("ActionButton1")
+    local function side(name) return select(2, F.At(name)).side end
+    local auto = side("ActionButton1")
+    check(Ways.Of() == "AUTO" and P.Data().way == nil and Ways.For(W.frames.ActionButton1) == nil,
+        "as shipped: Automatic, nothing kept, flyouts open away from the bar (" .. auto .. ")")
+    local saved = {}
+    for _, way in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
+        Ways.Set(nil, way)
+        saved[#saved + 1] = side("ActionButton1") == way and side("ActionButton2") == way and a.side == nil and way or "?"
+    end
+    check(table.concat(saved, " ") == "UP DOWN LEFT RIGHT",
+        "every bar: each direction is every flyout's at once, none given a shape of its own: " .. table.concat(saved, " "))
+    -- the plus on a plain button stands on the side its flyout would open to
+    W.cursor = { "spell", 7, "spell", 502, 502 }
+    fire("CURSOR_CHANGED")
+    flushAll()
+    local tab = NS.Drop.Tab("ActionButton3")
+    check(tab ~= nil and tab:IsShown() and tab.way == "RIGHT", "the plus on a plain button stands on that side")
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    flushAll()
+    -- one bar over it
+    local bar = Ways.Bar("ActionButton1")
+    Ways.Set(bar, "LEFT")
+    check(bar == "ActionButton" and side("ActionButton1") == "LEFT" and Ways.For(W.frames.ActionButton1) == "LEFT",
+        "one bar's own direction goes over the one for every bar")
+    Ways.Set(bar, "AUTO")
+    check(side("ActionButton1") == auto, "one bar can be Automatic with a direction set for the rest")
+    -- a flyout's own shape over both, and given back
+    F.SetShape(a, "DOWN")
+    local own = side("ActionButton1") == "DOWN" and side("ActionButton2") == auto
+    F.SetShape(a, nil)
+    check(own and side("ActionButton1") == auto, "a flyout turned by hand keeps its own, and given back goes by its bar")
+    Ways.Set(bar, "SAME")
+    check(side("ActionButton1") == "RIGHT" and P.Data().ways == nil, "Same as all bars keeps nothing for the bar")
+    -- at a login, from the first layout on
+    boot()
+    check(select(2, NS.Flyouts.At("ActionButton1")).side == "RIGHT", "at a login it is there from the first layout")
+    flushAll()
+    F, Ways, P, B = NS.Flyouts, NS.Ways, NS.Profiles, NS.Bars
+    -- which bar a button is of
+    local keys = {}
+    for _, name in ipairs({ "MultiBarLeftButton3", "MultiBar7Button12", "XYZ4Button12", "XYZ4Button13", "SomeUIBar3Button4",
+        "NoNumber" }) do
+        local key = Ways.Bar(name)
+        keys[#keys + 1] = key and (key .. "=" .. Ways.Number(key)) or "none"
+    end
+    check(table.concat(keys, " ") == "MultiBarLeftButton=5 MultiBar7Button=8 XYZ4Button:1=1 XYZ4Button:2=2 "
+        .. "SomeUIBar3Button=3 none", "a button's bar and its number: " .. table.concat(keys, " "))
+    -- refused in a fight
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    local ok, why = Ways.Set(nil, "UP")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 4 do flushAll() end
+    check(ok == false and why == F.TEXT.fight and Ways.Of() == "RIGHT", "in a fight it is refused, in the addon's words")
+    -- the page: its last part, one line reading "Flyouts on <bar> open <direction>", for flyouts in a row alone
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    local rows = NS.ProfileUI.panel.styleRows
+    local shown = rows.way.drop:IsShown() and rows.wayBar.drop:IsShown()
+    F.SetStyle("button")
+    NS.Arrange.Refresh()
+    local hidden = F.Style() ~= "standard" and not rows.way.drop:IsShown() and not rows.wayBar.drop:IsShown()
+    F.SetStyle("standard")
+    NS.Arrange.Refresh()
+    check(shown and hidden and rows.way.drop:IsShown(), ("General: the direction shows for the Standard style, and is "
+        .. "away for a ring's (%s %s)"):format(tostring(shown), tostring(hidden)))
+    F.SetStyle("button")
+    F.SetSets(F.At("ActionButton1"), { style = "standard" })
+    NS.Arrange.Refresh()
+    check(F.Style() == "button" and rows.way.drop:IsShown(), "one flyout in a row among rings: it shows for that one")
+    F.SetSets(F.At("ActionButton1"), { style = F.DEFAULT })
+    F.SetStyle("standard")
+    NS.Arrange.Refresh()
+    local part = NS.ProfileUI.panel.waysPart
+    part.on.GetWidth = function() return 640 end
+    NS.Arrange.Refresh()
+    local words = part.note.text
+    check(rows.wayBar.label.text == "Flyouts on" and rows.way.label.text == "open"
+        and part.head.point[2] == NS.ProfileUI.panel.arrange.foot and NS.ProfileUI.panel.arrange.pageEnd == part.foot
+        and part.two == false and rows.way.label.point[2] == rows.wayBar.drop,
+        "it is the page's last part, under a heading of its own, one line: Flyouts on <bar> open <direction>")
+    part.on.GetWidth = function() return 300 end
+    NS.Arrange.Refresh()
+    local under = part.two == true and rows.way.drop.point[2] == rows.wayBar.drop
+    part.on.GetWidth = nil
+    NS.Arrange.Refresh()
+    check(under, "on a page too narrow for the line, the direction stands under the bar")
+    check(words:find("vertical bars", 1, true) and words:find("single flyout", 1, true)
+        and words:find(NS.Icon.TEXT.tabAdvanced, 1, true) and words:find("the |", 1, true) ~= nil,
+        "its words: what Automatic does on each kind of bar, and how one flyout is turned")
+    NS.Arrange.PickBar("ActionButton")
+    Ways.Set("ActionButton", "UP")
+    NS.Arrange.Refresh()
+    check(rows.wayBar.drop.Text.text == "Action Bar 1 (Up)" and rows.way.drop.Text.text == "Up",
+        ("a bar picked: its name with its direction, and the direction under it (%s / %s)"):format(
+        tostring(rows.wayBar.drop.Text.text), tostring(rows.way.drop.Text.text)))
+    NS.Arrange.PickBar(false)
+    check(rows.wayBar.drop.Text.text == "All action bars" and rows.way.drop.Text.text == "Right",
+        ("and every bar again (%s / %s)"):format(tostring(rows.wayBar.drop.Text.text),
+        tostring(rows.way.drop.Text.text)))
+    local found = NS.Search.Find("default direction")
+    check(found[1] ~= nil and found[1].name == NS.Icon.TEXT.wayName, "found by the search over the settings")
+    P.ResetProfile()
+    flushAll()
+    check(Ways.Of() == "AUTO" and Ways.Of("ActionButton") == nil and side("ActionButton1") == auto,
+        "Reset All Settings puts every bar back to Automatic")
 end
 
 print("Keep a flyout open when another opens: several at once, in a fight as out of one")

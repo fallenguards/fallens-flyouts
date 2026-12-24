@@ -19,6 +19,7 @@ UI\List.lua
 Core\Binds.lua
 Core\OnPictures.lua
 Core\Active.lua
+Core\Ways.lua
 Core\Flyouts.lua
 Core\Order.lua
 Core\Auto.lua
