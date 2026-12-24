@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.15.0] - 2026-12-24
+
+### Added
+- New "Quest Items" automatic flyout. It holds the quest items in your bags that you can use. Drag it onto a bar from the Automatic Flyouts page.
+
+### Fixed
+- Flyouts no longer disappear when another addon covers the game's action bars with its own and leaves the game's bars invisible underneath. Ones that already disappeared this way come back to their buttons.
+- After you take a flyout off your bars, dragging its spell from the spellbook back to the same button no longer brings the flyout back.
+
 ## [1.14.1] - 2026-12-23
 
 ### Fixed

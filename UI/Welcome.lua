@@ -739,6 +739,19 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.15.0", date = "2026-12-24", parts = {
+        { name = "Added", items = {
+            "New \"Quest Items\" automatic flyout. It holds the quest items in your bags that you can use. Drag " ..
+                "it onto a bar from the Automatic Flyouts page.",
+        } },
+        { name = "Fixed", items = {
+            "Flyouts no longer disappear when another addon covers the game's action bars with its own and " ..
+                "leaves the game's bars invisible underneath. Ones that already disappeared this way come back to " ..
+                "their buttons.",
+            "After you take a flyout off your bars, dragging its spell from the spellbook back to the same " ..
+                "button no longer brings the flyout back.",
+        } },
+    } },
     { version = "1.14.1", date = "2026-12-23", parts = {
         { name = "Fixed", items = {
             "Flyouts on another addon's action bars no longer disappear when you log in and that addon's " ..
