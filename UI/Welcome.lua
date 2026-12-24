@@ -739,6 +739,12 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.16.1", date = "2026-12-24", parts = {
+        { name = "Fixed", items = {
+            "Fixed a \"FontString:SetPoint()\" error on a flyout button that shows the last used ability, seen " ..
+                "on action bars from other addons.",
+        } },
+    } },
     { version = "1.16.0", date = "2026-12-24", parts = {
         { name = "Added", items = {
             "New \"Flyout direction\" setting on the General page. It sets the default direction your flyouts " ..

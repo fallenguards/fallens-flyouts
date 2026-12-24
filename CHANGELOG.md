@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.16.1] - 2026-12-24
+
+### Fixed
+- Fixed a "FontString:SetPoint()" error on a flyout button that shows the last used ability, seen on action bars from other addons.
+
 ## [1.16.0] - 2026-12-24
 
 ### Added
