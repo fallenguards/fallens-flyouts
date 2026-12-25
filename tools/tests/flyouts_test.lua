@@ -8297,7 +8297,8 @@ do
         and r.attrs["room" .. f] == F12.MAX - 4, "each icon shows the key of the spot it stands on now")
     check(not tab:IsShown(), "the plus is gone with the cursor's load")
     check(#W.errors == warned and #W.caught == caught, "with no word of refusal and no error")
-    tap("1")
+    check(unit.menu:IsShown() and r.attrs.open == f and GetBindingAction("1", true) == "CLICK " .. fourth.name .. ":Key",
+        "and the flyout is left open with its keys, to see it there, as one added to out of a fight is")
     local before = #W.casts
     tap("1")
     check(#W.casts == before + 1 and W.casts[#W.casts] == "spell:503", "the first spot's key casts it: " .. tostring(W.casts[#W.casts]))
@@ -12573,8 +12574,8 @@ do
     end
 
     start()
-    check(F.CloseAfter() == nil and W.frames.FallensFlyoutsBeat == nil and toldAll("autoclose") == nil,
-        "as shipped a flyout never closes by itself, and nothing is made for it")
+    check(F.CloseAfter() == nil and toldAll("autoclose") == nil,
+        "as shipped a flyout never closes by itself: the secure code is told no time for it")
     tap("9")
     driverPass(200)
     check(openOn() == "ActionButton9" and watched() == 0,
@@ -13009,9 +13010,14 @@ do
         -- opened by its key with the mouse elsewhere, it is not one opened by the mouse: it stays
         tap("9")
         driverPass(20)
-        check(openOn() == "ActionButton9" and watched() == 0,
-            where .. ": a flyout opened by its key is not closed by the mouse being off it, and no pass is asked for")
+        -- (in a fight the game's passes are asked for while one is open: they keep the gap for what is carried over it)
+        local asked = where == "in a fight" and 1 or 0
+        check(openOn() == "ActionButton9" and watched() == asked,
+            where .. ": a flyout opened by its key is not closed by the mouse being off it; passes asked for: "
+            .. watched())
         tap("9")
+        driverPass(1)
+        check(watched() == 0, where .. ": and none once it is shut")
         -- the mouse onto the arrow opens it as onto the button
         mouseEnter(unitOn("ActionButton10").opener)
         local byArrow = openOn()
@@ -14099,6 +14105,400 @@ do
     for _ = 1, 4 do flushAll() end
 end
 
+print("something carried over a flyout in a fight: shown, parted and lit as out of one, and placed where let go")
+do
+    login("Player-1-000000PK")
+    local F, Art, Move, Drop = NS.Flyouts, NS.Art, NS.Move, NS.Drop
+    for id = 501, 503 do stack("ActionButton1", id) end
+    flushAll()
+    local flyout, unit = F.At("ActionButton1")
+    local f, r = unit.index, root()
+    local grip, menu, sheet = unit.opener, unit.menu, W.frames.FallensFlyoutsSheet
+    local STEP = Art.ICON + Art.NEXT
+    local upright = unit.way == "UP" or unit.way == "DOWN"
+    local function ids()
+        local out = {}
+        for i, held in ipairs(flyout.entries) do out[i] = tostring(held.id) end
+        return table.concat(out, " ")
+    end
+    local function carry(id)
+        C_Spell.PickupSpell(id)
+        fire("CURSOR_CHANGED")
+        flushAll()
+    end
+    local function empty()
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        flushAll()
+    end
+    local function long() return upright and menu:GetHeight() or menu:GetWidth() end
+    -- The mouse that many places along the strip (0.5: the first icon's middle), for the addon's own code (the
+    -- screen) and for the secure code (how far along the strip's frame) alike.
+    local function along(places)
+        local d, s, far = places * STEP + Art.FIRST - Art.NEXT / 2, menu:GetEffectiveScale(), long()
+        menu.rect = upright and { 100, 100 + Art.STRIP, 300 + far, 300 } or { 100, 100 + far, 300 + Art.STRIP, 300 }
+        local x, y = 100 + Art.STRIP / 2, 300 + Art.STRIP / 2
+        -- how far along a frame that begins `base` along the strip and is `span` long; none off it
+        local function on(base, span)
+            local part = span and span > 0 and (d - base) / span
+            if not part or part < 0 or part > 1 then return nil end
+            if unit.way == "UP" then return { 0.5, part } end
+            if unit.way == "DOWN" then return { 0.5, 1 - part } end
+            if unit.way == "RIGHT" then return { part, 0.5 } end
+            return { 1 - part, 0.5 }
+        end
+        if unit.way == "UP" then
+            y = 300 + d
+        elseif unit.way == "DOWN" then
+            y = 300 + far - d
+        elseif unit.way == "RIGHT" then
+            x = 100 + d
+        else
+            x = 100 + far - d
+        end
+        menu.mouseAt = on(0, far)
+        sheet.mouseAt = sheet:IsShown() and on(rawget(W.env, "pbase") or 0, rawget(W.env, "pspan")) or nil
+        W.mouseX, W.mouseY = x * s, y * s
+    end
+    local function away()
+        menu.mouseAt, sheet.mouseAt = nil, nil
+        W.mouseX, W.mouseY = 5000, 5000
+        mouseEnter(nil)
+    end
+    local function watched()
+        local n = 0
+        for _ in pairs(W.watched or {}) do n = n + 1 end
+        return n
+    end
+    local function state(name) return rawget(W.env, name) end
+    local told = {}
+    F.Watch(function(what, one) if one == unit then told[#told + 1] = what end end)
+    check(sheet ~= nil and sheet.handsClicks == true and sheet.mouse == true and not sheet:IsShown()
+        and sheet.wraps ~= nil and sheet.wraps.OnReceiveDrag ~= nil and r.attrs.peeks == true,
+        "before a fight: a frame is ready to take what is let go on a flyout shown for it, letting clicks through")
+    check(ids() == "101 501 502 503", "a flyout of four: " .. ids())
+
+    -- ---- out of a fight, the three ways something goes in: what each ends as
+    local function calm()
+        local trace = {}
+        -- between the second icon and the third, after a rest there
+        carry(601)
+        local tab = Drop.Tab("ActionButton1")
+        tab.over = true
+        tab.scripts.OnEnter(tab)
+        local p = Move.Preview()
+        tab.over, p.catcher.over = false, true
+        along(2.02)
+        for _ = 1, 20 do Move.Tick(0.02) end
+        trace[#trace + 1] = "gap " .. tostring(p.gap)
+        p.catcher.scripts.OnReceiveDrag(p.catcher)
+        flushAll()
+        trace[#trace + 1] = ids() .. (menu:IsShown() and " open" or " shut") .. " carrying " .. tostring(W.cursor and W.cursor[4])
+        -- on the middle of the fourth icon, the flyout open: in its place, the one that gave way carried
+        carry(602)
+        local fourth = unit.entries[4]
+        fourth.scripts.OnEnter(fourth, true)
+        p = Move.Preview()
+        p.catcher.over = true
+        along(3.5)
+        for _ = 1, 5 do Move.Tick(0.02) end
+        trace[#trace + 1] = "lit " .. tostring(p.target)
+        p.catcher.scripts.OnReceiveDrag(p.catcher)
+        flushAll()
+        trace[#trace + 1] = ids() .. (menu:IsShown() and " open" or " shut") .. " carrying " .. tostring(W.cursor and W.cursor[4])
+        empty()
+        tap("ESCAPE")
+        -- on the plus, the flyout shut: by the button
+        carry(603)
+        tab = Drop.Tab("ActionButton1")
+        tab.over = true
+        tab.scripts.OnEnter(tab)
+        tab.scripts.OnReceiveDrag(tab)
+        flushAll()
+        trace[#trace + 1] = ids() .. (menu:IsShown() and " open" or " shut") .. " carrying " .. tostring(W.cursor and W.cursor[4])
+        tab.over = false
+        empty()
+        tap("ESCAPE")
+        return table.concat(trace, " | ")
+    end
+    local out = calm()
+    check(out == "gap 3 | 101 501 601 502 503 open carrying nil | lit 4 | 101 501 601 602 503 open carrying 502"
+        .. " | 603 101 501 601 602 503 open carrying nil", "out of a fight: " .. out)
+    -- as it began, for the same again in a fight
+    for _, id in ipairs({ 601, 602, 603 }) do
+        for i, held in ipairs(flyout.entries) do
+            if held.id == id then F.Remove(flyout, i) end
+        end
+    end
+    F.Stack(W.frames.ActionButton1, { kind = "spell", id = 502 })
+    flyout, unit = F.At("ActionButton1")
+    for i, held in ipairs(flyout.entries) do
+        if held.id == 502 and i ~= 3 then F.Move(flyout, i, 3) end
+    end
+    flushAll()
+    flyout, unit = F.At("ActionButton1")
+    f, grip, menu = unit.index, unit.opener, unit.menu
+    check(ids() == "101 501 502 503" and not menu:IsShown(), "as it began: " .. ids())
+
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    told = {}
+    -- ---- nothing carried: the mouse onto the plus shows it unseen, and nothing of the bars changes
+    local keyTwo = GetBindingAction("2", true)
+    mouseEnter(grip)
+    check(state("peek") == f and menu:IsShown() and menu.alpha == 0 and unit.veiled == true and not F.Seen(unit),
+        "in a fight the mouse onto a flyout's plus shows the flyout for what may be carried, and with nothing carried "
+        .. "none of it is seen")
+    check(sheet:IsShown() and sheet.parent == menu and sheet.points[1][2] == menu and sheet.attrs.fffly == f
+        and (upright and sheet.h or sheet.w) == long()
+        and unit.entries[1].mouse == false and unit.entries[4].mouse == false,
+        "its icons take no mouse while it is shown so, and the frame over its strip takes what is let go there")
+    check(r.attrs.open == nil and GetBindingAction("2", true) == keyTwo and #told == 1 and told[1] == "peek"
+        and unit.turn == Art.TURN[unit.side].arrow, "no key is bound for it, its arrow is not turned, and nothing is "
+        .. "told as opened: " .. table.concat(told, " "))
+    check(watched() == 1, "the game's passes are asked for while it is shown so")
+    -- something picked up while it is shown so: seen; let go of: unseen again
+    carry(601)
+    check(menu.alpha == 1 and F.Seen(unit) and told[#told] == "open" and unit.glow.shown,
+        "something picked up with the mouse there: the flyout is seen, drawn as an open one")
+    local tab = Drop.Tab("ActionButton1")
+    check(tab ~= nil and tab:IsShown() and not tab.badge.shown, "and its plus is out of the way, as out of a fight")
+    -- a click on it with something carried is kept from the bar under it, and says how it goes in
+    local eater, said = F.eater, #W.errors
+    check(eater ~= nil and eater:IsShown() and eater.allOf == menu and eater.mouse == true
+        and eater.level > menu.level and eater.level < sheet.level,
+        "while it is seen, a frame under the one for what is let go keeps a click off the bars the flyout stands on")
+    eater.scripts.OnMouseUp(eater, "LeftButton")
+    check(#W.errors == said + 1 and W.errors[#W.errors] == F.TEXT.dragIn, "a click there says in red how it goes in: "
+        .. tostring(W.errors[#W.errors]))
+    empty()
+    check(menu.alpha == 0 and not F.Seen(unit) and told[#told] == "shut" and not eater:IsShown(),
+        "let go of elsewhere: unseen again, and clicks are the bar's again")
+    -- resting on the plus, nothing parts, as out of a fight
+    W.under = grip
+    along(0.02)
+    driverPass(3)
+    check(state("pgap") == nil and state("pbetween") == nil, "while the mouse rests on the plus no gap opens")
+    -- a click on the arrow there opens the flyout as ever: seen, with its keys and its icons' mouse
+    click(grip, true)
+    click(grip, false)
+    check(r.attrs.open == f and menu:IsShown() and menu.alpha == 1 and F.Seen(unit) and state("peek") == nil
+        and unit.entries[1].mouse == true and not sheet:IsShown()
+        and GetBindingAction("2", true) == "CLICK " .. unit.entries[2].name .. ":Key",
+        "a click on its arrow while it is shown unseen opens it as ever: seen, its keys bound, its icons taking the mouse")
+    click(grip, true)
+    click(grip, false)
+    check(not menu:IsShown() and r.attrs.open == nil, "and a second click shuts it")
+    mouseEnter(nil)
+    mouseEnter(grip)
+    check(state("peek") == f and menu.alpha == 0, "the mouse onto the plus again: shown unseen again")
+    -- the mouse away: put away after two passes
+    away()
+    driverPass(1)
+    check(state("peek") == f and menu:IsShown(), "the mouse off it for one pass: still there")
+    driverPass(1)
+    check(state("peek") == nil and not menu:IsShown() and not sheet:IsShown() and unit.entries[1].mouse == true
+        and menu.alpha == 1 and unit.veiled == nil and F.peeked == nil,
+        "off it for two: put away, its icons taking the mouse again, nothing left unseen")
+    driverPass(1)
+    check(watched() == 0, "and no more passes are asked for")
+
+    -- ---- the three ways, in the fight
+    local function fought()
+        local trace = {}
+        local own, third = long(), unit.entries[3]
+        local stood = table.concat({ tostring(third.point[1]), tostring(third.point[4]), tostring(third.point[5]) }, ",")
+        carry(601)
+        mouseEnter(grip)
+        check(menu:IsShown() and menu.alpha == 1 and F.Seen(unit) and state("peek") == f,
+            "carried onto its plus in a fight, the flyout is shown as it is")
+        W.under = sheet
+        along(2.02)
+        driverPass(1)
+        check(state("pgap") == nil and state("pbetween") == 3 and long() == own,
+            "between the second icon and the third for one pass: nothing parts yet")
+        along(2.02)
+        driverPass(1)
+        along(2.02)
+        check(state("pgap") == 3 and F.Gap(unit) == 3 and long() == own
+            and (upright and sheet.h or sheet.w) == own + STEP,
+            "rested there to the next pass: the gap is there; the guarded strip itself is as long as it was, and the "
+            .. "frame for what is let go reaches a place past its end, where its last icon is drawn now")
+        Move.FightTick(nil, 1)
+        local last, side = unit.strip.last, Art.SIDES[unit.way]
+        check(last.point[4] == side.x * STEP and last.point[5] == side.y * STEP,
+            "the strip is drawn a place longer for it")
+        local now = table.concat({ tostring(third.point[1]), tostring(third.point[4]), tostring(third.point[5]) }, ",")
+        check(third.nudged == STEP and unit.entries[4].nudged == STEP and (unit.entries[2].nudged or 0) == 0
+            and now == stood and third.spot.points[1][4] == Art.SIDES[unit.way].x * STEP
+            and third.spot.points[1][5] == Art.SIDES[unit.way].y * STEP,
+            "the drawings of the icons from there on stand a place further out; the guarded buttons have not moved")
+        trace[#trace + 1] = "gap " .. tostring(F.Gap(unit))
+        DropOn(sheet)
+        flushAll()
+        trace[#trace + 1] = ids() .. (menu:IsShown() and " open" or " shut") .. " carrying " .. tostring(W.cursor and W.cursor[4])
+        check(state("peek") == nil and state("pgap") == nil and F.Gap(unit) == nil
+            and r.attrs.open == f and (unit.entries[4].nudged or 0) == 0 and unit.entries[1].mouse == true
+            and (last.point[4] or 0) == 0 and (last.point[5] or 0) == 0 and long() == own + STEP,
+            "let go there: no gap is left, each drawing is on its button, the strip is a place longer for the icon it "
+            .. "took, and the flyout is open with its icons' mouse")
+        driverPass(1)
+        check(not sheet:IsShown() and state("psheet") == nil,
+            "over the open flyout no frame is left: its icons take what is let go on them, and past its end it is "
+            .. "the bar's")
+        -- on the middle of the fourth icon of the open flyout
+        carry(602)
+        local fourth = unit.entries[4]
+        W.under = fourth
+        along(3.5)
+        driverPass(2)
+        Move.FightTick(nil, 1)
+        check(fourth.lit == true and fourth:GetHighlightTexture().alpha == 1 and not unit.entries[3].lit
+            and unit.entries[3]:GetHighlightTexture().alpha == 0 and state("pgap") == nil,
+            "over an icon's middle in the open flyout that icon is lit, no other, and nothing parts")
+        trace[#trace + 1] = "lit " .. (fourth.lit and "4" or "none")
+        DropOn(fourth)
+        flushAll()
+        trace[#trace + 1] = ids() .. (menu:IsShown() and " open" or " shut") .. " carrying " .. tostring(W.cursor and W.cursor[4])
+        empty()
+        check(not fourth.lit and fourth:GetHighlightTexture().alpha == 1 and unit.entries[3]:GetHighlightTexture().alpha == 1,
+            "nothing carried any more: no icon is lit, and each lights by the mouse again")
+        -- carried to the far rim of the open flyout's last icon and rested: the gap is past the end, where a frame
+        -- is laid for what is let go; let go there, it goes in last
+        carry(608)
+        W.under = unit.entries[5]
+        along(4.9)
+        driverPass(1)
+        along(4.9)
+        driverPass(1)
+        Move.FightTick(nil, 1)
+        check(state("pgap") == 6 and sheet:IsShown() and state("pbase") == long() and state("pspan") == STEP
+            and unit.strip.last.point[5] == Art.SIDES[unit.way].y * STEP,
+            "rested on the far rim of the open flyout's last icon: the gap is past the end, the strip drawn a place "
+            .. "longer, and a frame laid there for what is let go")
+        W.under = sheet
+        along(5.5)
+        DropOn(sheet)
+        flushAll()
+        check(flyout.entries[6] ~= nil and flyout.entries[6].id == 608 and W.cursor == nil and menu:IsShown(),
+            "let go on the gap past the end, it goes in last: " .. ids())
+        -- taken out again, for what follows
+        DragOff(unit.entries[6])
+        flushAll()
+        empty()
+        check(ids() == "101 501 601 602 503", "and dragged off again: " .. ids())
+        driverPass(1)
+        -- with nothing carried, the mouse rested between two icons of the open flyout: the secure code keeps the
+        -- gap, and nothing of it is drawn
+        W.under = unit.entries[2]
+        along(1.02)
+        driverPass(1)
+        along(1.02)
+        driverPass(1)
+        Move.FightTick(nil, 1)
+        check(state("pgap") == 2 and (unit.entries[2].nudged or 0) == 0 and (unit.strip.last.point[4] or 0) == 0
+            and (unit.strip.last.point[5] or 0) == 0 and long() == own + STEP and not unit.entries[2].lit,
+            "nothing carried, the mouse rested between two icons of the open flyout: no icon's drawing moves, and "
+            .. "the strip is no longer")
+        tap("ESCAPE")
+        -- on the plus, the flyout shut
+        away()
+        carry(603)
+        mouseEnter(grip)
+        DropOn(grip)
+        flushAll()
+        trace[#trace + 1] = ids() .. (menu:IsShown() and " open" or " shut") .. " carrying " .. tostring(W.cursor and W.cursor[4])
+        empty()
+        tap("ESCAPE")
+        away()
+        return table.concat(trace, " | ")
+    end
+    local inFight = fought()
+    check(inFight == out, "in a fight each of the three ends as it does out of one:\n      in a fight:  " .. inFight
+        .. "\n      out of one:  " .. out)
+
+    -- one it holds already: refused in the usual words, and the flyout is put away, not opened
+    local warned = #W.errors
+    carry(601)
+    mouseEnter(grip)
+    W.under = sheet
+    along(0.02)
+    DropOn(sheet)
+    flushAll()
+    check(#W.errors == warned + 1 and W.errors[#W.errors] == F.TEXT.twice and not menu:IsShown() and W.cursor ~= nil
+        and state("peek") == nil, "one it holds already, let go on it: refused, and the flyout is put away")
+    empty()
+    away()
+    -- the gap, then let go on the plus: into the gap
+    carry(604)
+    mouseEnter(grip)
+    W.under = sheet
+    along(1.02)
+    driverPass(1)
+    along(1.02)
+    driverPass(1)
+    check(state("pgap") == 2, "a gap between the first icon and the second")
+    W.under = grip
+    menu.mouseAt = nil
+    DropOn(grip)
+    flushAll()
+    check(flyout.entries[2].id == 604 and menu:IsShown() and W.cursor == nil,
+        "let go on the plus with a gap open, it goes into the gap: " .. ids())
+    tap("ESCAPE")
+    away()
+    -- with no reading of where on the strip it was let go (a measure the game keeps to itself): by the button
+    carry(606)
+    mouseEnter(grip)
+    W.under = sheet
+    menu.mouseAt = nil
+    DropOn(sheet)
+    flushAll()
+    check(flyout.entries[1].id == 606 and menu:IsShown() and W.cursor == nil,
+        "let go on the strip with no reading of where: it goes in by the button, as on the plus: " .. ids())
+    tap("ESCAPE")
+    away()
+    -- the game has lifted the bars to the top layer for a spell carried: the flyout shown for it goes over them,
+    -- and is back in its own layer when put away
+    local host = W.frames.ActionButton1
+    local strata, level, hostStrata = menu.strata, menu.level, host.strata
+    host.strata = "TOOLTIP"
+    carry(607)
+    mouseEnter(grip)
+    check(menu.strata == "TOOLTIP" and menu.level == 8000 and sheet.level == 8040 and r.attrs["mstrata" .. f] == strata,
+        "bars lifted to the top layer for a spell carried: the flyout shown for it stands over them")
+    empty()
+    away()
+    driverPass(2)
+    check(not menu:IsShown() and menu.strata == strata and menu.level == level,
+        "put away, it is back in its own layer: " .. tostring(menu.strata) .. " " .. tostring(menu.level))
+    host.strata = hostStrata
+    -- a locked flyout is not shown for it
+    r.attrs["locked" .. f] = "locked"
+    carry(605)
+    mouseEnter(grip)
+    check(state("peek") == nil and not menu:IsShown(), "a locked flyout is not shown for what is carried")
+    r.attrs["locked" .. f] = nil
+    empty()
+    away()
+    -- the fight over while one is shown unseen: nothing of it is left
+    mouseEnter(grip)
+    check(state("peek") == f and menu.alpha == 0, "shown unseen again")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    away()
+    check(state("peek") == nil and not menu:IsShown() and menu.alpha == 1 and unit.veiled == nil and not sheet:IsShown()
+        and unit.entries[1].mouse ~= false, "the fight over: nothing of it is left")
+    offBars(F.List())
+    F.Apply()
+    rebound()
+    flushAll()
+    check(not opens("1"), "none left behind for what follows")
+end
+
 print("a flyout made in a fight: an ability let go on the plus of a button with none, as out of one")
 do
     local F, Drop, Art = NS.Flyouts, NS.Drop, NS.Art
@@ -14244,14 +14644,17 @@ do
             "and one it holds already is refused there in the arrow's words: " .. tostring(W.errors[#W.errors]))
         W.cursor = nil
         fire("CURSOR_CHANGED")
-        -- its key opens it and a number casts, in the fight
+        -- left open by what was let go into it: a number casts from it, in the fight; and its key opens it again
         local casts = #W.casts
-        press("9")
         local opened = unit.menu:IsShown()
         press("2")
         check(opened and #W.casts == casts + 1 and W.casts[#W.casts] == "spell:9851",
-            "its button's key opens it and a number casts from it, in the fight: " .. tostring(W.casts[#W.casts]))
+            "it is left open by what was let go into it, and a number casts from it, in the fight: "
+            .. tostring(W.casts[#W.casts]))
         if unit.menu:IsShown() then press("9") end
+        press("9")
+        check(unit.menu:IsShown(), "and its button's key opens it again")
+        press("9")
     end
     fight(false)
     local kept = F.At("ActionButton9")

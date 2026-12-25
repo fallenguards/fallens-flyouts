@@ -2328,6 +2328,11 @@ local function boot(alone)
             or k == "beats" or k == "beatMods" or k == "otherkey" or k == "hovered" then
             return rawget(t, k)
         end
+        -- a flyout shown in a fight for what may be carried over it, and the gap its icons part round
+        if k == "peek" or k == "pgap" or k == "pbetween" or k == "paway" or k == "praised" or k == "psheet"
+            or k == "plong" or k == "pbase" or k == "pspan" or k == "ptail" or k == "pleft" then
+            return rawget(t, k)
+        end
         -- `pressed` is a local of the snippet run at a drag's start, and never set in any other
         if k == "setdown" or k == "setwhat" or k == "pressed" then return rawget(t, k) end
         if asks[k] then return asks[k] end
@@ -2347,7 +2352,8 @@ end
 -- W.guard (a test's to set): in a fight the client refuses addon code whatever changes a protected frame,
 -- a bar button or one made from a secure template. Secure code (W.secure: a wrap's body being run) may.
 for _, m in ipairs({ "SetAttribute", "SetPoint", "ClearAllPoints", "SetParent", "Show", "Hide", "SetScale", "SetWidth",
-    "SetHeight", "SetPropagateMouseClicks", "SetPropagateMouseMotion" }) do
+    "SetHeight", "SetPropagateMouseClicks", "SetPropagateMouseMotion", "SetAllPoints", "EnableMouse", "SetFrameLevel",
+    "SetSize" }) do
     local plain = Frame[m]
     Frame[m] = function(self, ...)
         if W and W.guard and W.combat and not W.secure then

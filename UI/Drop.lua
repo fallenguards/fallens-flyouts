@@ -314,7 +314,8 @@ local function ShowInFight()
         else
             tab:SetPoint("CENTER", unit.opener, "CENTER")
         end
-        tab.badge:Show()
+        -- (its flyout shown for what is carried: out of the way, as out of a fight)
+        tab.badge:SetShown(not (F.peeked == unit.index and F.Seen(unit)))
         Layer(tab)
         tab:Show()
         shown = shown + 1
@@ -403,6 +404,10 @@ local function Refresh()
     F.Carrying(kind ~= nil)
     local fits = kind == "spell" or kind == "item" or kind == "macro" or Bars.Kinds[kind] ~= nil
     Bared(fits)
+    -- in a fight: a flyout shown for what may be carried is seen with it, and its icons part and light (UI/Move.lua)
+    local fought = InCombatLockdown()
+    if fought and F.PeekCarry then F.PeekCarry() end
+    if ns.Move and ns.Move.Fight then ns.Move.Fight(fits and fought) end
     -- (locked, every change: what may go in is one of a flyout's own icons only while it is carried)
     if kind == lastKind and not F.AnyOn(F.Locked) then return end
     lastKind = kind
@@ -426,8 +431,18 @@ events:SetScript("OnEvent", function(_, event)
 end)
 
 -- A flyout moved in a fight with the cursor still full: redraw the marks.
-F.Watch(function(what)
-    if (what ~= "moved" and what ~= "unhung" and what ~= "made") or not InCombatLockdown() then return end
+F.Watch(function(what, unit)
+    if not InCombatLockdown() then return end
+    -- its flyout shown for what is carried: its plus is out of the way, as out of a fight (TabEnter)
+    if what == "open" or what == "shut" or what == "peek" then
+        local host = type(unit) == "table" and unit.flyout and unit.flyout.host
+        local tab = host and tabs[host]
+        if tab and tab:IsShown() and not tab.fresh then
+            tab.badge:SetShown(not (F.peeked == unit.index and F.Seen(unit)))
+        end
+        return
+    end
+    if what ~= "moved" and what ~= "unhung" and what ~= "made" then return end
     lastKind = nil
     Refresh()
 end)

@@ -8,6 +8,7 @@ local _, ns = ...
 -- luacheck: read globals GetMouseFoci UnitCanAssist UnitCanAttack ITEM_CONJURED C_TooltipInfo WorldFrame
 -- luacheck: read globals IsBindingForGamePad GetBindingKey GetNumBindings GetBinding ACTIONBAR_HOTKEY_FONT_COLOR
 -- luacheck: read globals RED_FONT_COLOR RANGE_INDICATOR UnitExists C_ActionBar IsActionInRange IsUsableAction
+-- luacheck: read globals RegisterUnitWatch
 -- luacheck: read globals RegisterStateDriver C_ToyBox C_MountJournal IsControlKeyDown IsAltKeyDown IsShiftKeyDown
 
 -- Flyouts on bar buttons. One secure root owns every key.
@@ -56,6 +57,7 @@ local GRIP_OVER = 10
 local SIZE_MIN, SIZE_MAX = 0.5, 2
 local TEXT = {
     fight = "Flyouts change only out of a fight.",
+    dragIn = "In combat, drag it into the flyout. A click cannot put it there.",
     full = "That flyout is full.",
     twice = "That is in the flyout already.",
     locked = "Flyouts are locked. Type /ff unlock to drag onto them again.",
@@ -83,9 +85,116 @@ F.GRIP_REACH = 8
 -- One number for the addon's own code out of a fight (UI/Move.lua) and for the secure code in one (F.WHERE).
 F.INNER = 0.25
 
+-- A flyout something carried is over, in a fight (F.PEEK, F.PEEK_BEAT), as it was before that: one shown for it
+-- alone (`peek`) is put away, its icons taking the mouse again; the gap its icons' drawings part round (`pgap`) is
+-- closed, on that one or on the open one. Run ahead of whatever shuts, opens or changes a flyout.
+-- (On F: this file has no room for a local.)
+F.UNPEEK = [[
+    if peek or pgap then
+        local t = peek or owner:GetAttribute("open")
+        if t and pgap then owner:CallMethod("Gapped", t, 0, true) end
+        do
+            local sheet = owner:GetFrameRef("sheet")
+            if sheet then sheet:Hide() end
+            psheet, plong, ptail = nil, nil, nil
+        end
+        if peek then
+            local strip = owner:GetFrameRef("menu" .. peek)
+            for i = 1, owner:GetAttribute("count" .. peek) or 0 do
+                local name = owner:GetAttribute("at" .. peek .. "_" .. i)
+                local icon = name and owner:GetFrameRef(name)
+                if icon then icon:EnableMouse(true) end
+            end
+            if strip then strip:Hide() end
+            if praised and strip then
+                local strata, level = owner:GetAttribute("mstrata" .. peek), owner:GetAttribute("mlevel" .. peek)
+                if strata then strip:SetFrameStrata(strata) end
+                if level then strip:SetFrameLevel(level) end
+            end
+            owner:CallMethod("Peeked", 0)
+        end
+        peek, pgap, pbetween, paway, praised, pleft = nil, nil, nil, nil, nil, nil
+    end
+]]
+-- The frame that takes what is let go on flyout `t` in a fight (`sheet`, F.Sheet) laid on its strip (`strip`). Over the
+-- whole strip of one shown for what is carried (`whole`), whose icons take no mouse; and a place past the strip's end
+-- while its icons are parted round a gap (`pgap`), where the last of them is then drawn. Of the open one, whose icons
+-- take what is let go on them, that place past its end alone, and nothing with no gap: what is let go past a
+-- flyout's end with no gap open is the bar's there, as out of a fight. `pbase`, `pspan`: where along the strip the
+-- frame begins, and how long it is.
+F.SHEET_LAY = [[
+    do
+        local way, long = owner:GetAttribute("mway" .. t), owner:GetAttribute("mlong" .. t) or 0
+        local step, tail = owner:GetAttribute("mstep" .. t) or 0, pgap ~= nil
+        if not (whole or tail) then
+            sheet:Hide()
+            psheet, plong, ptail = nil, nil, nil
+        else
+            pbase, pspan = long, step
+            if whole then
+                pbase, pspan = 0, long
+                if tail then pspan = long + step end
+            end
+            sheet:SetParent(strip)
+            sheet:ClearAllPoints()
+            if way == "UP" then
+                sheet:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, pbase)
+                sheet:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", 0, pbase)
+                sheet:SetHeight(pspan)
+            elseif way == "DOWN" then
+                sheet:SetPoint("TOPLEFT", strip, "TOPLEFT", 0, -pbase)
+                sheet:SetPoint("TOPRIGHT", strip, "TOPRIGHT", 0, -pbase)
+                sheet:SetHeight(pspan)
+            elseif way == "RIGHT" then
+                sheet:SetPoint("TOPLEFT", strip, "TOPLEFT", pbase, 0)
+                sheet:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", pbase, 0)
+                sheet:SetWidth(pspan)
+            else
+                sheet:SetPoint("TOPRIGHT", strip, "TOPRIGHT", -pbase, 0)
+                sheet:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", -pbase, 0)
+                sheet:SetWidth(pspan)
+            end
+            sheet:SetFrameLevel(strip:GetFrameLevel() + 40)
+            sheet:SetAttribute("fffly", t)
+            sheet:Show()
+            psheet, plong, ptail = t, long, tail
+        end
+    end
+]]
+-- How far along the strip of flyout `t` (`strip`) the mouse is, from its end by the button, as `far`: on the strip, or
+-- past its end on the frame laid there (F.SHEET_LAY); none off both.
+F.ALONG = [[
+    local far
+    do
+        local way, long = owner:GetAttribute("mway" .. t), owner:GetAttribute("mlong" .. t)
+        local x, y = strip:GetMousePosition()
+        local base, span = 0, long
+        if not (x and y) and psheet == t then
+            x, y = owner:GetFrameRef("sheet"):GetMousePosition()
+            base, span = pbase, pspan
+        end
+        if x and y and way and base and span then
+            local along = y
+            if way == "DOWN" then
+                along = 1 - y
+            elseif way == "RIGHT" then
+                along = x
+            elseif way == "LEFT" then
+                along = 1 - x
+            end
+            far = base + along * span
+        end
+    end
+]]
 -- the open one hides; every key goes back to its opener
 local SHUT = [[
     do
+]] .. F.UNPEEK .. [[
+        if psheet then
+            local sheet = owner:GetFrameRef("sheet")
+            if sheet then sheet:Hide() end
+            psheet = nil
+        end
         local open = owner:GetAttribute("open")
         if open then
             -- (one kept open, F.Pin, is this one only in the game's Quick Keybind Mode: it stays)
@@ -300,6 +409,14 @@ local SHOW = [[
         beats, beatMods = -1, nil
         beat:SetAttribute("statehidden", true)
         RegisterUnitWatch(beat)
+    end
+    -- in a fight the passes also keep the gap its icons part round for something carried over it (F.PEEK_BEAT)
+    if not beat and PlayerInCombat() and owner:GetAttribute("peeks") and RegisterUnitWatch then
+        local pass = owner:GetFrameRef("beat")
+        if pass then
+            pass:SetAttribute("statehidden", true)
+            RegisterUnitWatch(pass)
+        end
     end
     end
 ]]
@@ -794,10 +911,104 @@ F.SENSED = [[
         owner:CallMethod("Sensed")
     end
 ]]
+-- In a fight, something carried over a flyout: out of one the addon's own code opens the flyout at its plus, parts
+-- its icons where the cursor rests between two, and lights the one whose middle it is on (UI/Move.lua). In a fight
+-- that code may not show or move a guarded frame, and this code is told nothing of the cursor but at a drop. So:
+-- the mouse come onto the plus (the arrow's reach) shows the flyout with no key bound and its icons taking no mouse,
+-- under a frame that takes what is let go on it (F.PEEK, F.SHEET); the addon's code makes it seen only while
+-- something is carried (F.Peeked: how see-through a frame is, it may always set). At each of the game's passes, a
+-- fifth of a second apart, the place of the mouse along the strip is read: resting between two icons from one pass to
+-- the next, the gap is there (`pgap`). The icons' drawings part round it and the strip's drawing is a place longer,
+-- by the addon's code and only while something is carried (F.Gapped, UI/Move.lua): the guarded frames stay as they
+-- are, so with nothing carried nothing of this is seen. What is let go is placed by the same reading (F.WHERE). The
+-- open flyout is read the same way. Away from the strip and the plus for two passes, one shown so is put away.
+F.PEEK_BEAT = ([[
+    local tracking
+    do
+        local t = peek
+        if not t and PlayerInCombat() and owner:GetAttribute("peeks") then t = owner:GetAttribute("open") end
+        if t and (owner:GetAttribute("still" .. t) or not owner:GetAttribute("hostof" .. t)
+            or not PlayerInCombat()) then
+]] .. F.UNPEEK .. [[
+            t = nil
+        end
+        if t then
+            tracking = true
+            local strip = owner:GetFrameRef("menu" .. t)
+            local was = pgap
+]] .. F.ALONG .. [[
+            if not far then
+                pbetween = nil
+                if peek then
+                    if owner:GetFrameRef("grip" .. t):IsUnderMouse(true) then
+                        paway = 0
+                    else
+                        paway = (paway or 0) + 1
+                        if paway >= 2 then
+]] .. F.UNPEEK .. [[
+                            tracking = nil
+                        end
+                    end
+                end
+            elseif peek and not pleft and owner:GetFrameRef("grip" .. t):IsUnderMouse(true) then
+                -- on the plus it came by, till it first leaves it: nothing parts (let go there, it goes in by
+                -- the button)
+                paway, pbetween = 0, nil
+            else
+                paway, pleft = 0, true
+                local r = (far - %s) / %s
+                local n = owner:GetAttribute("count" .. t) or 0
+                local slots = n
+                if pgap then slots = n + 1 end
+                local s, part
+                if r >= slots then
+                    s, part = slots, 1
+                else
+                    if r < 0 then r = 0 end
+                    s = floor(r) + 1
+                    part = r - (s - 1)
+                end
+                -- the icon drawn at that place; none on the gap
+                local icon = s
+                if pgap then
+                    if s == pgap then icon = nil elseif s > pgap then icon = s - 1 end
+                end
+                if not icon then
+                    pbetween = nil
+                elseif owner:GetAttribute("locked" .. t) or (owner:GetAttribute("room" .. t) or 0) < 1
+                    or abs(part - 0.5) < %s then
+                    -- on an icon's middle (anywhere on it, of a flyout that takes no more): a gap further along closes
+                    pbetween = nil
+                    if pgap and pgap > icon then pgap = nil end
+                else
+                    local at = icon
+                    if part >= 0.5 then at = icon + 1 end
+                    if at == pgap then
+                        pbetween = nil
+                    elseif pbetween == at then
+                        pgap, pbetween = at, nil
+                    else
+                        pbetween = at
+                    end
+                end
+            end
+            if tracking then
+                if pgap ~= was then owner:CallMethod("Gapped", t, pgap or 0) end
+                -- the frame for what is let go follows the gap and the strip's length (F.SHEET_LAY)
+                local whole, sheet = peek ~= nil, owner:GetFrameRef("sheet")
+                local laid = psheet == t and ptail == (pgap ~= nil) and plong == owner:GetAttribute("mlong" .. t)
+                if sheet and not laid and (whole or pgap or psheet == t) then
+]] .. F.SHEET_LAY .. [[
+                end
+            end
+        end
+    end
+]]):format(tostring(Art.FIRST - Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
 -- Autoclose: an idle open flyout shuts after the root's "autoclose" time ("hoverclose" if opened by hover).
 -- Secure code has no clock: it counts state driver passes (0.2 s apart, SecureStateDriver.lua) in halves.
 F.BEAT = [[
     local owner = self
+]] .. F.PEEK_BEAT .. [[
     local open = owner:GetAttribute("open")
     local limit = open and owner:GetAttribute("autoclose" .. open)
     local soon = open and hovered == open and owner:GetAttribute("hoverclose")
@@ -806,7 +1017,7 @@ F.BEAT = [[
     if soon and (not limit or soon < limit) then limit = soon end
     if not open or not limit or owner:GetAttribute("binding") then
         beats = nil
-        if UnregisterUnitWatch then UnregisterUnitWatch(owner:GetFrameRef("beat")) end
+        if UnregisterUnitWatch and not tracking then UnregisterUnitWatch(owner:GetFrameRef("beat")) end
         return
     end
     local grip = owner:GetFrameRef("grip" .. open)
@@ -830,6 +1041,104 @@ F.BEAT = [[
 ]]
 -- the shut and the keys bound afresh, for the secure code of other files (Core/Order.lua)
 F.SHUT, F.BIND = SHUT, BIND
+-- The mouse come onto a flyout's arrow in a fight, whose reach takes in its plus: the flyout is shown for what may be
+-- carried (F.PEEK_BEAT tells the whole of it). Not one that is open or kept open, that stands around its button or
+-- fills itself, nor a locked one, but for one of its own icons lifted off it.
+F.PEEK = [[
+    do
+        local f = self:GetAttribute("ffindex")
+        if f and peek ~= f and PlayerInCombat() and owner:GetAttribute("peeks")
+            and owner:GetAttribute("hostof" .. f) and not owner:GetAttribute("still" .. f)
+            and not owner:GetAttribute("binding") and owner:GetAttribute("open") ~= f
+            and not owner:GetAttribute("up" .. f) then
+            local from = lifted and owner:GetFrameRef(lifted)
+            local sheet = owner:GetFrameRef("sheet")
+            if sheet and (not owner:GetAttribute("locked" .. f) or (from and from:GetAttribute("fffly") == f)) then
+]] .. F.UNPEEK .. [[
+                peek, paway = f, 0
+                local strip = owner:GetFrameRef("menu" .. f)
+                -- With a spell carried the game lifts its bars to the top layer, in a fight too (ActionBar.lua,
+                -- UpdateFrameStrata): the flyout goes over them, as the addon's own code puts it out of a fight
+                -- (Layer), and back at its putting away (F.UNPEEK).
+                local host = self:GetParent()
+                if host and host:GetFrameStrata() == "TOOLTIP" and owner:GetAttribute("mstrata" .. f) ~= "TOOLTIP" then
+                    strip:SetFrameStrata("TOOLTIP")
+                    strip:SetFrameLevel(8000)
+                    praised = true
+                end
+                for i = 1, owner:GetAttribute("count" .. f) or 0 do
+                    local name = owner:GetAttribute("at" .. f .. "_" .. i)
+                    local icon = name and owner:GetFrameRef(name)
+                    if icon then icon:EnableMouse(false) end
+                end
+                local t, whole = f, true
+]] .. F.SHEET_LAY .. [[
+                owner:CallMethod("Peeked", f)
+                strip:Show()
+                local pass = owner:GetFrameRef("beat")
+                if pass and RegisterUnitWatch then
+                    pass:SetAttribute("statehidden", true)
+                    RegisterUnitWatch(pass)
+                end
+            end
+        end
+    end
+]]
+-- What was let go goes into flyout `f`, which was shut: it is opened for it, to be seen there, as out of a fight.
+-- Not for one the flyout will not take.
+F.PEEK_OPEN = [[
+            do
+                local mark
+                if kind == "spell" then
+                    local _, spell = ...
+                    mark = "spell:" .. tostring(spell)
+                elseif kind == "item" or kind == "macro" then
+                    mark = kind .. ":" .. tostring(value)
+                end
+                local has = owner:GetAttribute("holds" .. f) or ";"
+                if mark and not owner:GetAttribute("locked" .. f) and not strfind(has, ";" .. mark .. ";", 1, true) then
+                    local mine = f
+                    armed, held, picked, own = nil, nil, nil, nil
+]] .. SHUT .. SHOW .. BIND .. [[
+                end
+            end
+]]
+-- Let go on an icon or on the strip of flyout `f` (LAND, after F.WHERE has read where): the gap is closed, and one
+-- shown for it alone is opened.
+F.PEEK_LAND = [[
+    do
+        -- let go on the frame over the strip with no reading of where (a measure the game keeps to itself): by the
+        -- button, as on the plus
+        if not self:GetAttribute("ffspot") then
+            local name = owner:GetAttribute("at" .. f .. "_1")
+            local first = name and owner:GetFrameRef(name)
+            if first then self, part, middle = first, 0, false end
+        end
+        local shut = peek == f
+        if shut or pgap then
+]] .. F.UNPEEK .. [[
+        end
+        if shut then
+]] .. F.PEEK_OPEN .. [[
+        end
+    end
+]]
+-- Let go on the plus of flyout `f` (its arrow, or the frame over it): into the gap where its icons have parted, else
+-- by the button (`to`); and the flyout is opened for it, as out of a fight.
+F.PEEK_PLUS = [[
+    do
+        if pgap and (peek == f or owner:GetAttribute("open") == f) then to = pgap end
+        local shut = owner:GetAttribute("peeks") and owner:GetAttribute("open") ~= f
+            and not owner:GetAttribute("up" .. f) and not owner:GetAttribute("still" .. f)
+            and (owner:GetAttribute("room" .. f) or 0) >= 1
+        if peek or pgap then
+]] .. F.UNPEEK .. [[
+        end
+        if shut then
+]] .. F.PEEK_OPEN .. [[
+        end
+    end
+]]
 -- With "Open a flyout on mouseover" on, the mouse moved onto a flyout's bar button or its arrow opens the flyout, as
 -- a click there does, and shuts any other that is open. A player's ask (issue 2): "a nice to have would be to have
 -- the option to open the flyout on mouseover as well."
@@ -1304,7 +1613,7 @@ F.CREATE = [[
     if had then
         local f = had
         local to, part, landLifted, landAt = 1, nil, nil, nil
-]] .. ADD .. [[
+]] .. F.PEEK_PLUS .. ADD .. [[
     end
     local slot = owner:GetAttribute("slot-" .. name)
     local lkind, lid
@@ -1450,36 +1759,59 @@ F.WHERE = ([[
     local part
     do
         local way = owner:GetAttribute("mway" .. f)
-        local x, y = self:GetMousePosition()
-        local onIcon = x and y
-        if not onIcon then
-            local strip = owner:GetFrameRef("menu" .. f)
-            if strip then x, y = strip:GetMousePosition() end
-        end
-        if x and y and way then
-            local along = y
-            if way == "DOWN" then
-                along = 1 - y
-            elseif way == "RIGHT" then
-                along = x
-            elseif way == "LEFT" then
-                along = 1 - x
+        local strip, t = owner:GetFrameRef("menu" .. f), f
+        local far
+        if strip and way and not owner:GetAttribute("still" .. f) then
+            do
+]] .. F.ALONG:gsub("local far\n", "") .. [[
             end
-            if onIcon then
-                part = (along * %s + %s) / %s
+        end
+        if far then
+            -- By the place along the strip as the flyout is drawn: with its icons parted round a gap (F.PEEK_BEAT), the
+            -- icon drawn there, and on the gap, in before the icon past it. The icon so found is the one let go on.
+            local r = (far - %s) / %s
+            local gap = pgap
+            if gap and peek ~= f and owner:GetAttribute("open") ~= f then gap = nil end
+            local n = owner:GetAttribute("count" .. f) or 0
+            local slots, s = n, nil
+            if gap then slots = n + 1 end
+            if r >= slots then
+                s, part = slots, 1
             else
-                local long = owner:GetAttribute("mlong" .. f)
-                if long then
-                    local places = (along * long - %s) / %s
-                    part = 1
-                    if places < (self:GetAttribute("ffspot") or 1) - 0.5 then part = 0 end
+                if r < 0 then r = 0 end
+                s = floor(r) + 1
+                part = r - (s - 1)
+            end
+            local at = s
+            if gap then
+                if s == gap then
+                    if gap <= n then at, part = gap, 0 else at, part = n, 1 end
+                elseif s > gap then
+                    at = s - 1
                 end
+            end
+            local name = at >= 1 and owner:GetAttribute("at" .. f .. "_" .. at)
+            local onto = name and owner:GetFrameRef(name)
+            if onto then self = onto else part = nil end
+        elseif way then
+            -- an icon that stands around its button: by where on the icon itself
+            local x, y = self:GetMousePosition()
+            if x and y then
+                local along = y
+                if way == "DOWN" then
+                    along = 1 - y
+                elseif way == "RIGHT" then
+                    along = x
+                elseif way == "LEFT" then
+                    along = 1 - x
+                end
+                part = (along * %s + %s) / %s
             end
         end
     end
     local middle = part ~= nil and abs(part - 0.5) < %s
-]]):format(tostring(Art.ICON), tostring(Art.NEXT / 2), tostring(Art.ICON + Art.NEXT),
-    tostring(Art.FIRST - Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
+]]):format(tostring(Art.FIRST - Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(Art.ICON),
+    tostring(Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
 local LAND = [[
     if not (kind and PlayerInCombat()) then return end
     -- The release of a press that set down on this icon what was carried (LIFT, below): what that left on the
@@ -1517,7 +1849,7 @@ local LAND = [[
         end
     end
     if not f then return end
-]] .. F.WHERE .. [[
+]] .. F.WHERE .. F.PEEK_LAND .. [[
     local spot = self:GetAttribute("ffspot")
     if not moving then
         -- on the rim, in a flyout with room whose icons stand in a line: in beside this icon
@@ -1574,6 +1906,11 @@ LIFT = [[
 ]] .. LAND .. [[
     end
 ]] .. LIFT
+-- What is let go on the flyout shown for it in a fight lands on the frame laid over its strip (F.PEEK): placed as
+-- what is let go on an icon of an open flyout is, by where along the strip.
+F.SHEET = [[
+    if not (peek or psheet) then return false end
+]] .. LAND
 -- A pick key acts on its press and shuts on its release, unless the
 -- flyout's key is still held. The mouse acts on its release, as on the
 -- game's own flyouts: its press may be the start of a move, and a press
@@ -1748,7 +2085,7 @@ end
 local function Arrow(unit, art)
     unit.art = art or unit.art or "arrow"
     local turn = Art.TURN[unit.side or unit.way or "UP"].arrow
-    if unit.menu:IsShown() then turn = (turn + 180) % 360 end
+    if F.Seen(unit) then turn = (turn + 180) % 360 end
     unit.turn = turn
     -- as much larger as its button is now than when it was laid
     local grown = unit.grown or 1
@@ -1756,7 +2093,7 @@ local function Arrow(unit, art)
     -- the game draws it 2 closer while open. In a fight too: the arrow is a drawing, and no frame.
     local side, host = Art.SIDES[unit.side or unit.way or "UP"], unit.host
     if host then
-        local out = (unit.menu:IsShown() and ARROW_OPEN or ARROW_OUT) * grown
+        local out = (F.Seen(unit) and ARROW_OPEN or ARROW_OUT) * grown
         unit.arrow:ClearAllPoints()
         unit.arrow:SetPoint(side.to, host, side.to, side.x * out, side.y * out)
     end
@@ -1815,6 +2152,8 @@ local function EntryTip(self)
     -- something carried onto an icon of the open flyout: the preview of adding it begins (UI/Move.lua)
     local move = ns.Move
     if move and GetCursorInfo() and move.EnterOpen(self) then return end
+    -- (in a fight the same, where the secure code does what that preview does: F.PEEK_BEAT)
+    if InCombatLockdown() and GetCursorInfo() then return end
     -- No tooltip while an icon is moved, carried or added: it covers the icons aimed at.
     if move and (move.Moving() or move.Carried() or move.Preview()) then return end
     -- while keys are being set, a hover says how instead
@@ -2024,6 +2363,8 @@ local function Build()
     root.Created = function(_, ...) xpcall(F.Created, geterrorhandler(), ...) end
     root.Uncaught = function(_, ...) xpcall(F.Uncaught, geterrorhandler(), ...) end
     root.Refused = function(_, ...) xpcall(F.Refused, geterrorhandler(), ...) end
+    root.Peeked = function(_, ...) xpcall(F.Peeked, geterrorhandler(), ...) end
+    root.Gapped = function(_, ...) xpcall(F.Gapped, geterrorhandler(), ...) end
     root.Swapped = function(_, ...) xpcall(F.Swapped, geterrorhandler(), ...) end
     root.Paged = function(_, ...) xpcall(F.Paged, geterrorhandler(), ...) end
     root.Pressed = function(_, name, kind) Tell("pressed", name, kind) end
@@ -2694,12 +3035,17 @@ local function EntryButton(unit, i)
     entry:HookScript("OnMouseDown", function(self, button)
         if ns.Keys then ns.Keys.Mouse(self, button) end
     end)
+    -- All it draws hangs on this piece of it, never on the button itself: in a fight the addon's own code may not
+    -- move the guarded button, and moves this (F.Nudge).
+    entry.spot = entry:CreateTexture(nil, "BACKGROUND", nil, -8)
+    entry.spot:SetAllPoints()
+    local spot = entry.spot
     -- the game's dark slot, seen at the icon's cut corners
     entry.back = entry:CreateTexture(nil, "BACKGROUND", nil, -1)
     entry.back:SetAtlas(Art.NAMES.back)
-    entry.back:SetAllPoints()
+    entry.back:SetAllPoints(spot)
     entry.icon = entry:CreateTexture(nil, "BACKGROUND")
-    entry.icon:SetAllPoints()
+    entry.icon:SetAllPoints(spot)
     Art.Dress(entry, entry.icon)
     entry:SetNormalAtlas(Art.NAMES.frame)
     entry:SetPushedAtlas(Art.NAMES.frameDown)
@@ -2707,22 +3053,22 @@ local function EntryButton(unit, i)
     -- sized as the game's small flyout button sizes them
     for _, art in ipairs({ entry:GetNormalTexture(), entry:GetPushedTexture() }) do
         art:ClearAllPoints()
-        art:SetPoint("TOPLEFT")
+        art:SetPoint("TOPLEFT", spot, "TOPLEFT")
         art:SetSize(Art.FRAME, Art.FRAME)
     end
     local over = entry:GetHighlightTexture()
     over:ClearAllPoints()
-    over:SetPoint("TOPLEFT")
+    over:SetPoint("TOPLEFT", spot, "TOPLEFT")
     over:SetSize(Art.OVER_W, Art.OVER_H)
     -- one label, where the game puts a small button's key: the key, or the pad's symbol
     entry.key = entry:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmallGray")
-    entry.key:SetPoint("TOPRIGHT", Art.KEY_X, Art.KEY_Y)
+    entry.key:SetPoint("TOPRIGHT", spot, "TOPRIGHT", Art.KEY_X, Art.KEY_Y)
     entry.key:SetJustifyH("RIGHT")
     -- the font's own gray is darker than the one the game's bars show a key in
     if ACTIONBAR_HOTKEY_FONT_COLOR then entry.key:SetVertexColor(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB()) end
     -- how many there are, in the game's own font for it and the corner its small buttons use
     entry.count = entry:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-    entry.count:SetPoint("BOTTOMRIGHT")
+    entry.count:SetPoint("BOTTOMRIGHT", spot, "BOTTOMRIGHT")
     entry.count:SetJustifyH("RIGHT")
     -- the game's small button sweep, at the icon's own level
     local cool = CreateFrame("Cooldown", nil, entry, "CooldownFrameTemplate")
@@ -2797,7 +3143,7 @@ local function Unit(f)
     opener:SetAttribute("ffindex", f)
     root:WrapScript(opener, "OnClick", OPENER_WRAP)
     -- the mouse moved onto the arrow opens the flyout, with "Open a flyout on mouseover" on
-    root:WrapScript(opener, "OnEnter", F.HOVER)
+    root:WrapScript(opener, "OnEnter", F.PEEK .. F.HOVER)
     root:WrapScript(opener, "OnHide", F.BAR_HID)
     root:WrapScript(opener, "OnShow", F.BAR_SHOWN)
     -- in a fight what is dropped on the arrow is added to the flyout
@@ -2807,7 +3153,7 @@ local function Unit(f)
         local to, part = 1, nil
         -- (no icon was let go on here: LAND keeps these)
         local landLifted, landAt = nil, nil
-    ]] .. ADD)
+    ]] .. F.PEEK_PLUS .. ADD)
     root:SetAttribute("opener" .. f, OPENER .. f)
     opener:SetScript("PostClick", function(_, button, down)
         Tell("opener", unit, button, down)
@@ -2886,7 +3232,7 @@ local function Unit(f)
     end)
     opener:HookScript("OnLeave", function()
         Arrow(unit, Look())
-        unit.glow:SetShown(menu:IsShown())
+        unit.glow:SetShown(F.Seen(unit))
     end)
     opener:HookScript("OnMouseDown", function()
         pressed = true
@@ -2903,27 +3249,40 @@ local function Unit(f)
 
     -- These run inside the secure Show and Hide. An error here would stop
     -- the keys being bound, so the drawing runs guarded and is still reported.
-    menu:HookScript("OnShow", function()
-        -- (one kept open beside others is not the open one)
-        if root:GetAttribute("open") == f then open = unit end
-        quiet = math.max(quiet, GetTime() + 0.5)
-        xpcall(function()
-            Arrow(unit, Look())
+    -- what is drawn as it comes into sight and as it goes out of it: at its showing and hiding, and for one shown
+    -- in a fight for what may be carried, as something is picked up or let go of (F.PeekCarry)
+    unit.Draw = function(on)
+        Arrow(unit, Look())
+        if on then
             unit.glow:Show()
             -- keys or pad symbols, as the game's bars show right now
             Labels(unit)
             State(unit)
             F.IconPictures(unit)
             Tell("open", unit)
-        end, geterrorhandler())
+        else
+            unit.glow:SetShown(opener:IsMouseOver())
+            Tell("shut", unit)
+        end
+    end
+    menu:HookScript("OnShow", function()
+        -- shown in a fight for what may be carried, with nothing carried: unseen, and nothing drawn (F.Peeked)
+        if unit.veiled then return end
+        -- (one kept open beside others is not the open one)
+        if root:GetAttribute("open") == f then open = unit end
+        quiet = math.max(quiet, GetTime() + 0.5)
+        xpcall(unit.Draw, geterrorhandler(), true)
     end)
     menu:HookScript("OnHide", function()
+        if unit.veiled then
+            unit.veiled = nil
+            menu:SetAlpha(1)
+            return
+        end
         if open == unit then open = nil end
         quiet = math.max(quiet, GetTime() + 0.5)
         xpcall(function()
-            Arrow(unit, Look())
-            unit.glow:SetShown(opener:IsMouseOver())
-            Tell("shut", unit)
+            unit.Draw(false)
             -- out of a fight the two mouse buttons are never taken for a press on the world
             F.AwayRest()
         end, geterrorhandler())
@@ -3783,10 +4142,13 @@ function F.Respell()
     end
 end
 
+-- A flyout on screen and seen: not one shown in a fight for what may be carried over its plus while nothing is
+-- (F.Peeked).
+function F.Seen(unit) return unit.menu:IsShown() and not unit.veiled end
 -- each flyout on screen: the open one, and those kept open beside it (F.Pin)
 function F.Each(fn)
     for f = 1, used do
-        if units[f].menu:IsShown() then fn(units[f]) end
+        if F.Seen(units[f]) then fn(units[f]) end
     end
 end
 function F.Showing()
@@ -3861,6 +4223,17 @@ function F.Put(unit, frame, out)
     frame:ClearAllPoints()
     frame:SetPoint(side.point, unit.menu, side.point, side.x * out, side.y * out)
 end
+-- An icon's drawing that far along its flyout from the icon itself (0: on it). The guarded button stays where it
+-- is: in a fight the addon's own code may move only what it draws.
+function F.Nudge(unit, frame, by)
+    if (frame.nudged or 0) == by then return end
+    frame.nudged = by
+    local side = Art.SIDES[unit.way]
+    local x, y = side.x * by, side.y * by
+    frame.spot:ClearAllPoints()
+    frame.spot:SetPoint("TOPLEFT", frame, "TOPLEFT", x, y)
+    frame.spot:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", x, y)
+end
 -- icon i in its place: along the strip, or on its spot around the button
 function F.Seat(unit, frame, i)
     if not unit.radial then return F.Put(unit, frame, F.Slot(i)) end
@@ -3934,8 +4307,12 @@ local function Layer(unit)
         end
         tops[strata] = top
     end
+    local level = math.max(top, host:GetFrameLevel()) + OVER_BARS
     menu:SetFrameStrata(strata)
-    menu:SetFrameLevel(math.max(top, host:GetFrameLevel()) + OVER_BARS)
+    menu:SetFrameLevel(level)
+    -- (kept for the secure code, which lifts a flyout shown in a fight over bars the game has lifted: F.PEEK)
+    root:SetAttribute("mstrata" .. unit.index, strata)
+    root:SetAttribute("mlevel" .. unit.index, level)
 end
 local function Layers()
     F.tops = {}
@@ -4846,6 +5223,128 @@ do
         F.Apply()
         return true
     end
+
+    -- The frame laid over a flyout shown in a fight for what may be carried (F.PEEK): it takes what is let go on the
+    -- strip, and lets a click and the mouse's movement through. Made once, out of a fight.
+    function F.Sheet()
+        if F.sheet ~= nil or InCombatLockdown() or not root then return F.sheet or nil end
+        F.sheet = false
+        if not Can() then return nil end
+        local made, frame = pcall(CreateFrame, "Frame", "FallensFlyoutsSheet", UIParent, "SecureFrameTemplate")
+        if not made or not frame then return nil end
+        frame:Hide()
+        frame:EnableMouse(true)
+        frame:SetMouseMotionEnabled(false)
+        frame:SetPropagateMouseClicks(true)
+        if not pcall(root.WrapScript, root, frame, "OnReceiveDrag", F.SHEET) then return nil end
+        root:SetFrameRef("sheet", frame)
+        F.sheet = frame
+        return frame
+    end
+    -- something a flyout takes is on the cursor
+    local function Carries()
+        local kind = GetCursorInfo()
+        return kind == "spell" or kind == "item" or kind == "macro" or (kind ~= nil and Bars.Kinds[kind] ~= nil)
+    end
+    F.gaps = {}
+    -- Under the frame that takes what is let go on a flyout shown so and seen, over the bars it stands on: a click
+    -- there with something carried is not the bar's to take. (At a click the secure code is told nothing of the
+    -- cursor, so it cannot put it in the flyout; let go there by a drag, it goes in.)
+    local function Eater(unit, on)
+        local eater = F.eater
+        if not on then
+            if eater then eater:Hide() end
+            return
+        end
+        if not eater then
+            eater = CreateFrame("Frame", nil, UIParent)
+            eater:Hide()
+            eater:EnableMouse(true)
+            eater:SetScript("OnMouseUp", function() ns.Warn(TEXT.dragIn) end)
+            F.eater = eater
+        end
+        eater:SetFrameStrata(unit.menu:GetFrameStrata())
+        eater:SetFrameLevel(unit.menu:GetFrameLevel() + 30)
+        eater:ClearAllPoints()
+        eater:SetAllPoints(unit.menu)
+        eater:Show()
+    end
+    -- The secure code showed flyout `f` for what may be carried over its plus, before the strip is shown (0: it put
+    -- that one away, after the strip is hidden). Seen only while something is carried: how see-through a frame is,
+    -- addon code may set in a fight.
+    function F.Peeked(f)
+        local was = F.peeked and units[F.peeked]
+        if f == 0 then
+            F.peeked = nil
+            Eater(nil, false)
+            if was then Tell("peek", was, false) end
+            return
+        end
+        local unit = units[f]
+        if not unit then return end
+        F.peeked = f
+        unit.veiled = not Carries() or nil
+        unit.menu:SetAlpha(unit.veiled and 0 or 1)
+        Eater(unit, not unit.veiled)
+        Tell("peek", unit, true)
+    end
+    -- Something was picked up or let go of while one is shown so: into sight, or out of it.
+    function F.PeekCarry()
+        local unit = F.peeked and units[F.peeked]
+        if not unit or not unit.menu:IsShown() then return end
+        local carried = Carries()
+        if carried and unit.veiled then
+            unit.veiled = nil
+            unit.menu:SetAlpha(1)
+            Eater(unit, true)
+            xpcall(unit.Draw, geterrorhandler(), true)
+        elseif not carried and not unit.veiled then
+            unit.veiled = true
+            unit.menu:SetAlpha(0)
+            Eater(unit, false)
+            xpcall(unit.Draw, geterrorhandler(), false)
+        end
+    end
+    -- The gap the icons of flyout `f` part round, as the secure code keeps it (0: none). The addon draws it
+    -- (UI/Move.lua).
+    -- `atOnce`: closed for the flyout being put away or changed, which is about to stand as it will
+    function F.Gapped(f, gap, atOnce)
+        if gap == 0 then gap = nil end
+        F.gaps[f] = gap
+        if units[f] then Tell("gap", units[f], gap, atOnce) end
+    end
+    function F.Gap(unit) return F.gaps[unit.index] end
+    -- The fight over: whatever of this the secure code still holds is put away, and nothing is left unseen.
+    function F.PeekRest()
+        if InCombatLockdown() or not root then return end
+        if F.sheet then
+            root:Execute("local owner = self\n" .. F.UNPEEK .. "\nself:GetFrameRef('sheet'):Hide() psheet = nil")
+        end
+        for f = 1, #units do
+            local unit = units[f]
+            if unit.veiled then
+                unit.veiled = nil
+                unit.menu:SetAlpha(1)
+            end
+            if F.gaps[f] then F.Gapped(f, 0) end
+        end
+        if F.peeked then F.Peeked(0) end
+        Eater(nil, false)
+    end
+    -- A flyout open as a fight begins: the game's passes are asked for, for the gap (F.PEEK_BEAT).
+    function F.PeekArm()
+        if InCombatLockdown() or not (root and F.beat and root:GetAttribute("peeks") and root:GetAttribute("open")) then
+            return
+        end
+        F.beat:SetAttribute("statehidden", true)
+        RegisterUnitWatch(F.beat)
+    end
+    -- the strip's drawing that much longer at its far end (0: as long as the strip): the guarded frame stays as it is
+    function F.Stretch(unit, by)
+        if (unit.stretched or 0) == by then return end
+        unit.stretched = by
+        Art.Stretch(unit.strip, unit.menu, unit.way, by)
+    end
     -- for the dev log: a drop that reached the frame and made nothing, and why
     function F.Uncaught(name, why)
         ns.Log(("in a fight a drop on the plus of %s made no flyout: %s"):format(tostring(name), tostring(why)))
@@ -5001,6 +5500,8 @@ function F.Apply()
         end
     end
     F.Spares(used)
+    -- (a flyout shown in a fight for what is carried over its plus: with the making of them)
+    root:SetAttribute("peeks", F.makes and F.Sheet() and true or nil)
     F.tops = nil
     -- what this laying out read of the macros its flyouts hold: the game's next word that macros changed is
     -- held against it (MacrosChanged)
@@ -5980,7 +6481,8 @@ do
         if InCombatLockdown() or not root then return end
         local hover = F.AnyOn(F.Hover)
         -- a flyout opened by the mouse (F.HOVER) is counted on it too
-        if (F.AnyOn(F.CloseAfter) or hover) and not beat then
+        -- (and for the gap a flyout's icons part round in a fight, F.PEEK_BEAT)
+        if (F.AnyOn(F.CloseAfter) or hover or F.makes) and not beat then
             beat = CreateFrame("Frame", "FallensFlyoutsBeat", UIParent, "SecureHandlerAttributeTemplate")
             beat:SetSize(1, 1)
             beat:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -8, 8)
@@ -5993,6 +6495,7 @@ do
             ]])
             root:SetAttribute("ffbeat", F.BEAT)
             root:SetFrameRef("beat", beat)
+            F.beat = beat
             root.Timed = function() Tell("timed") end
         end
         root:SetAttribute("hoverclose", hover and beat and F.HOVER_LEFT * 10 or nil)
@@ -6740,7 +7243,7 @@ do
         for f = 1, used do
             local unit = units[f]
             if unit.flyout and unit.host and unit.host:IsVisible() and (unit.host:IsMouseOver()
-                or unit.opener:IsMouseOver() or (unit.menu:IsShown() and unit.menu:IsMouseOver())) then
+                or unit.opener:IsMouseOver() or (F.Seen(unit) and unit.menu:IsMouseOver())) then
                 over = unit
                 break
             end
@@ -8815,6 +9318,7 @@ events:SetScript("OnEvent", function(_, event, on)
         if next(inHand) then C_Timer.After(LET_GO, LetGo) end
     elseif event == "PLAYER_REGEN_ENABLED" then
         F.CatchRest()
+        F.PeekRest()
         if pending then F.Settle() end
         CastSettings()
         if F.respell then F.Respell() end
@@ -8831,6 +9335,7 @@ events:SetScript("OnEvent", function(_, event, on)
         F.Follow()
         -- and the frames that take what is let go on a plain button's plus
         F.CatchArm()
+        F.PeekArm()
         -- a flyout open as the fight begins has the two mouse buttons taken for a press on the world
         F.AwayFight(true)
     elseif event == "PLAYER_ENTERING_WORLD" then

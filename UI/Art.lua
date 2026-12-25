@@ -84,16 +84,19 @@ end
 -- a 36 button, centered and added on.
 A.WORN, A.WORN_FILE, A.WORN_COLOR = "UI-HUD-ActionBar-IconFrame-Border", "Interface\\Buttons\\UI-ActionButton-Border",
     { 0, 1, 0, 0.5 }
+-- What an icon's drawing hangs on: a piece of its own where it has one, which the addon's code may move in a fight
+-- when it may not move the guarded button (F.Nudge); else the frame itself.
+function A.Base(owner) return owner.spot or owner end
 function A.Worn(frame)
-    local worn = frame:CreateTexture(nil, "OVERLAY")
+    local worn, base = frame:CreateTexture(nil, "OVERLAY"), A.Base(frame)
     if A.Known(A.WORN) then
         worn:SetAtlas(A.WORN)
-        worn:SetPoint("TOPLEFT")
+        worn:SetPoint("TOPLEFT", base, "TOPLEFT")
         worn:SetSize(A.OVER_W, A.OVER_H)
     else
         worn:SetTexture(A.WORN_FILE)
         worn:SetBlendMode("ADD")
-        worn:SetPoint("CENTER")
+        worn:SetPoint("CENTER", base, "CENTER")
         worn:SetSize(A.ICON * 62 / 36, A.ICON * 62 / 36)
     end
     worn:SetVertexColor(unpack(A.WORN_COLOR))
@@ -166,6 +169,13 @@ function A.LayStrip(strip, frame, way, capped)
     for _, piece in ipairs({ strip.first, strip.last, mid }) do
         if upright then piece:SetWidth(A.STRIP) else piece:SetHeight(A.STRIP) end
     end
+end
+
+-- A laid strip's far end drawn that much further out (0: at the frame's own end): the drawing alone is longer.
+function A.Stretch(strip, frame, way, by)
+    local side = A.SIDES[way]
+    strip.last:ClearAllPoints()
+    strip.last:SetPoint(side.to, frame, side.to, side.x * by, side.y * by)
 end
 
 -- A round plate with a rim, behind icons that stand around a button: two of the game's discs, the
@@ -371,6 +381,7 @@ function A.EntryLook(entry, classic)
     classic = classic == true
     if entry.classicLook == classic then return end
     entry.classicLook = classic
+    local base = A.Base(entry)
     if classic then
         entry:SetNormalTexture(CLASSIC.normal)
         entry:SetPushedTexture(CLASSIC.pushed)
@@ -378,12 +389,12 @@ function A.EntryLook(entry, classic)
         local size = A.ICON * CLASSIC_FRAME
         for _, art in ipairs({ entry:GetNormalTexture(), entry:GetPushedTexture() }) do
             art:ClearAllPoints()
-            art:SetPoint("CENTER")
+            art:SetPoint("CENTER", base, "CENTER")
             art:SetSize(size, size)
         end
         local lit = entry:GetHighlightTexture()
         lit:ClearAllPoints()
-        lit:SetAllPoints()
+        lit:SetAllPoints(base)
         return
     end
     entry:SetNormalAtlas(NAMES.frame)
@@ -391,12 +402,12 @@ function A.EntryLook(entry, classic)
     entry:SetHighlightAtlas(NAMES.frameOver)
     for _, art in ipairs({ entry:GetNormalTexture(), entry:GetPushedTexture() }) do
         art:ClearAllPoints()
-        art:SetPoint("TOPLEFT")
+        art:SetPoint("TOPLEFT", base, "TOPLEFT")
         art:SetSize(A.FRAME, A.FRAME)
     end
     local over = entry:GetHighlightTexture()
     over:ClearAllPoints()
-    over:SetPoint("TOPLEFT")
+    over:SetPoint("TOPLEFT", base, "TOPLEFT")
     over:SetSize(A.OVER_W, A.OVER_H)
 end
 -- A mark for a button whose flyout opens around it: four small gold dots in a cross, as the pad's
@@ -513,25 +524,26 @@ function A.Shape(entry, file, cut, wide, low, high)
     entry.shape, entry.shapeCut, entry.shapeWide, entry.shapeLow, entry.shapeHigh = file, cut, wide, low, high
     local icon, back, cool = entry.icon, entry.back, entry.cooldown
     local game, lit, down = ShapeArt(entry)
+    local base = A.Base(entry)
     if not entry.shapeOuter then
         if not file then return end
         entry.shapeOuter, entry.shapeInner = entry:CreateMaskTexture(), entry:CreateMaskTexture()
-        entry.shapeOuter:SetPoint("CENTER", entry)
-        entry.shapeInner:SetPoint("CENTER", entry)
+        entry.shapeOuter:SetPoint("CENTER", base)
+        entry.shapeInner:SetPoint("CENTER", base)
     end
     local outer, inner = entry.shapeOuter, entry.shapeInner
     if not file then
         icon:RemoveMaskTexture(inner)
         icon:AddMaskTexture(entry.gameMask)
         icon:ClearAllPoints()
-        icon:SetAllPoints()
+        icon:SetAllPoints(base)
         icon:SetTexCoord(0, 1, 0, 1)
         for _, art in ipairs(game) do art:SetAlpha(1) end
         if back then
             back:RemoveMaskTexture(outer)
             back:SetAtlas(NAMES.back)
             back:ClearAllPoints()
-            back:SetAllPoints()
+            back:SetAllPoints(base)
         end
         if down then
             lit:RemoveMaskTexture(outer)
@@ -552,12 +564,12 @@ function A.Shape(entry, file, cut, wide, low, high)
     outer:SetSize(cut, cut)
     inner:SetSize(cut - SHAPE_EDGE, cut - SHAPE_EDGE)
     icon:ClearAllPoints()
-    icon:SetPoint("CENTER", entry)
+    icon:SetPoint("CENTER", base)
     icon:SetSize(wide, wide)
     icon:SetTexCoord(low, high, low, high)
     if back then
         back:ClearAllPoints()
-        back:SetPoint("CENTER", entry)
+        back:SetPoint("CENTER", base)
         back:SetSize(cut, cut)
     end
     if cool then
@@ -579,7 +591,7 @@ function A.Shape(entry, file, cut, wide, low, high)
         down:SetColorTexture(0, 0, 0, SHAPE_DOWN)
         for _, art in ipairs({ lit, down }) do
             art:ClearAllPoints()
-            art:SetPoint("CENTER", entry)
+            art:SetPoint("CENTER", base)
             art:SetSize(cut, cut)
             art:AddMaskTexture(outer)
         end

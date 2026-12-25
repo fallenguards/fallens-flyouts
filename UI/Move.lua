@@ -726,6 +726,149 @@ function M.EnterOpen(frame)
     return true
 end
 
+-- In a fight: something carried over a flyout. The secure code shows the flyout at its plus and keeps the gap
+-- (Core/Flyouts.lua, F.PEEK_BEAT); here what the preview above draws out of a fight is drawn. The icons' drawings
+-- part round the gap, sliding as there, and the icon whose middle the cursor is on is lit, to be replaced. The
+-- guarded buttons stay where they are: what is let go is placed by the secure code, by the same reading.
+local fightDriver
+-- The place along the strip a screen point is at, as Along above gives it: on the strip, or within a place past its
+-- far end, where the secure code has a frame for what is let go (F.SHEET_LAY). None beside the strip.
+local function FightAlong(unit, x, y)
+    local menu, past = unit.menu, Art.ICON + Art.NEXT
+    local left, right, top, bottom = menu:GetLeft(), menu:GetRight(), menu:GetTop(), menu:GetBottom()
+    if not (left and right and top and bottom) then return nil end
+    local s = menu:GetEffectiveScale()
+    x, y = x / s, y / s
+    local way = unit.way
+    local l, r, t, b = left, right, top, bottom
+    if way == "UP" then
+        t = t + past
+    elseif way == "DOWN" then
+        b = b - past
+    elseif way == "RIGHT" then
+        r = r + past
+    else
+        l = l - past
+    end
+    if x < l or x > r or y < b or y > t then return nil end
+    local along = y - bottom
+    if way == "DOWN" then
+        along = top - y
+    elseif way == "RIGHT" then
+        along = x - left
+    elseif way == "LEFT" then
+        along = right - x
+    end
+    return (along - Art.FIRST + Art.NEXT / 2) / (Art.ICON + Art.NEXT)
+end
+-- every icon's drawing back on its button, and lit by the mouse alone; the strip's drawing as long as the strip
+local function FightStill(unit)
+    F.Stretch(unit, 0)
+    for _, frame in ipairs(unit.entries) do
+        frame.nudge = nil
+        F.Nudge(unit, frame, 0)
+        if frame.fightLit ~= nil then
+            frame.fightLit = nil
+            frame:UnlockHighlight()
+            local over = frame:GetHighlightTexture()
+            if over then over:SetAlpha(1) end
+        end
+    end
+    unit.fightDrawn = nil
+end
+local function FightLay(unit, x, y, elapsed)
+    local flyout = unit.flyout
+    local gap, n = F.Gap(unit), #flyout.entries
+    -- the icon whose middle the cursor is on (any part of it, of a flyout that takes no more): by the place along
+    -- the strip as it is drawn, as the secure code reads it at a drop (F.WHERE). A measure the game keeps from
+    -- addon code in a fight lights none.
+    local target
+    local read, r = pcall(FightAlong, unit, x, y)
+    if read and type(r) == "number" and not F.Locked(flyout) then
+        local slots = n + (gap and 1 or 0)
+        local s, part
+        if r >= slots then
+            s, part = slots, 1
+        else
+            r = math.max(0, r)
+            s = math.floor(r) + 1
+            part = r - (s - 1)
+        end
+        local icon = s
+        if gap then
+            if s == gap then icon = nil elseif s > gap then icon = s - 1 end
+        end
+        if icon and (#F.Full(flyout) >= F.MAX or math.abs(part - 0.5) < INNER) then target = icon end
+    end
+    local step, whole, sliding = math.min(1, (elapsed or 1) * SLIDE), Art.ICON + Art.NEXT, false
+    for j, frame in ipairs(unit.entries) do
+        if flyout.entries[j] then
+            local want = (gap and j >= gap) and whole or 0
+            local now = frame.nudge or 0
+            if now ~= want then
+                now = now + (want - now) * step
+                if math.abs(want - now) < NEAR then now = want end
+                frame.nudge = now
+                F.Nudge(unit, frame, now)
+                if now ~= want then sliding = true end
+            end
+            local lit = j == target
+            if frame.fightLit ~= lit then
+                frame.fightLit = lit
+                if lit then frame:LockHighlight() else frame:UnlockHighlight() end
+                -- (not lit by the mouse being on the button itself, which may be drawn a place further out)
+                local over = frame:GetHighlightTexture()
+                if over then over:SetAlpha(lit and 1 or 0) end
+            end
+        end
+    end
+    -- The strip is drawn a place longer while there is a gap: at once as one opens, and as long as it was again once
+    -- the icons have closed up over one, as out of a fight (Lay).
+    if gap then F.Stretch(unit, whole) elseif not sliding then F.Stretch(unit, 0) end
+    unit.fightDrawn = true
+end
+local function FightTick(_, elapsed)
+    if not InCombatLockdown() or not GetCursorInfo() then return M.Fight(false) end
+    local x, y = GetCursorPosition()
+    local drawn = {}
+    for _, unit in ipairs(F.Showing()) do
+        if unit.flyout and not unit.radial and not unit.flyout.auto then
+            drawn[unit] = true
+            FightLay(unit, x, y, elapsed)
+        end
+    end
+    for _, unit in ipairs(F.Units()) do
+        if unit.fightDrawn and not drawn[unit] then FightStill(unit) end
+    end
+end
+M.FightTick = FightTick
+-- on while something a flyout takes is carried in a fight (UI/Drop.lua tells of the cursor); off, all is as it was
+function M.Fight(on)
+    if on then
+        if not fightDriver then
+            fightDriver = CreateFrame("Frame", nil, UIParent)
+            fightDriver:Hide()
+            fightDriver:SetScript("OnUpdate", FightTick)
+        end
+        fightDriver:Show()
+        return
+    end
+    if fightDriver then fightDriver:Hide() end
+    for _, unit in ipairs(F.Units()) do
+        if unit.fightDrawn then FightStill(unit) end
+    end
+end
+-- The gap closed for the flyout being changed or put away: the drawings are back on their buttons at once, with
+-- no slide (the buttons themselves are about to stand where what was let go puts them).
+F.Watch(function(what, unit, gap, atOnce)
+    if what ~= "gap" or gap or not atOnce or not unit then return end
+    F.Stretch(unit, 0)
+    for _, frame in ipairs(unit.entries) do
+        frame.nudge = nil
+        F.Nudge(unit, frame, 0)
+    end
+end)
+
 -- one frame: a move begun by the mouse follows it, and ends when it lets go
 function M.Tick(elapsed)
     if preview then PreviewTick(elapsed) end
