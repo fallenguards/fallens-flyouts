@@ -7956,6 +7956,85 @@ do
     check(not opens("1") and not opens("2") and not opens("5"), "none left behind for what follows")
 end
 
+print("two flyouts led by one ability on two buttons: in a fight each follows its own, as out of one")
+do
+    login("Player-1-000000LD")
+    local F10 = NS.Flyouts
+    W.placed = W.placed or {}
+    -- one ability on buttons 2 and 7, each leading a flyout of its own; a third flyout on button 1; button 5 empty
+    W.placed[2], W.placed[7], W.placed[5] = 700, 700, false
+    for _, slot in ipairs({ 2, 5, 7 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    stack("ActionButton1", 501)
+    F10.Stack(W.frames.ActionButton2, { kind = "spell", id = 601 })
+    F10.Stack(W.frames.ActionButton7, { kind = "spell", id = 602 })
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    rebound()
+    for _ = 1, 4 do flushAll() end
+    local a, b, c = F10.At("ActionButton1"), F10.At("ActionButton2"), F10.At("ActionButton7")
+    local one, two, five = W.frames.ActionButton1, W.frames.ActionButton2, W.frames.ActionButton5
+    check(a ~= nil and b ~= nil and c ~= nil and b ~= c and a ~= b, "two flyouts led by one ability, each on its own button")
+    local function where()
+        local out = {}
+        for _, n in ipairs({ 1, 2, 5, 7 }) do
+            local at = F10.At("ActionButton" .. n)
+            out[#out + 1] = n .. ":" .. (at == a and "a" or at == b and "b" or at == c and "c" or at and "?" or "-")
+        end
+        return table.concat(out, " ")
+    end
+    check(where() == "1:a 2:b 5:- 7:c", "as it begins: " .. where())
+    local function rest() for _ = 1, 6 do flushAll() end end
+    -- the third flyout's button onto button 2, what that leaves on the cursor set down on the empty button by a
+    -- click, then lifted off it and let go on button 2 again, and the third's ability set down where it began
+    local function run()
+        local trace = {}
+        DragOff(one)
+        rest()
+        DropOn(two)
+        rest()
+        trace[#trace + 1] = where()
+        mouse(five)
+        rest()
+        trace[#trace + 1] = where()
+        DragOff(five)
+        rest()
+        DropOn(two)
+        rest()
+        trace[#trace + 1] = where()
+        mouse(one)
+        rest()
+        W.cursor = nil
+        fire("ACTIONBAR_HIDEGRID")
+        rest()
+        trace[#trace + 1] = where()
+        return table.concat(trace, " | ")
+    end
+    local out = run()
+    check(out == "1:- 2:a 5:- 7:c | 1:- 2:a 5:b 7:c | 1:- 2:b 5:- 7:c | 1:a 2:b 5:- 7:c", "out of a fight: " .. out)
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    local fought = run()
+    check(fought == out, "in a fight each step ends as it does out of one: " .. fought)
+    local r = root()
+    local _, ub = F10.At("ActionButton2")
+    check(ub ~= nil and r.attrs["host-ActionButton2"] == ub.index and opener("2") == ub.index,
+        "the one that was traded away and back opens by its button's key again, in the fight")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    rest()
+    W.guard = nil
+    check(where() == "1:a 2:b 5:- 7:c", "the fight over: " .. where())
+    offBars(F10.List())
+    W.placed[1], W.placed[2], W.placed[5], W.placed[7] = nil, nil, nil, nil
+    F10.Apply()
+    for _, slot in ipairs({ 1, 2, 5, 7 }) do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    rebound()
+    flushAll()
+    check(not opens("1") and not opens("2") and not opens("5"), "none left behind for what follows")
+end
+
 print("an icon dragged in a fight: off its flyout at once, back in where it is let go")
 do
     -- In a fight: a bar button dragged to another slot, an icon moved inside, an icon dragged out.
@@ -14130,7 +14209,7 @@ do
         local f, r = unit.index, root()
         check(unit.opener.parent == nine and unit.opener:IsShown() and r.attrs["host-ActionButton9"] == f
             and r.attrs["hostof" .. f] == "ActionButton9" and r.attrs["count" .. f] == 2
-            and r.attrs["holds" .. f] == ";spell:9801;spell:9850;" and r.attrs["main-spell:9801"] == f
+            and r.attrs["holds" .. f] == ";spell:9801;spell:9850;" and r.attrs["led" .. f] == "spell:9801"
             and r.attrs["lead" .. f] == "spell:9801",
             "the secure code has it on that button, with what it holds and the ability that leads it")
         check(#F.List() == 1 and F.List()[1] == flyout and flyout.host == "ActionButton9" and flyout.slot == 9,

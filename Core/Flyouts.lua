@@ -657,6 +657,24 @@ F.SPMOVE = [[
                 owner:SetAttribute("spkey" .. mine, nil)
             end
 ]]
+-- The flyout led by what a button holds now (`kind`, `id`), as `mine`: the button's own (`had`) while that still
+-- leads it; else one that has no button, where several on different buttons are led by one ability; else the first.
+-- (On F: this file has no room for a local.)
+F.LED = [[
+    local mine
+    do
+        local mark = kind and id and (kind .. ":" .. tostring(id))
+        local loose, first
+        for f = 1, mark and owner:GetAttribute("units") or 0 do
+            if owner:GetAttribute("led" .. f) == mark then
+                if f == had then mine = f end
+                if not owner:GetAttribute("hostof" .. f) then loose = loose or f end
+                first = first or f
+            end
+        end
+        mine = mine or loose or first
+    end
+]]
 local DROP_AFTER = [[
     if not PlayerInCombat() then return end
     lifted = nil
@@ -664,8 +682,8 @@ local DROP_AFTER = [[
     local slot = owner:GetAttribute("slot-" .. name)
     local kind, id
     if slot then kind, id = GetActionInfo(slot) end
-    local mine = kind and id and owner:GetAttribute("main-" .. kind .. ":" .. tostring(id))
     local had = owner:GetAttribute("host-" .. name)
+]] .. F.LED .. [[
     if mine == had then return end
     local off, on
     if had then
@@ -710,7 +728,8 @@ local CLICK_AFTER = [[
     local kind, id
     if slot then kind, id = GetActionInfo(slot) end
     if tostring(kind) .. ":" .. tostring(id) == message then return end
-    local mine = kind and id and owner:GetAttribute("main-" .. kind .. ":" .. tostring(id))
+    local had
+]] .. F.LED .. [[
     if not mine or owner:GetAttribute("hostof" .. mine) then return end
     local on, was
 ]] .. HOME .. F.SPMOVE .. [[
@@ -728,7 +747,7 @@ F.HOST_LIFT = [[
     local slot = owner:GetAttribute("slot-" .. name)
     local kind, id
     if slot then kind, id = GetActionInfo(slot) end
-    if kind and id and owner:GetAttribute("main-" .. kind .. ":" .. tostring(id)) == had then return end
+    if kind and id and owner:GetAttribute("led" .. had) == kind .. ":" .. tostring(id) then return end
     owner:SetAttribute("host-" .. name, nil)
     owner:SetAttribute("hostof" .. had, nil)
     owner:SetAttribute("okeys" .. had, 0)
@@ -900,9 +919,7 @@ F.PAGE = [[
         if owner:GetAttribute("up" .. had) then owner:GetFrameRef("menu" .. had):Hide() end
                 -- (none is noted for one hung at a turn at which the game gave no number for its slot: of a
                 -- mount, a battle pet or an equipment set there it tells secure code the kind alone)
-                if lead and owner:GetAttribute("main-" .. lead) == had then
-                    owner:SetAttribute("main-" .. lead, nil)
-                end
+                owner:SetAttribute("led" .. had, nil)
                 -- kept for the page it was on, to come back with it
                 if left and not owner:GetAttribute("page-" .. left) then owner:SetAttribute("page-" .. left, had) end
                 if owner:GetAttribute("open") == had then shut = true end
@@ -912,7 +929,7 @@ F.PAGE = [[
                 local self, was, on = button, nil, nil
 ]] .. HOME .. [[
                 if now then
-                    owner:SetAttribute("main-" .. now, mine)
+                    owner:SetAttribute("led" .. mine, now)
                     owner:SetAttribute("lead" .. mine, now)
                 end
                 changed = true
@@ -978,7 +995,7 @@ F.SPAGE = [[
         owner:SetAttribute("okeys" .. had, 0)
         owner:GetFrameRef("grip" .. had):Hide()
         if owner:GetAttribute("up" .. had) then owner:GetFrameRef("menu" .. had):Hide() end
-        if lead and owner:GetAttribute("main-" .. lead) == had then owner:SetAttribute("main-" .. lead, nil) end
+        owner:SetAttribute("led" .. had, nil)
         if owner:GetAttribute("open") == had then shut = true end
         changed = true
     end
@@ -986,7 +1003,7 @@ F.SPAGE = [[
         local was, on = nil, nil
 ]] .. HOME .. [[
         if now then
-            owner:SetAttribute("main-" .. now, mine)
+            owner:SetAttribute("led" .. mine, now)
             owner:SetAttribute("lead" .. mine, now)
         end
         changed = true
@@ -1139,13 +1156,13 @@ local LIFT = [[
         -- none left, or only the button's own ability: the button is its own again
         local first = count >= 1 and owner:GetFrameRef(owner:GetAttribute("at" .. f .. "_1"))
         local lead = first and first:GetAttribute("ffmark")
-        local gone = count == 0 or (count == 1 and lead ~= nil and owner:GetAttribute("main-" .. lead) == f)
+        local gone = count == 0 or (count == 1 and lead ~= nil and owner:GetAttribute("led" .. f) == lead)
         if gone then
             local host = owner:GetAttribute("hostof" .. f)
             if host then owner:SetAttribute("host-" .. host, nil) end
             owner:SetAttribute("hostof" .. f, nil)
             owner:SetAttribute("okeys" .. f, 0)
-            if lead then owner:SetAttribute("main-" .. lead, nil) end
+            owner:SetAttribute("led" .. f, nil)
             -- nor does a bar addon's page hang it back on its button at the next turn (F.SPAGE)
             local paged = owner:GetAttribute("spkey" .. f)
             if paged and owner:GetAttribute(paged) == f then owner:SetAttribute(paged, nil) end
@@ -1366,8 +1383,7 @@ F.CREATE = [[
     owner:SetAttribute("room" .. f, (owner:GetAttribute("room" .. f) or 1) - 1)
     has = ";" .. lmark .. ";"
     owner:SetAttribute("holds" .. f, has)
-    -- (one led by the same ability on another button keeps the name: that one is followed by it, F.Stack)
-    if not owner:GetAttribute("main-" .. lmark) then owner:SetAttribute("main-" .. lmark, f) end
+    owner:SetAttribute("led" .. f, lmark)
     owner:SetAttribute("lead" .. f, lmark)
     -- the modifiers of the button's keys: its icons' keys are listed under each too (KEYS_OF)
     do
@@ -1639,7 +1655,7 @@ local watchers = {}
 -- each says when the bars are put away for a moment: no flyout looks for a button then
 local stills = {}
 -- bar buttons whose click we wrapped, and the ones with a flyout now
-local wrapped, hosted, mains = {}, {}, {}
+local wrapped, hosted = {}, {}
 -- what the game last said of the pad being the input in use; nil: nothing yet
 local padMode
 -- a game command bound to a key and a pad button both, and whether one was sought
@@ -4662,7 +4678,8 @@ do
                     Named(unit)
                     unit.label:SetParent(unit.opener)
                     if unit.wheel then unit.wheel:Hide() end
-                    for _, key in ipairs({ "hostof", "lead", "pslot", "plead", "pkind", "last", "pin", "born" }) do
+                    for _, key in ipairs({ "hostof", "lead", "led", "pslot", "plead", "pkind", "last", "pin",
+                        "born" }) do
                         root:SetAttribute(key .. f, nil)
                     end
                     root:SetAttribute("spare-" .. way .. "_" .. i, f)
@@ -4867,7 +4884,7 @@ function F.Apply()
     root:SetAttribute("open", nil)
     -- no key counts as held or pressed across a layout
     root:Execute("armed, held, picked = nil, nil, nil")
-    local taken, leads, pages, sleeping = {}, {}, {}, {}
+    local taken, pages, sleeping = {}, {}, {}
     -- the flyout of each page of a bar addon's button by button and slot, and the buttons that have one (F.SPAGE)
     local spages, spaging = {}, {}
     -- Each number's page place from the last layout, or one the secure code gave it in a fight since (F.SPMOVE), goes
@@ -4964,6 +4981,7 @@ function F.Apply()
                 sleeping[name] = true
                 root:SetAttribute("hostof" .. used, nil)
                 root:SetAttribute("lead" .. used, nil)
+                root:SetAttribute("led" .. used, nil)
             else
                 taken[name] = true
                 root:SetAttribute("host-" .. name, used)
@@ -4976,10 +4994,9 @@ function F.Apply()
                 local lead
                 if type(kind) == "string" and (type(id) == "number" or type(id) == "string") then
                     lead = kind .. ":" .. tostring(id)
-                    leads[lead] = true
-                    root:SetAttribute("main-" .. lead, used)
                 end
                 root:SetAttribute("lead" .. used, lead)
+                root:SetAttribute("led" .. used, lead)
             end
         end
     end
@@ -5030,10 +5047,6 @@ function F.Apply()
     F.OtherWrap()
     F.HoverWrap()
     F.CloseWrap(true)
-    for lead in pairs(mains) do
-        if not leads[lead] then root:SetAttribute("main-" .. lead, nil) end
-    end
-    mains = leads
     -- remembered layouts of buttons that no longer have a flyout go
     if ready then
         local laid = Laid()
@@ -5056,6 +5069,7 @@ function F.Apply()
         root:SetAttribute("count" .. f, 0)
         root:SetAttribute("hostof" .. f, nil)
         root:SetAttribute("lead" .. f, nil)
+        root:SetAttribute("led" .. f, nil)
         root:SetAttribute("pslot" .. f, nil)
         root:SetAttribute("plead" .. f, nil)
         root:SetAttribute("pkind" .. f, nil)
