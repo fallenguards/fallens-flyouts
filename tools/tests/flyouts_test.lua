@@ -8103,9 +8103,16 @@ do
     flushAll()
     check(W.cursor ~= nil and W.cursor[1] == "spell" and W.cursor[4] == 501 and #W.errors == warned,
         "in a fight an icon's drag puts its ability on the cursor, with no word of refusal")
-    check(ids() == "101 502 503 504" and not second:IsShown() and r.attrs["count" .. f] == 4
+    check(ids() == "101 502 503 504" and r.attrs["count" .. f] == 4
         and r.attrs["holds" .. f] == ";spell:101;spell:502;spell:503;spell:504;",
         "and takes it off its flyout at once, in what is saved and in what the secure code knows: " .. ids())
+    -- The game's drag lives only while the frame it began on is in view: the icon's frame is left in view, unseen,
+    -- and is none of the flyout's icons meanwhile.
+    local castsOff = #W.casts
+    click(second, true)
+    click(second, false)
+    check(second:IsVisible() and second.alpha == 0 and second.attrs.ffoff == true and #W.casts == castsOff,
+        "its frame is left in view for the game's drag, unseen, and a click on it casts nothing")
     check(stands(third) == spots[2] and stands(fourth) == spots[3] and stands(fifth) == spots[4] and long() == full - Art11.ICON - Art11.NEXT,
         "on the screen the icons after it move up a spot, and the strip is one icon shorter")
     check(unit.menu:IsShown(), "the flyout stays open")
@@ -8118,8 +8125,10 @@ do
     -- let go over an icon of the flyout: back in, on that icon's spot
     DropOn(fourth)
     flushAll()
-    check(W.cursor == nil and ids() == "101 502 501 503 504" and second:IsShown() and r.attrs["count" .. f] == 5,
-        "let go over an icon of its flyout, it goes back in on that icon's spot, and those after move down: " .. ids())
+    check(W.cursor == nil and ids() == "101 502 501 503 504" and second:IsShown() and r.attrs["count" .. f] == 5
+        and second.alpha == 1 and second.attrs.ffoff == nil and (W.dead or 0) == 0,
+        "let go over an icon of its flyout, it goes back in on that icon's spot, seen again, and those after move "
+        .. "down: " .. ids())
     check(stands(second) == spots[3] and stands(fourth) == spots[4] and stands(fifth) == spots[5] and long() == full,
         "on the screen too, and the strip is as long as before")
     check(unit.entries[3] == second and second.entryIndex == 3 and unit.entries[4] == fourth, "the addon reads each icon with what it casts")
@@ -8135,7 +8144,8 @@ do
     W.placed = W.placed or {}
     DropOn(W.frames.ActionButton7)
     flushAll()
-    check(ids() == "101 502 501 503" and GetActionInfo(7) == "spell" and select(2, GetActionInfo(7)) == 504 and not fifth:IsShown(),
+    check(ids() == "101 502 501 503" and GetActionInfo(7) == "spell" and select(2, GetActionInfo(7)) == 504
+        and fifth.alpha == 0 and fifth.attrs.ffoff == true,
         "let go over a bar button, the game puts the ability there and the flyout is without it: " .. ids())
     -- dragged out and dropped on the flyout's arrow, where the plus stands: in again by the button, as anything
     -- let go on the plus out of a fight, with its own key
@@ -8200,7 +8210,9 @@ do
     check(smallUnit.menu:IsShown(), "it is open")
     DragOff(entry(g, 2))
     flushAll()
-    check(W.cursor ~= nil and W.cursor[4] == 601 and not smallUnit.menu:IsShown() and not smallUnit.opener:IsShown()
+    -- (its frames stay in view, unseen, while the game's drag may be alive: F.UNGHOST)
+    check(W.cursor ~= nil and W.cursor[4] == 601 and smallUnit.menu.alpha == 0 and r.attrs.open == nil
+        and not smallUnit.opener:IsShown()
         and r.attrs["hostof" .. g] == nil and r.attrs["host-ActionButton2"] == nil and not opens("Q"),
         "its other icon dragged out in a fight: shut, its arrow gone, its button's keys the button's own again")
     W.cursor = nil
@@ -8208,6 +8220,7 @@ do
     before = #W.casts
     mouse(W.frames.ActionButton2)
     check(W.casts[#W.casts] == "bar:ActionButton2" and #W.casts == before + 1, "a click on the button casts its ability")
+    check(not smallUnit.menu:IsShown() and smallUnit.menu.alpha == 1, "and nothing of the flyout is left in view")
     check(#W.caught == caught, "and nothing raised an error")
     W.combat = false
     fire("PLAYER_REGEN_ENABLED")
@@ -11554,6 +11567,11 @@ do
     flushAll()
     _, unit9 = F16.At("ActionButton9")
     toy = icon("ActionButton9", "item", 280740)
+    -- (its flyout open: an icon is dragged from where it is seen)
+    if not unit9.menu:IsShown() then
+        click(unit9.opener, true)
+        click(unit9.opener, false)
+    end
     DragOff(toy)
     check(W.cursor and W.cursor[1] == "item" and W.cursor[2] == 280740, "in combat a toy dragged out is on the cursor")
     DropOn(unit9.opener)
@@ -14698,6 +14716,103 @@ do
     W.guard = nil
     W.under, menu.mouseAt, sheet.mouseAt = nil, nil, nil
     W.mouseX, W.mouseY = 5000, 5000
+    offBars(F.List())
+    F.Apply()
+    rebound()
+    flushAll()
+    check(not opens("1"), "none left behind for what follows")
+end
+
+print("the one added icon of a flyout of two dragged out in a fight: the flyout is no more, and the icon lands where it "
+    .. "is let go, as out of one")
+do
+    login("Player-1-000000PN")
+    local F = NS.Flyouts
+    stack("ActionButton1", 501)
+    stack("ActionButton2", 502)
+    flushAll()
+    local one, first = F.At("ActionButton1")
+    local two, second = F.At("ActionButton2")
+    local r = root()
+    check(#one.entries == 2 and #two.entries == 2, "two flyouts of two")
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    local function state(name) return rawget(W.env, name) end
+    -- let go on a bar button
+    click(first.opener, true)
+    click(first.opener, false)
+    local menu, lead, added = first.menu, first.entries[1], first.entries[2]
+    check(menu:IsShown(), "the first is open in the fight")
+    local dead = W.dead or 0
+    DragOff(added)
+    flushAll()
+    check(W.cursor ~= nil and W.cursor[4] == 501 and r.attrs.open == nil and r.attrs["host-ActionButton1"] == nil,
+        "its added icon dragged out: on the cursor, the flyout open no more, and the button its own again")
+    check(added:IsVisible() and menu.alpha == 0 and lead.mouse == false and added.attrs.ffoff == true
+        and state("ghost") == first.index,
+        "the frame the drag began on is in view still for the game's drag, with nothing of the flyout seen and its "
+        .. "other icon taking no mouse")
+    DropOn(W.frames.ActionButton7)
+    flushAll()
+    check((W.dead or 0) == dead and W.cursor == nil and GetActionInfo(7) == "spell"
+        and select(2, GetActionInfo(7)) == 501, "let go on a bar button, the game puts it there")
+    check(not menu:IsShown() and menu.alpha == 1 and lead.mouse ~= false and state("ghost") == nil,
+        "and nothing of the flyout is left in view")
+    -- let go on nothing: put away after fifteen of the game's passes
+    click(second.opener, true)
+    click(second.opener, false)
+    menu, lead, added = second.menu, second.entries[1], second.entries[2]
+    check(menu:IsShown(), "the second is open")
+    DragOff(added)
+    flushAll()
+    check(W.cursor ~= nil and W.cursor[4] == 502 and added:IsVisible() and menu.alpha == 0
+        and state("ghost") == second.index, "its added icon dragged out, the same")
+    local casts = #W.casts
+    click(added, true)
+    click(added, false)
+    check(#W.casts == casts, "a click on the frame left in view casts nothing")
+    check(state("ghost") == nil and not menu:IsShown() and menu.alpha == 1 and lead.mouse ~= false,
+        "and at that click, the drag over, it is put away")
+    -- (a third time, left alone: the passes put it away)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    flushAll()
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    check(F.At("ActionButton1") == nil and F.At("ActionButton2") == nil and first.menu.alpha == 1
+        and second.menu.alpha == 1, "the fight over: neither is a flyout any more, and nothing is left unseen")
+    stack("ActionButton3", 503)
+    flushAll()
+    local _, third = F.At("ActionButton3")
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    click(third.opener, true)
+    click(third.opener, false)
+    menu, lead, added = third.menu, third.entries[1], third.entries[2]
+    DragOff(added)
+    flushAll()
+    check(state("ghost") == third.index and menu:IsShown() and menu.alpha == 0, "a third, its added icon dragged out")
+    driverPass(13)
+    check(state("ghost") == third.index and menu:IsShown(), "let go of on nothing: in view still after thirteen passes")
+    driverPass(2)
+    check(state("ghost") == nil and not menu:IsShown() and menu.alpha == 1 and lead.mouse ~= false,
+        "and put away by the fifteenth")
+    driverPass(2)
+    local asked = 0
+    for _ in pairs(W.watched or {}) do asked = asked + 1 end
+    check(asked == 0, "and no more passes are asked for")
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
     offBars(F.List())
     F.Apply()
     rebound()

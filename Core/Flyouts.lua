@@ -105,6 +105,23 @@ F.LIT = ([[
         end
     end
 ]]):format(tostring(F.INNER), tostring(F.HOLD), tostring(0.5 - F.INNER), tostring(0.5 - F.INNER))
+-- A flyout that was no more once the icon dragged off it was gone (LIFT) is left in view, unseen, with its last icon
+-- taking no mouse: the game's drag lives only while the frame it began on is in view, and that frame is the
+-- flyout's child (`ghost`). Put away here: at whatever this code is run for next (the drag is over by then), after
+-- fifteen of the game's passes, three seconds (F.BEAT), and when the fight is over (F.PeekRest).
+F.UNGHOST = [[
+    if ghost then
+        local strip = owner:GetFrameRef("menu" .. ghost)
+        if strip then
+            if owner:GetAttribute("open") ~= ghost and not owner:GetAttribute("up" .. ghost) then strip:Hide() end
+            strip:SetAlpha(1)
+        end
+        local name = owner:GetAttribute("at" .. ghost .. "_1")
+        local first = name and owner:GetFrameRef(name)
+        if first then first:EnableMouse(true) end
+        ghost, gbeats = nil, nil
+    end
+]]
 -- what the secure code knows of the mouse over a flyout's strip is let go of, and the addon's code told so
 F.UNLIT = [[
     if plit or plast then
@@ -306,7 +323,12 @@ local SHUT = [[
         local open = owner:GetAttribute("open")
         if open then
             -- (one kept open, F.Pin, is this one only in the game's Quick Keybind Mode: it stays)
-            if not owner:GetAttribute("up" .. open) then owner:GetFrameRef("menu" .. open):Hide() end
+            if ghost == open then
+                -- (left in view, unseen, for the game's drag begun on one of its icons: LIFT, F.UNGHOST)
+                owner:GetFrameRef("menu" .. open):SetAlpha(0)
+            elseif not owner:GetAttribute("up" .. open) then
+                owner:GetFrameRef("menu" .. open):Hide()
+            end
             owner:SetAttribute("open", nil)
             do
                 local t = open
@@ -614,7 +636,7 @@ local BIND = [[
         local last = owner:GetAttribute("twice" .. open) and held ~= open and not owner:GetAttribute("caster" .. open)
             and owner:GetAttribute("last" .. open)
         local icon = last and owner:GetFrameRef(last)
-        if icon and icon:IsShown() then
+        if icon and icon:IsShown() and not icon:GetAttribute("ffoff") then
             for i = 1, owner:GetAttribute("okeys" .. open) or 0 do
                 local key = owner:GetAttribute("okey" .. open .. "_" .. i)
                 local pick
@@ -631,6 +653,7 @@ local BIND = [[
 -- A press opens or shuts; held, the flyout stays open until release. A "tap" click can't be held.
 -- A held pick key clicks as "own<i>" so its release comes back here; after release it is the pick's.
 local OPENER_WRAP = [[
+]] .. F.UNGHOST .. [[
     local mine = self:GetAttribute("ffindex")
     -- its keybind set to open its window (the addon's own code, at its PostClick) or to do nothing
     if button == "win" or button == "none" then return false end
@@ -694,7 +717,7 @@ local OPENER_WRAP = [[
 -- Bar button click opens its flyout on release; no flyout, or a full cursor, goes to the bar.
 -- Wrapped before any fight (none can be wrapped in one); in a fight [cursor] always reads empty.
 local HOST_WRAP = [[
-]] .. F.UNCARRY .. [[
+]] .. F.UNCARRY .. F.UNGHOST .. [[
     local mine = owner:GetAttribute("host-" .. self:GetName())
     -- With "Click elsewhere to shut a flyout" on, a press of the mouse on a bar button with no flyout shuts the
     -- open one, and the button does what it does (F.AWAY tells why this is done here). The mouse is on the
@@ -796,7 +819,7 @@ local HOST_WRAP = [[
 -- OnReceiveDrag wrap: "message" lets the game place what is carried, then runs the after body.
 local DROP_BEFORE = [[
     setdown, setwhat = nil, nil
-]] .. F.UNCARRY .. [[
+]] .. F.UNCARRY .. F.UNGHOST .. [[
     return "message", "drop"
 ]]
 -- the flyout `mine` hung on this button (`self`, `name`), with this button's keys
@@ -983,7 +1006,7 @@ local CLICK_AFTER = [[
 -- Locked bars with no drag key held lift nothing; the button keeps its ability.
 F.HOST_LIFT = [[
     if not PlayerInCombat() then return end
-]] .. F.UNCARRY .. [[
+]] .. F.UNCARRY .. F.UNGHOST .. [[
     local name = self:GetName()
     local had = owner:GetAttribute("host-" .. name)
     if not had then return end
@@ -1161,6 +1184,12 @@ F.PEEK_BEAT = ([[
 F.BEAT = [[
     local owner = self
 ]] .. F.PEEK_BEAT .. [[
+    if ghost then
+        gbeats = (gbeats or 0) + 1
+        if gbeats >= 15 then
+]] .. F.UNGHOST .. [[
+        end
+    end
     local open = owner:GetAttribute("open")
     local limit = open and owner:GetAttribute("autoclose" .. open)
     local soon = open and hovered == open and owner:GetAttribute("hoverclose")
@@ -1169,7 +1198,7 @@ F.BEAT = [[
     if soon and (not limit or soon < limit) then limit = soon end
     if not open or not limit or owner:GetAttribute("binding") then
         beats = nil
-        if UnregisterUnitWatch and not tracking then UnregisterUnitWatch(owner:GetFrameRef("beat")) end
+        if UnregisterUnitWatch and not tracking and not ghost then UnregisterUnitWatch(owner:GetFrameRef("beat")) end
         return
     end
     local grip = owner:GetFrameRef("grip" .. open)
@@ -1590,7 +1619,7 @@ local KEYS_OF = [[
 ]]
 local LIFT = [[
     if not PlayerInCombat() then return end
-]] .. F.UNCARRY .. [[
+]] .. F.UNCARRY .. F.UNGHOST .. [[
     lifted, liftedAt = nil, nil
     local f = self:GetAttribute("fffly")
     if not f or owner:GetAttribute("still" .. f) then return false end
@@ -1602,7 +1631,11 @@ local LIFT = [[
     if from and from <= count then
         local to = count
 ]] .. SLIDE .. [[
-        self:Hide()
+        -- Left in view, unseen: the game's own drag, begun on this icon, lives only while its frame is in view, and
+        -- what is let go once it has died is given to nothing. Marked off (`ffoff`) it casts nothing and is none of
+        -- the flyout's icons till it is set down in it again, or the flyout is laid afresh.
+        self:SetAlpha(0)
+        self:SetAttribute("ffoff", true)
         count = count - 1
         owner:SetAttribute("count" .. f, count)
         owner:SetAttribute("room" .. f, (owner:GetAttribute("room" .. f) or 0) + 1)
@@ -1619,6 +1652,8 @@ local LIFT = [[
         local lead = first and first:GetAttribute("ffmark")
         local gone = count == 0 or (count == 1 and lead ~= nil and owner:GetAttribute("led" .. f) == lead)
         if gone then
+            -- (its frames stay in view, unseen, for this drag: F.UNGHOST)
+            ghost, gbeats = f, 0
             local host = owner:GetAttribute("hostof" .. f)
             if host then owner:SetAttribute("host-" .. host, nil) end
             owner:SetAttribute("hostof" .. f, nil)
@@ -1630,10 +1665,16 @@ local LIFT = [[
             owner:GetFrameRef("grip" .. f):Hide()
             if owner:GetAttribute("up" .. f) then
                 owner:SetAttribute("up" .. f, nil)
-                owner:GetFrameRef("menu" .. f):Hide()
+                owner:GetFrameRef("menu" .. f):SetAlpha(0)
             end
             if owner:GetAttribute("open") == f then
 ]] .. SHUT .. [[
+            end
+            if first then first:EnableMouse(false) end
+            local pass = owner:GetFrameRef("beat")
+            if pass and RegisterUnitWatch then
+                pass:SetAttribute("statehidden", true)
+                RegisterUnitWatch(pass)
             end
         end
 ]] .. BIND .. [[
@@ -1746,6 +1787,8 @@ F.ADD_TAIL = [[
         to = n
     end
 ]] .. KEYS_OF .. [[
+    icon:SetAlpha(1)
+    icon:SetAttribute("ffoff", nil)
     icon:Show()
 ]] .. BIND .. [[
     owner:CallMethod("Added", f, n, kind, id, to, part)
@@ -1758,7 +1801,7 @@ local ADD = CARRIED .. F.ADD_TAIL
 -- In a fight what is let go on a flyout's arrow, whose reach takes in its plus, is added to the flyout.
 F.PLUS_DROP = [[
     if not (kind and PlayerInCombat()) then return end
-]] .. F.UNCARRY .. [[
+]] .. F.UNCARRY .. F.UNGHOST .. [[
     local f = self:GetAttribute("ffindex")
     local to, part = 1, nil
     -- (no icon was let go on here: LAND keeps these)
@@ -1773,7 +1816,7 @@ F.CLICK_PLUS = F.CLICK_PRE .. F.PLUS_DROP
 -- a flyout the frame stands over the flyout's arrow: what is let go there is added to the flyout, as on the arrow.
 F.CREATE = [[
     if not (kind and PlayerInCombat()) then return false end
-]] .. F.UNCARRY .. [[
+]] .. F.UNCARRY .. F.UNGHOST .. [[
     local catcher = self
     if not catcher:GetAttribute("ffarmed") then return false end
     self = catcher:GetParent()
@@ -1856,6 +1899,8 @@ F.CREATE = [[
         licon:SetAttribute("ffmark", lmark)
         licon:SetAttribute("fhelp", lhelp or nil)
         licon:SetAttribute("fharm", lharm or nil)
+        licon:SetAlpha(1)
+        licon:SetAttribute("ffoff", nil)
         licon:Show()
     end
     owner:SetAttribute("count" .. f, 1)
@@ -1995,7 +2040,7 @@ F.WHERE = ([[
     tostring(Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
 local LAND = [[
     if not (kind and PlayerInCombat()) then return end
-]] .. F.UNCARRY .. [[
+]] .. F.UNCARRY .. F.UNGHOST .. [[
     -- The release of a press that set down on this icon what was carried (LIFT, below): what that left on the
     -- cursor is not set down a second time.
     if setdown and not pressed then
@@ -2016,7 +2061,7 @@ local LAND = [[
     -- (kept for a refusal while locked, which gives it back: ADD, SWAP)
     local landLifted, landAt = lifted, liftedAt
     lifted, liftedAt = nil, nil
-    local moving = mover and f and not mover:IsShown() and mover:GetAttribute("fffly") == f
+    local moving = mover and f and mover:GetAttribute("ffoff") and mover:GetAttribute("fffly") == f
         and (mover:GetAttribute("type") == kind or (kind == "item" and mover:GetAttribute("type") == "toy"))
     if moving then
         local what = mover:GetAttribute(kind)
@@ -2031,6 +2076,8 @@ local LAND = [[
         end
     end
     if not f then return end
+    -- (an icon of a flyout on no button: the frame a drag began on, left in view unseen)
+    if not owner:GetAttribute("hostof" .. f) then return false end
 ]] .. F.WHERE .. F.PEEK_LAND .. [[
     local spot = self:GetAttribute("ffspot")
     if not moving then
@@ -2046,6 +2093,8 @@ local LAND = [[
     local from, to = mover:GetAttribute("ffspot"), spot
     -- on the rim at the far end: in after this icon
     if part and not middle and part >= 0.5 then to = spot + 1 end
+    -- let go on its own frame, which stands unseen past the last icon: in last
+    if self:GetName() == mover:GetName() then to, middle = from, false end
 ]] .. SLIDE .. [[
     local n = (owner:GetAttribute("count" .. f) or 0) + 1
     -- On the middle: the two trade places. The lifted icon is on this icon's spot now and this icon one further
@@ -2056,6 +2105,8 @@ local LAND = [[
         local mover, from, to = self, back, home
 ]] .. SLIDE .. [[
     end
+    mover:SetAlpha(1)
+    mover:SetAttribute("ffoff", nil)
     mover:Show()
     owner:SetAttribute("count" .. f, n)
     owner:SetAttribute("room" .. f, (owner:GetAttribute("room" .. f) or 1) - 1)
@@ -2120,7 +2171,10 @@ local MOUSECAST = [[
 -- Right-click casts like left, on release, with its button, so [button:2] macros work.
 -- An icon comes off by a drag off the flyout, as off a bar.
 local ENTRY_WRAP = [[
+]] .. F.UNGHOST .. [[
     if down then setdown, setwhat = nil, nil end
+    -- (lifted off its flyout and left in view, unseen, for the game's drag: LIFT)
+    if self:GetAttribute("ffoff") then return false end
     -- out of a fight a mouse click with something carried sets it down on this icon, as on a bar slot,
     -- and casts nothing. In a fight this code is told nothing of the cursor at a click (HOST_WRAP): what is
     -- carried goes in by a drag let go on the icon.
@@ -2339,7 +2393,7 @@ end
 
 local function EntryTip(self)
     local entry = self.entry
-    if not entry then return end
+    if not entry or self:GetAttribute("ffoff") then return end
     -- something carried onto an icon of the open flyout: the preview of adding it begins (UI/Move.lua)
     local move = ns.Move
     if move and GetCursorInfo() and move.EnterOpen(self) then return end
@@ -4671,6 +4725,11 @@ local function Lay(unit)
     for i, frame in ipairs(unit.entries) do
         local entry = flyout.entries[i]
         frame.entry, frame.flyout = entry, flyout
+        -- (one lifted off in a fight was left in view, unseen: LIFT)
+        if frame:GetAttribute("ffoff") then
+            frame:SetAlpha(1)
+            frame:SetAttribute("ffoff", nil)
+        end
         F.Seat(unit, frame, i)
         -- (the classic ring look gives its icons the classic bar's own frame)
         Art.EntryLook(frame, unit.look == "classic")
@@ -5582,6 +5641,7 @@ do
     -- The fight over: whatever of this the secure code still holds is put away, and nothing is left unseen.
     function F.PeekRest()
         if InCombatLockdown() or not root then return end
+        root:Execute("local owner = self\n" .. F.UNGHOST)
         if F.sheet then
             root:Execute("local owner = self\n" .. F.UNPEEK .. "\nself:GetFrameRef('sheet'):Hide() psheet = nil\n"
                 .. "carry, carryFly, caway, plit, plast = nil, nil, nil, nil, nil")

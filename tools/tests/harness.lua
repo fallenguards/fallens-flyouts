@@ -2378,7 +2378,7 @@ local function boot(alone)
         -- a flyout shown in a fight for what may be carried over it, and the gap its icons part round
         if k == "peek" or k == "pgap" or k == "pbetween" or k == "paway" or k == "psheet"
             or k == "plong" or k == "pbase" or k == "pspan" or k == "ptail" or k == "pleft" or k == "carry"
-            or k == "carryFly" or k == "ckind" or k == "cvalue" or k == "caway" or k == "plit" or k == "plast" then
+            or k == "carryFly" or k == "ckind" or k == "cvalue" or k == "caway" or k == "plit" or k == "plast" or k == "ghost" or k == "gbeats" then
             return rawget(t, k)
         end
         -- `pressed` is a local of the snippet run at a drag's start, and never set in any other
@@ -2642,6 +2642,20 @@ local function secureLift(frame, body, header, ...)
     if not ok then error(a, 0) end
     return a, b, c
 end
+-- The game's drag lives only while the frame it began on is in view. Once that frame is out of view, what is let
+-- go is given to nothing: it stays on the cursor, and no frame is told (W.dead counts those).
+function DragBegun(frame)
+    W.dragFrom = W.cursor and { frame = frame, cursor = W.cursor } or nil
+end
+function DragDead()
+    local from = W.dragFrom
+    W.dragFrom = nil
+    if from and from.cursor == W.cursor and not from.frame:IsVisible() then
+        W.dead = (W.dead or 0) + 1
+        return true
+    end
+    return false
+end
 function DragOff(frame)
     local wrapped, message = frame.wraps and frame.wraps.OnDragStart, nil
     if wrapped and wrapped.before then
@@ -2650,7 +2664,8 @@ function DragOff(frame)
         if kind == "message" then
             message = value
         elseif kind then
-            return pickupAny(kind, value, more)
+            pickupAny(kind, value, more)
+            return DragBegun(frame)
         end
     end
     if frame.action then
@@ -2661,6 +2676,7 @@ function DragOff(frame)
     if wrapped and wrapped.after and message ~= nil then
         secureRun(frame, wrapped.after, "self, message, button, owner", frame, message, "LeftButton", wrapped.header)
     end
+    DragBegun(frame)
 end
 -- A drag let go over a frame, as the client runs it: the wrap's body before (which is told what the
 -- cursor holds, and may answer "message", a pickup, or false), the frame's own handler (a bar button
@@ -2677,6 +2693,7 @@ local function secureDrop(frame, body, header, ...)
     return a, b, c
 end
 function DropOn(frame)
+    if DragDead() then return end
     local wrapped, message = frame.wraps and frame.wraps.OnReceiveDrag, nil
     if wrapped and wrapped.before then
         local kind, value, more = secureDrop(frame, wrapped.before, wrapped.header, GetCursorInfo())

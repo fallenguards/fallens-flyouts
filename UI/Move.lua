@@ -207,7 +207,8 @@ end
 local function Still(unit)
     local locked = InCombatLockdown()
     for j, frame in ipairs(unit.entries) do
-        frame:SetAlpha(1)
+        -- (one lifted off in a fight stays unseen: Core/Flyouts.lua, LIFT)
+        if not frame:GetAttribute("ffoff") then frame:SetAlpha(1) end
         frame.slide = nil
         frame:UnlockHighlight()
         if not locked and unit.flyout and unit.flyout.entries[j] then F.Put(unit, frame, F.Slot(j)) end
@@ -314,7 +315,7 @@ function M.Drop()
     local land = lit and Place(lit, from, at) or at
     moving = nil
     for _, frame in ipairs(unit.entries) do
-        frame:SetAlpha(1)
+        if not frame:GetAttribute("ffoff") then frame:SetAlpha(1) end
         frame.slide = nil
         frame:UnlockHighlight()
     end
