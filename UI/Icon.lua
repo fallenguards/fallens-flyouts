@@ -75,6 +75,7 @@ local TEXT = {
     -- what one of them does
     doesOpen = "Opens the flyout",
     doesCast = "Casts the ability shown",
+    doesPick = "Chooses the ability shown",
     doesWin = "Opens the editor",
     doesNone = "Does nothing",
     -- A keybind or a click with Ctrl, Alt or Shift held: "Modifier" picks which the rows under it are for.
@@ -89,6 +90,8 @@ local TEXT = {
     keySame = "Not used",
     keyModOpenTip = "Pressing a flyout's keybind with %s held opens the flyout.",
     keyModCastTip = "Pressing a flyout's keybind with %s held casts the ability its bar button shows.",
+    keyModPickTip = "Pressing a flyout's keybind with %s held opens the flyout so you can choose the ability its bar "
+        .. "button shows. The icon you pick is not cast.",
     keyModTurnTip = "Each press of a flyout's keybind with %s held casts its next icon in turn, as a /castsequence "
         .. "macro does.",
     keyModWinTip = "Pressing a flyout's keybind with %s held opens the editor.",
@@ -109,11 +112,14 @@ local TEXT = {
     clickByMod = { clickLeft = "left-clicking a flyout's bar button",
         clickRight = "right-clicking a flyout's bar button", clickMiddle = "middle-clicking a flyout's bar button" },
     doesTip = { open = "%s opens the flyout.", cast = "%s casts the ability it shows, without opening the flyout.",
+        pick = "%s opens the flyout so you can choose the ability the button shows. The icon you pick is not cast.",
         turn = "%s casts its next icon in turn, as a /castsequence macro does. The button shows the icon cast next.",
         win = "%s opens the editor, where its icon, name, and own settings are set.",
         none = "%s does nothing.", same = "%s does the same as the click alone." },
     keyOpenTip = "Pressing a flyout's keybind opens the flyout.",
     keyCastTip = "Pressing a flyout's keybind casts the ability its bar button shows, without opening the flyout.",
+    keyPickTip = "Pressing a flyout's keybind opens the flyout so you can choose the ability its bar button shows. "
+        .. "The icon you pick is not cast.",
     doesTurn = "Casts its icons in sequence",
     keyTurnTip = "Each press of a flyout's keybind casts its next icon in turn instead of opening it, as a "
         .. "/castsequence macro does.",
@@ -918,8 +924,8 @@ for s = 1, F.WAIT_HIGH or 5 do SECONDS[#SECONDS + 1] = { s, TEXT.seconds:format(
 -- What a flyout's keybind and a click of a mouse button on its bar button can do (F.KeyAction, F.Click), as each
 -- row's drop down lists them: the same for all of them
 local function ClickChoices()
-    return { { "open", TEXT.doesOpen }, { "cast", TEXT.doesCast }, { "turn", TEXT.doesTurn }, { "win", TEXT.doesWin },
-        { "none", TEXT.doesNone } }
+    return { { "open", TEXT.doesOpen }, { "cast", TEXT.doesCast }, { "pick", TEXT.doesPick },
+        { "turn", TEXT.doesTurn }, { "win", TEXT.doesWin }, { "none", TEXT.doesNone } }
 end
 -- A click by its setting's key, as a name ("Right-click", "Shift-right-click") and as the doing of it
 local function ClickName(key, doing)
@@ -997,7 +1003,8 @@ function I.ActionWords(key)
     local base = F.MOD_BASE[key] or key
     if base == "keyShown" then
         return { { TEXT.doesOpen, TEXT.keyOpenTip }, { TEXT.doesCast, TEXT.keyCastTip },
-            { TEXT.doesTurn, TEXT.keyTurnTip }, { TEXT.doesWin, TEXT.keyWinTip }, { TEXT.doesNone, TEXT.keyNoneTip } }
+            { TEXT.doesPick, TEXT.keyPickTip }, { TEXT.doesTurn, TEXT.keyTurnTip }, { TEXT.doesWin, TEXT.keyWinTip },
+            { TEXT.doesNone, TEXT.keyNoneTip } }
     end
     if TEXT.clickBy[base] then
         local clicks = {}
@@ -1015,10 +1022,21 @@ function I.ActionWords(key)
     end
     return out
 end
+-- what a row of the keybind or a click is set to do now, for `flyout` (nil: the setting for every flyout)
+function I.Does(key, flyout)
+    local mod, base = F.MOD_OF[key], F.MOD_BASE[key]
+    if key == "keyShown" then return F.KeyAction(flyout) end
+    if mod and base == "keyShown" then return F.KeyMod(flyout, mod) end
+    if mod or F.CLICK_KEYS[key] then return F.Click(flyout, key) end
+    return nil
+end
 function I.ActionTip(key, flyout)
     if key == "keyShown" then
-        local tips = { turn = TEXT.keyTurnTip, cast = TEXT.keyCastTip, win = TEXT.keyWinTip, none = TEXT.keyNoneTip }
-        return { tips[F.KeyAction(flyout)] or TEXT.keyOpenTip }
+        local tips = { turn = TEXT.keyTurnTip, cast = TEXT.keyCastTip, pick = TEXT.keyPickTip, win = TEXT.keyWinTip,
+            none = TEXT.keyNoneTip }
+        local does = F.KeyAction(flyout)
+        -- (the ability shown is chosen only on a button that shows the last one used)
+        return { tips[does] or TEXT.keyOpenTip, does == "pick" and TEXT.wheelNeeds or nil }
     end
     if key == "style" then return { TEXT.styleTips[F.Style(flyout)] } end
     if key == "ring" then return { TEXT.ringFor, TEXT.ringTips[F.Ring(flyout)] } end
@@ -1033,21 +1051,23 @@ function I.ActionTip(key, flyout)
     if key == "modifier" then return { TEXT.modifierTip } end
     local mod, base = F.MOD_OF[key], F.MOD_BASE[key]
     if not mod then
-        local line, by = TEXT.doesTip[F.Click(flyout, key)], TEXT.clickBy[key]
-        return line and by and { line:format(by) } or {}
+        local does = F.Click(flyout, key)
+        local line, by = TEXT.doesTip[does], TEXT.clickBy[key]
+        return line and by and { line:format(by), does == "pick" and TEXT.wheelNeeds or nil } or {}
     end
     -- with a key held: what it does, and where that key is the game's own for a cast, whom it casts on
     local held, out = TEXT.mods[mod], {}
     local does = base == "keyShown" and F.KeyMod(flyout, mod) or F.Click(flyout, key)
     if base == "keyShown" then
-        local tips = { open = TEXT.keyModOpenTip, cast = TEXT.keyModCastTip, turn = TEXT.keyModTurnTip,
-            win = TEXT.keyModWinTip, none = TEXT.keyModNoneTip }
+        local tips = { open = TEXT.keyModOpenTip, cast = TEXT.keyModCastTip, pick = TEXT.keyModPickTip,
+            turn = TEXT.keyModTurnTip, win = TEXT.keyModWinTip, none = TEXT.keyModNoneTip }
         out[1] = (tips[does] or TEXT.keyModSameTip):format(held)
         if does ~= "same" then out[2] = TEXT.keyModTakes end
     else
         out[1] = TEXT.doesTip[does]:format(TEXT.modClick:format(held, TEXT.clickByMod[base]))
         if does ~= "same" then out[2] = TEXT.heldOrder end
     end
+    if does == "pick" then out[#out + 1] = TEXT.wheelNeeds end
     if (does == "cast" or does == "turn") and GetModifiedClick then
         if GetModifiedClick("SELFCAST") == mod:upper() then out[#out + 1] = TEXT.selfCast:format(held) end
         if GetModifiedClick("FOCUSCAST") == mod:upper() then out[#out + 1] = TEXT.focusCast:format(held) end
@@ -1274,11 +1294,15 @@ local function SetTip(self, spec)
     local words = ns.Arrange and ns.Arrange.TEXT or {}
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(spec.name or words[spec.page] or spec.words)
+    -- set to choosing the ability its button shows: out of use on a flyout whose button does not show the last one
+    -- used, or shows what a turn or help or harm casts next
+    local chooses = target and I.Does(spec.key, target) == "pick"
     if spec.action then
         -- what its choice does now for this flyout; out of use, why (below) in its place
         local off = target and ((spec.key == "keyShown" and F.HelpHarm(target))
             or (spec.key == "ring" and not F.Back(target))
-            or (spec.key == "wheel" and (F.KeyCasts(target) or not F.ShowsLast(target))))
+            or (spec.key == "wheel" and (F.KeyCasts(target) or not F.ShowsLast(target)))
+            or (chooses and (F.KeyCasts(target) or not F.ShowsLast(target))))
         for _, line in ipairs(off and {} or I.ActionTip(spec.key, target)) do
             GameTooltip:AddLine(line, 1, 1, 1, true)
         end
@@ -1299,6 +1323,10 @@ local function SetTip(self, spec)
         GameTooltip:AddLine(spec.key == "keep" and TEXT.keepRing or TEXT.twiceRing, 1, 1, 1, true)
     elseif spec.key == "keyShown" and target and F.HelpHarm(target) then
         GameTooltip:AddLine(TEXT.keybindNot, 1, 0.125, 0.125, true)
+    elseif chooses and F.KeyCasts(target) then
+        GameTooltip:AddLine(TEXT.wheelNot, 1, 0.125, 0.125, true)
+    elseif chooses and not F.ShowsLast(target) then
+        GameTooltip:AddLine(TEXT.wheelNeeds, 1, 0.125, 0.125, true)
     elseif spec.key == "wheel" and target and F.KeyCasts(target) then
         GameTooltip:AddLine(TEXT.wheelNot, 1, 0.125, 0.125, true)
     elseif spec.key == "wheel" and target and not F.ShowsLast(target) then

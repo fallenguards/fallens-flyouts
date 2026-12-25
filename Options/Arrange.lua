@@ -246,7 +246,8 @@ function A.DropW()
     for _, list in ipairs({ IT.styles, IT.rings, IT.hubs, IT.indicators, IT.ringMarks }) do
         for _, words in pairs(list) do Take(words) end
     end
-    for _, key in ipairs({ "doesOpen", "doesCast", "doesTurn", "doesWin", "doesNone", "doesSame", "keySame" }) do
+    for _, key in ipairs({ "doesOpen", "doesCast", "doesPick", "doesTurn", "doesWin", "doesNone", "doesSame",
+        "keySame" }) do
         Take(IT[key])
     end
     for _, mod in pairs(IT.mods) do Take(IT.modSet:format(mod)) end

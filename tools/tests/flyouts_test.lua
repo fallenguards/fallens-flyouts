@@ -6287,13 +6287,13 @@ do
     end
     row(leftDrop, "Casts the ability shown").pick()
     NS.Arrange.Refresh()
-    check(table.concat(listed, " | ") == "Opens the flyout | Casts the ability shown | Casts its icons in sequence | "
-        .. "Opens the editor | Does nothing"
+    check(table.concat(listed, " | ") == "Opens the flyout | Casts the ability shown | Chooses the ability shown | "
+        .. "Casts its icons in sequence | Opens the editor | Does nothing"
         and not grayed and F.Click(nil, "clickLeft") == "cast" and leftDrop.Text.text == "Casts the ability shown"
         and page.clicks.clickRight.Text.text == "Opens the editor"
         and page.clicks.clickMiddle.Text.text == "Opens the flyout"
         and not row(page.clicks.clickRight, "Casts the ability shown").off,
-        "the settings page: a mouse button's drop down lists the five things its click can do, none grayed; picked, "
+        "the settings page: a mouse button's drop down lists the six things its click can do, none grayed; picked, "
         .. "the left casts for every flyout: " .. table.concat(listed, " | "))
     -- The modifier picker over the keybind and click rows.
     do
@@ -6322,10 +6322,10 @@ do
             and plain == "Keybind action: Left-click action: Right-click action: Middle-click action:"
             and with == "Shift + Keybind action: Shift + Left-click action: Shift + Right-click action: Shift + "
                 .. "Middle-click action:"
-            and leftRows == "Same as without | Opens the flyout | Casts the ability shown | Casts its icons in "
-                .. "sequence | Opens the editor | Does nothing"
-            and keyRows == "Not used | Opens the flyout | Casts the ability shown | Casts its icons in sequence | "
-                .. "Opens the editor | Does nothing"
+            and leftRows == "Same as without | Opens the flyout | Casts the ability shown | Chooses the ability "
+                .. "shown | Casts its icons in sequence | Opens the editor | Does nothing"
+            and keyRows == "Not used | Opens the flyout | Casts the ability shown | Chooses the ability shown | "
+                .. "Casts its icons in sequence | Opens the editor | Does nothing"
             and reads == "Opens the editor" and other == "Same as without"
             and inUse == "None | Shift (in use) | Ctrl | Alt"
             and F.Click(nil, "clickLeftShift") == "win" and F.Click(nil, "clickRightCtrl") == "open"
@@ -6351,7 +6351,7 @@ do
         NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
         local again = adv.mod == false and adv.sets.clickLeft:IsShown()
         W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
-        check(alone and swapped and again and firstUnder == "Default (Opens the editor)" and count == 6
+        check(alone and swapped and again and firstUnder == "Default (Opens the editor)" and count == 7
             and readsDefault == "Default (Opens the editor)" and ownShift == "same" and readsOwn == "Same as without"
             and F.Own(F.At("ActionButton1"), "clickLeftShift") == nil,
             ("its window: the same picker, the rows for the key picked, each from %s; a pick the flyout's at once (%s, "
@@ -6434,7 +6434,7 @@ do
     row(adv.sets.clickLeft, "Opens the editor").pick()
     local own = F.Own(F.At("ActionButton1"), "clickLeft")
     W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
-    check(defaultLeft == "Default (Casts the ability shown)" and #leftRows == 5 and own == "win"
+    check(defaultLeft == "Default (Casts the ability shown)" and #leftRows == 6 and own == "win"
         and F.Own(F.At("ActionButton1"), "clickLeft") == nil and adv.labels.clickLeft.text == "Left-click action:"
         and adv.labels.clickRight.text == "Right-click action:"
         and adv.labels.clickMiddle.text == "Middle-click action:",
@@ -15074,6 +15074,221 @@ do
     check(not opens("1"), "none left behind for what follows")
 end
 
+print("a click set to choose the ability shown: the flyout opens, the icon picked is on its button and is not cast, in "
+    .. "a fight as out of one")
+do
+    login("Player-1-000000PQ")
+    local F = NS.Flyouts
+    stack("ActionButton1", 501)
+    stack("ActionButton1", 502)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    for _ = 1, 4 do flushAll() end
+    local host, r = W.frames.ActionButton1, root()
+    check(F.SetClick("clickRight", "choose") == false and F.SetShowLast(true) and F.SetClick("clickLeft", "cast")
+        and F.SetClick("clickRight", "pick") and F.SetClick("clickMiddle", "open")
+        and F.Click(nil, "clickRight") == "pick",
+        "the right mouse button set to choose the ability shown, for every flyout; the left casts it, the middle opens")
+    for _ = 1, 4 do flushAll() end
+    local flyout, unit = F.At("ActionButton1")
+    local ids = {}
+    for at, entry in ipairs(flyout.entries) do ids[at] = entry.id end
+    check(#ids == 3 and r.attrs["clkright" .. unit.index] == "pick", "a flyout of three, its right click told so")
+    local function settle() for _ = 1, 3 do flushAll() end end
+    local function press(button)
+        click(host, true, button)
+        click(host, false, button)
+        settle()
+    end
+    local function pick(at, button)
+        local icon = unit.entries[at]
+        click(icon, true, button)
+        click(icon, false, button)
+        settle()
+    end
+    local function shown()
+        local entry = F.LastEntry(unit)
+        return entry and entry.id
+    end
+    local function open() return unit.menu:IsShown() end
+    local function choosing() return r.attrs.choosing == unit.index end
+    local function lit()
+        local out = {}
+        for at = 1, #ids do
+            if unit.entries[at].lit then out[#out + 1] = at end
+        end
+        return table.concat(out, ",")
+    end
+    local function says(icon)
+        W.tipLines = nil
+        icon.scripts.OnEnter(icon)
+        local found = false
+        for _, line in ipairs(W.tipLines or {}) do found = found or line[1] == F.TEXT.choose end
+        icon.scripts.OnLeave(icon)
+        return found
+    end
+    local function fight(on)
+        if on then
+            W.guard = true
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+            flushAll()
+        else
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 6 do flushAll() end
+            W.guard = nil
+        end
+    end
+    -- The same clicks from the same start, each step told as what a player would see of it.
+    local function gesture()
+        local out = {}
+        local function note(text, ...) out[#out + 1] = text:format(...) end
+        -- its second icon picked as ever: cast, and the one its button shows
+        press("MiddleButton")
+        local plain = not choosing() and not says(unit.entries[3])
+        pick(2)
+        note("opened as ever %s; picked: cast %s, its button shows %s, open %s", tostring(plain),
+            tostring(W.casts[#W.casts]), tostring(shown()), tostring(open()))
+        local casts = #W.casts
+        -- the right click: open to be chosen from, the one shown now lit, each icon's tooltip saying what a click does
+        press("RightButton")
+        note("right click: open %s, to choose %s, lit %s, tooltip %s", tostring(open()), tostring(choosing()), lit(),
+            tostring(says(unit.entries[3])))
+        pick(3)
+        note("third clicked: casts %d, its button shows %s, open %s, to choose %s, lit %s", #W.casts - casts,
+            tostring(shown()), tostring(open()), tostring(choosing()), lit())
+        -- and that one is what a click set to cast the ability shown casts
+        press("LeftButton")
+        note("left click: cast %s, %d cast", tostring(W.casts[#W.casts]), #W.casts - casts)
+        casts = #W.casts
+        -- chosen by its key in the open flyout, the same
+        press("RightButton")
+        tap("2")
+        settle()
+        note("its key: casts %d, its button shows %s, open %s", #W.casts - casts, tostring(shown()), tostring(open()))
+        -- and by a mouse button that acts at its press
+        press("RightButton")
+        pick(3, "Button4")
+        note("another mouse button: casts %d, its button shows %s, open %s", #W.casts - casts, tostring(shown()),
+            tostring(open()))
+        -- asked for twice, it shuts
+        press("RightButton")
+        local once = open() and choosing()
+        press("RightButton")
+        note("right click twice: open %s then %s, to choose %s", tostring(once), tostring(open()), tostring(choosing()))
+        -- one open already stays open, and its next pick is chosen
+        press("MiddleButton")
+        local was = open() and not choosing()
+        press("RightButton")
+        local stays = open() and choosing()
+        pick(1, "RightButton")
+        note("open already: %s, then to choose %s; first right-clicked: casts %d, its button shows %s, open %s",
+            tostring(was), tostring(stays), #W.casts - casts, tostring(shown()), tostring(open()))
+        -- after it, a pick casts as ever
+        press("MiddleButton")
+        pick(3)
+        note("after it: cast %s, %d cast, open %s", tostring(W.casts[#W.casts]), #W.casts - casts, tostring(open()))
+        return table.concat(out, "\n      ")
+    end
+    local calm = gesture()
+    local wanted = table.concat({
+        ("opened as ever true; picked: cast spell:%d, its button shows %d, open false"):format(ids[2], ids[2]),
+        "right click: open true, to choose true, lit 2, tooltip true",
+        ("third clicked: casts 0, its button shows %d, open false, to choose false, lit "):format(ids[3]),
+        ("left click: cast spell:%d, 1 cast"):format(ids[3]),
+        ("its key: casts 0, its button shows %d, open false"):format(ids[2]),
+        ("another mouse button: casts 0, its button shows %d, open false"):format(ids[3]),
+        "right click twice: open true then false, to choose false",
+        ("open already: true, then to choose true; first right-clicked: casts 0, its button shows %d, open false")
+            :format(ids[1]),
+        ("after it: cast spell:%d, 1 cast, open false"):format(ids[3]),
+    }, "\n      ")
+    check(calm == wanted, "out of a fight:\n      " .. calm)
+    fight(true)
+    local fought = gesture()
+    fight(false)
+    check(fought == calm, "in a fight, the same at every step" .. (fought ~= calm and (":\n      " .. fought) or ""))
+    check(flyout.last ~= nil and flyout.last.id == ids[3] and not open() and r.attrs.choosing == nil,
+        "the fight over, the one its button shows is kept with the flyout, and nothing is left to be chosen")
+
+    -- its keybind set to it: its key opens it to be chosen from, and a pick by key or mouse is not cast
+    local key = unit.keys and unit.keys[1]
+    check(key ~= nil and F.SetKeyAction(nil, "pick") and F.KeyAction() == "pick", "its keybind set to choose")
+    settle()
+    _, unit = F.At("ActionButton1")
+    local casts = #W.casts
+    tap(key)
+    settle()
+    local keyed = open() and choosing()
+    pick(2)
+    check(keyed and #W.casts == casts and shown() == ids[2] and not open(),
+        ("its key opens it to be chosen from; the icon clicked is on its button and nothing is cast (%s, %d cast, "
+        .. "shows %s)"):format(tostring(keyed), #W.casts - casts, tostring(shown())))
+    F.SetKeyAction(nil, "open")
+    settle()
+    _, unit = F.At("ActionButton1")
+
+    -- in its window the row says what its choice does; on a flyout that shows its own ability, why it is out of use
+    do
+        local Icon = NS.Icon
+        local function tip(frame)
+            W.tipLines = nil
+            frame.scripts.OnEnter(frame)
+            local lines = W.tipLines or {}
+            frame.scripts.OnLeave(frame)
+            return lines
+        end
+        local function has(lines, words, red)
+            for _, line in ipairs(lines) do
+                if line[1] == words and (not red or (line[2] == 1 and line[3] == 0.125)) then return true end
+            end
+            return false
+        end
+        Icon.Open(flyout)
+        Icon.tabs[2].scripts.OnClick(Icon.tabs[2])
+        local row = Icon.advanced.sets.clickRight
+        local inUse = tip(row)
+        F.SetShowsLast(flyout, false)
+        local out = tip(row)
+        F.SetShowsLast(flyout, nil)
+        W.frames.FallensFlyoutsIconPopup:CancelButton_OnClick()
+        settle()
+        _, unit = F.At("ActionButton1")
+        local line = Icon.TEXT.doesTip.pick:format(Icon.TEXT.clickBy.clickRight)
+        check(row.Text.text == "Default (Chooses the ability shown)" and has(inUse, line)
+            and has(inUse, Icon.TEXT.wheelNeeds) and not has(inUse, Icon.TEXT.wheelNeeds, true)
+            and not has(out, line) and has(out, Icon.TEXT.wheelNeeds, true),
+            "its window: the row's tooltip says what the choice does; on a flyout that shows its own ability, in "
+            .. "red, that it is only for one that shows the last one used")
+    end
+    -- where the button does not show the last one used there is nothing to choose: the click does nothing
+    F.SetShowLast(false)
+    settle()
+    casts = #W.casts
+    press("RightButton")
+    local nothing = not open() and #W.casts == casts
+    local lines = NS.Icon.ActionTip("clickRight", nil)
+    check(nothing and lines[1] == NS.Icon.TEXT.doesTip.pick:format(NS.Icon.TEXT.clickBy.clickRight)
+        and lines[2] == NS.Icon.TEXT.wheelNeeds,
+        "on a button that does not show the last one used the click does nothing, and the row's tooltip says what "
+        .. "it is for")
+    -- nor where a turn says what the button shows
+    F.SetShowLast(true)
+    F.SetClick("clickMiddle", "turn")
+    settle()
+    _, unit = F.At("ActionButton1")
+    casts = #W.casts
+    press("RightButton")
+    check(not open() and #W.casts == casts, "nor on one that casts its icons in turn: its button shows the next of them")
+    F.SetClick("clickMiddle", "open")
+    F.SetClick("clickRight", "win")
+    F.SetClick("clickLeft", "open")
+    F.SetShowLast(false)
+    settle()
+end
+
 print("a flyout made in a fight: an ability let go on the plus of a button with none, as out of one")
 do
     local F, Drop, Art = NS.Flyouts, NS.Drop, NS.Art
@@ -17718,9 +17933,10 @@ do
     -- at the left edge. Its key pressed again is nothing to it, and says so.
     NS.Icon.Open(flyout())
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
-    local rowOn = row:IsEnabled() and #row.rows == 5 and row.rows[1].label == "Default (Casts the ability shown)"
-        and row.rows[2].label == "Opens the flyout" and row.rows[3].label == "Casts its icons in sequence"
-        and row.rows[4].label == "Opens the editor" and row.rows[5].label == "Does nothing"
+    local rowOn = row:IsEnabled() and #row.rows == 6 and row.rows[1].label == "Default (Casts the ability shown)"
+        and row.rows[2].label == "Opens the flyout" and row.rows[3].label == "Chooses the ability shown"
+        and row.rows[4].label == "Casts its icons in sequence"
+        and row.rows[5].label == "Opens the editor" and row.rows[6].label == "Does nothing"
         and adv.labels.keyShown.text == "Keybind action:"
         and adv.clicksHead.text == "Keybind and clicks"
     local at, kinds = {}, {}
@@ -17753,10 +17969,11 @@ do
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
     local drop, first = w.clicks.keyShown, w.clicks.clickLeft
-    local page = drop ~= nil and drop.template == "WowStyle1DropdownTemplate" and #drop.rows == 5
+    local page = drop ~= nil and drop.template == "WowStyle1DropdownTemplate" and #drop.rows == 6
         and drop.rows[1].label == "Opens the flyout" and drop.rows[2].label == "Casts the ability shown"
-        and drop.rows[3].label == "Casts its icons in sequence" and drop.rows[4].label == "Opens the editor"
-        and drop.rows[5].label == "Does nothing"
+        and drop.rows[3].label == "Chooses the ability shown"
+        and drop.rows[4].label == "Casts its icons in sequence" and drop.rows[5].label == "Opens the editor"
+        and drop.rows[6].label == "Does nothing"
         and drop.Text.text == "Casts the ability shown" and w.clickLabels.keyShown.text == "Keybind action:"
         and w.clicksHead.text == "Keybind and clicks on a flyout's button"
     local placed = page and drop.point[2] == w.clicksHead and drop.point[4] == first.point[4]

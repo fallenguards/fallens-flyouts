@@ -150,11 +150,11 @@ function F.KeyCasts(flyout) return F.InOrder(flyout) or F.HelpHarm(flyout) end
 function F.KeyShownOn(flyout)
     return type(flyout) == "table" and F.KeyShown(flyout) and not F.KeyCasts(flyout)
 end
--- What a flyout's keybind does ("Keybind action"): "open" it, "cast" the ability its button shows, "turn" (its icons
--- in turn), "win" (its window) or "none"; its own word, else the profile's. Help or harm, a box of its own, stands
--- over it (F.KeyCasts). keyShown holds true for "cast", and the word itself for "win" and "none".
-F.KEY_ACTIONS = { "open", "cast", "turn", "win", "none" }
-local KEY_WORDS = { win = true, none = true }
+-- What a flyout's keybind does ("Keybind action"): "open" it, "cast" the ability shown, "pick" (open to choose it),
+-- "turn" (its icons in turn), "win" (its window) or "none"; its own word, else the profile's. Help or harm stands
+-- over it (F.KeyCasts). keyShown holds true for "cast", and the word itself for "pick", "win" and "none".
+F.KEY_ACTIONS = { "open", "cast", "pick", "turn", "win", "none" }
+local KEY_WORDS = { win = true, none = true, pick = true }
 local function KeyWord(shown)
     if shown == true then return "cast" end
     return KEY_WORDS[shown] and shown or "open"
@@ -834,9 +834,11 @@ function F.OrderLay(unit)
     root:SetAttribute("keyshown" .. unit.index, shown)
     -- one that casts its icons in turn, or by help or harm: a click set to cast is its clicker's as that stands
     root:SetAttribute("inturn" .. unit.index, on and casts or nil)
-    -- its keybind set to its window or to nothing: its keys click its arrow by that name (OPENER_WRAP)
+    -- its keybind set to its window, to choosing what its button shows or to nothing: its keys click its arrow by
+    -- that name (OPENER_WRAP)
     local does = F.KeyAction(unit.flyout)
-    root:SetAttribute("kbtn" .. unit.index, not keyed and (does == "win" or does == "none") and does or nil)
+    root:SetAttribute("kbtn" .. unit.index,
+        not keyed and (does == "win" or does == "none" or does == "pick") and does or nil)
     if unit.caster then
         unit.caster:SetAttribute("ffshown", shown)
         unit.caster:SetAttribute("ffindex", unit.index)

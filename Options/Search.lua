@@ -69,7 +69,7 @@ local function Gather()
         if key == "way" or key == "wayBar" then one.also = "default direction orientation action bar" end
     end
     -- its keybind and clicks
-    local does = Joined(IT, { "doesOpen", "doesCast", "doesTurn", "doesWin", "doesNone" })
+    local does = Joined(IT, { "doesOpen", "doesCast", "doesPick", "doesTurn", "doesWin", "doesNone" })
     Adds(IT.modifierName, IT.modifierTip, Joined(IT.mods, F.MODS), function()
         return w.modifier, w.clickLabels.modifier
     end)
