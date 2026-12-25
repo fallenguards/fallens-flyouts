@@ -739,6 +739,27 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.17.0", date = "2026-12-25", parts = {
+        { name = "Added", items = {
+            "You can now make a new flyout in combat. Drag a spell, item or macro onto the + of a bar button, " ..
+                "as you do out of combat. This works with the \"Standard\" flyout style, for up to two new flyouts " ..
+                "per fight in each direction your flyouts open.",
+            "In combat, dragging an ability onto a flyout's + or over an open flyout now shows where the " ..
+                "ability will go, as out of combat. The icons move apart where it will go in, and an icon it will " ..
+                "replace lights up.",
+        } },
+        { name = "Fixed", items = {
+            "In combat, an icon dragged out of a flyout now goes where you let go of it. Before, letting go " ..
+                "did nothing and you had to click again to place it.",
+            "In combat, a flyout you have open now stays in front of your action bars while you drag an " ..
+                "ability to it. Before, the bars covered it.",
+            "In combat, clicking an icon in a flyout with an ability on your cursor no longer casts that icon " ..
+                "and drops the ability. If it came out of that flyout, the click puts it back in. Otherwise it " ..
+                "stays on your cursor and a red line tells you to drag it in.",
+            "Moving a flyout's button to another slot in combat now takes the flyout along when another " ..
+                "flyout starts with the same ability. Before, it could stay behind until combat ended.",
+        } },
+    } },
     { version = "1.16.1", date = "2026-12-24", parts = {
         { name = "Fixed", items = {
             "Fixed a \"FontString:SetPoint()\" error on a flyout button that shows the last used ability, seen " ..
