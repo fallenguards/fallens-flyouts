@@ -829,6 +829,8 @@ local function FightLay(unit, x, y, elapsed)
 end
 local function FightTick(_, elapsed)
     if not InCombatLockdown() or not GetCursorInfo() then return M.Fight(false) end
+    -- (a click with it is kept from the flyouts in sight, a drag's letting go is not: Core/Flyouts.lua)
+    F.ClickGuard()
     local x, y = GetCursorPosition()
     local drawn = {}
     for _, unit in ipairs(F.Showing()) do
@@ -857,6 +859,7 @@ function M.Fight(on)
     for _, unit in ipairs(F.Units()) do
         if unit.fightDrawn then FightStill(unit) end
     end
+    F.ClickGuard()
 end
 -- The gap closed for the flyout being changed or put away: the drawings are back on their buttons at once, with
 -- no slide (the buttons themselves are about to stand where what was let go puts them).

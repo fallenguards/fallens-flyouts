@@ -2376,9 +2376,9 @@ local function boot(alone)
             return rawget(t, k)
         end
         -- a flyout shown in a fight for what may be carried over it, and the gap its icons part round
-        if k == "peek" or k == "pgap" or k == "pbetween" or k == "paway" or k == "praised" or k == "psheet"
+        if k == "peek" or k == "pgap" or k == "pbetween" or k == "paway" or k == "psheet"
             or k == "plong" or k == "pbase" or k == "pspan" or k == "ptail" or k == "pleft" or k == "carry"
-            or k == "carryFly" or k == "ckind" or k == "cvalue" then
+            or k == "carryFly" or k == "ckind" or k == "cvalue" or k == "caway" then
             return rawget(t, k)
         end
         -- `pressed` is a local of the snippet run at a drag's start, and never set in any other

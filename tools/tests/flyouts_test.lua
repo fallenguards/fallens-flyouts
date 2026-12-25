@@ -14266,7 +14266,7 @@ do
     local tab = Drop.Tab("ActionButton1")
     check(tab ~= nil and tab:IsShown() and not tab.badge.shown, "and its plus is out of the way, as out of a fight")
     -- a click on it with something carried is kept from the bar under it, and says how it goes in
-    local eater, said = F.eater, #W.errors
+    local eater, said = unit.guard, #W.errors
     check(eater ~= nil and eater:IsShown() and eater.allOf == menu and eater.mouse == true
         and eater.level > menu.level and eater.level < sheet.level,
         "while it is seen, a frame under the one for what is let go keeps a click off the bars the flyout stands on")
@@ -14474,6 +14474,40 @@ do
     check(not menu:IsShown() and menu.strata == strata and menu.level == level,
         "put away, it is back in its own layer: " .. tostring(menu.strata) .. " " .. tostring(menu.level))
     host.strata = hostStrata
+    -- the open flyout likewise: the bars lifted while it is open in a fight, it stands over them by the next pass,
+    -- and is back in its own layer once they are back in theirs, or as it is shut
+    click(grip, true)
+    click(grip, false)
+    check(menu:IsShown() and menu.strata == strata and menu.level == level, "opened in a fight with the bars in their "
+        .. "own layer, the flyout is in its own")
+    host.strata = "TOOLTIP"
+    driverPass(1)
+    check(menu.strata == "TOOLTIP" and menu.level == 8000 and r.attrs["rose" .. f] == true,
+        "the bars lifted for a spell carried while it is open: by the next pass it stands over them")
+    host.strata = hostStrata
+    driverPass(1)
+    check(menu.strata == strata and menu.level == level and r.attrs["rose" .. f] == nil,
+        "the bars back in their layer: so is the flyout, by the next pass")
+    host.strata = "TOOLTIP"
+    driverPass(1)
+    tap("ESCAPE")
+    check(not menu:IsShown() and menu.strata == strata and menu.level == level and r.attrs["rose" .. f] == nil,
+        "shut while it stands over them: back in its own layer")
+    -- opened by what is let go on it while the bars are still lifted (the icon that gave way is carried): over them
+    carry(609)
+    mouseEnter(grip)
+    W.under = sheet
+    along(1.5)
+    DropOn(sheet)
+    flushAll()
+    check(menu:IsShown() and r.attrs.open == f and menu.strata == "TOOLTIP" and menu.level == 8000 and W.cursor ~= nil,
+        "let go on an icon with the bars lifted: the flyout opened for it stands over the bars, which stay lifted "
+        .. "for the icon that gave way")
+    host.strata = hostStrata
+    empty()
+    tap("ESCAPE")
+    away()
+    check(menu.strata == strata and menu.level == level, "and shut, it is in its own layer again")
     -- a locked flyout is not shown for it
     r.attrs["locked" .. f] = "locked"
     carry(605)
@@ -14654,14 +14688,18 @@ do
     W.cursor = nil
     fire("CURSOR_CHANGED")
     flushAll()
-    local shield = F.shield
+    local shield, said = unit.guard, #W.errors
     check(shield ~= nil and shield:IsShown() and shield.allOf == menu and shield.mouse == true,
         "the cursor emptied behind its back: a click on that flyout's icons is kept from them, till it lets go")
+    shield.scripts.OnMouseUp(shield, "LeftButton")
+    check(#W.errors == said, "with no word: nothing is carried to say it of")
     menu.mouseAt = nil
     mouseEnter(nil)
+    driverPass(9)
+    check(state("carry") ~= nil and shield:IsShown(), "the mouse off the flyout for nine passes: known still")
     driverPass(1)
     check(state("carry") == nil and F.carried == nil and not shield:IsShown(),
-        "the mouse off the flyout for a pass: it knows nothing of the cursor any more, and the icons take clicks again")
+        "off it for ten, two seconds: it knows nothing of the cursor any more, and the icons take clicks again")
     local casts = #W.casts
     along(0.5)
     W.under = unit.entries[1]
@@ -14682,6 +14720,60 @@ do
     check(state("carry") == nil, "a click on a bar button, and nothing is known any more")
     W.cursor = nil
     fire("CURSOR_CHANGED")
+    flushAll()
+    if not menu:IsShown() then
+        click(grip, true)
+        click(grip, false)
+    end
+    -- Carried by a click, with nothing known of it to the secure code (picked up or traded elsewhere): a click
+    -- would cast the icon and the game would drop what is carried. It is kept from the icons, with a word; a drag's
+    -- letting go is not kept from them.
+    local guard = unit.guard
+    check(guard == nil or not guard:IsShown(), "nothing carried: nothing lies over the open flyout's icons")
+    W.cursor = { "spell", 7, "spell", 704, 704 }
+    fire("CURSOR_CHANGED")
+    flushAll()
+    Move.FightTick(nil, 0.02)
+    guard = unit.guard
+    local warned = #W.errors
+    check(guard ~= nil and guard:IsShown() and guard.allOf == menu and guard.mouse == true and guard.level > menu.level,
+        "carried by a click, unknown to the secure code: a frame lies over the open flyout's icons")
+    guard.scripts.OnMouseUp(guard, "LeftButton")
+    check(#W.errors == warned + 1 and W.errors[#W.errors] == F.TEXT.dragIn and W.cursor ~= nil,
+        "a click there casts nothing and loses nothing, and says in red how it goes in: " .. tostring(W.errors[#W.errors]))
+    W.mouseDown = true
+    Move.FightTick(nil, 0.02)
+    check(not guard:IsShown(), "with a mouse button held, as in a drag, nothing lies over its icons: let go there, it "
+        .. "goes in")
+    W.mouseDown = nil
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    flushAll()
+    check(not guard:IsShown(), "and with nothing carried nothing lies there")
+    -- An icon dragged off its flyout in a fight is off it at once and on the cursor. Let go of outside the flyout,
+    -- it stays on the cursor; a click on an icon of that flyout puts it back in there, as a drag let go there does.
+    local before = ids()
+    local third = unit.entries[3]
+    local took = flyout.entries[3].id
+    along(2.5)
+    W.under = third
+    DragOff(third)
+    fire("CURSOR_CHANGED")
+    flushAll()
+    check(state("carry") == "spell:" .. tostring(took) and state("carryFly") == f and W.cursor ~= nil
+        and (unit.guard == nil or not unit.guard:IsShown()),
+        "an icon dragged off its flyout: the secure code knows what it put on the cursor, and no click is kept from "
+        .. "that flyout: " .. tostring(state("carry")))
+    local casts2 = #W.casts
+    along(0.9)
+    W.under = unit.entries[1]
+    click(unit.entries[1], true)
+    click(unit.entries[1], false)
+    fire("CURSOR_CHANGED")
+    flushAll()
+    check(W.cursor == nil and #W.casts == casts2 and flyout.entries[2] ~= nil and flyout.entries[2].id == took
+        and state("carry") == nil, "a click on the far rim of the first icon puts it back in after that icon, casts "
+        .. "nothing and empties the cursor: " .. ids() .. " (it was " .. before .. ")")
     if menu:IsShown() then tap("ESCAPE") end
     W.combat = false
     fire("PLAYER_REGEN_ENABLED")
