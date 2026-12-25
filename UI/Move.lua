@@ -17,7 +17,7 @@ local REACH = Art.ICON * 0.75
 local NEAR = 0.25
 -- Drop aim tuned like Android's Launcher3: icons part after a REST between two; the middle replaces.
 -- An icon lights after LIGHT on its middle half (INNER, also F.INNER) and stays lit within KEEP.
-local INNER, KEEP, LIGHT, REST = F.INNER, 0.4, 0.2, 0.15
+local INNER, KEEP, LIGHT, REST = F.INNER, F.HOLD, 0.2, 0.15
 
 local moving, landing
 -- something carried, its flyout open for it, with a gap where it rests between two icons (further down)
@@ -776,6 +776,13 @@ local function FightStill(unit)
     end
     unit.fightDrawn = nil
 end
+-- how far along the strip of `unit` the cursor is, in places, by the screen (nil off it, or where the game keeps
+-- the measure from addon code)
+function M.FightAt(unit)
+    local x, y = GetCursorPosition()
+    local read, r = pcall(FightAlong, unit, x, y)
+    return read and type(r) == "number" and r or nil
+end
 local function FightLay(unit, x, y, elapsed)
     local flyout = unit.flyout
     local gap, n = F.Gap(unit), #flyout.entries
@@ -798,7 +805,7 @@ local function FightLay(unit, x, y, elapsed)
         if gap then
             if s == gap then icon = nil elseif s > gap then icon = s - 1 end
         end
-        if icon and (#F.Full(flyout) >= F.MAX or math.abs(part - 0.5) < INNER) then target = icon end
+        if icon and (#F.Full(flyout) >= F.MAX or F.Lights(unit, icon, part, s)) then target = icon end
     end
     local step, whole, sliding = math.min(1, (elapsed or 1) * SLIDE), Art.ICON + Art.NEXT, false
     for j, frame in ipairs(unit.entries) do

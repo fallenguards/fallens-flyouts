@@ -84,6 +84,35 @@ F.GRIP_REACH = 8
 -- there is on the icon (it takes its place, or trades places with it), and beyond it, on the rim, is beside it.
 -- One number for the addon's own code out of a fight (UI/Move.lua) and for the secure code in one (F.WHERE).
 F.INNER = 0.25
+-- An icon lit for a replace stays lit while the cursor stays within this of its middle (UI/Move.lua, KEEP).
+F.HOLD = 0.4
+-- The same in a fight, where the secure code sees the mouse only at the game's passes (F.PEEK_BEAT) and where it is
+-- let go (F.WHERE). Icon `li`, drawn at place `ls`, the mouse `lp` of the way along that place: lit (`isLit`) on its
+-- middle half; and on the wider part of it where it was the one lit at the last pass (`plit`), or where the mouse
+-- has come across its middle half since that pass (`plast`: how far along the strip the mouse was then, in places).
+F.LIT = ([[
+    isLit = false
+    if li and lp then
+        local off = abs(lp - 0.5)
+        if off < %s then
+            isLit = true
+        elseif off < %s then
+            if plit == li then
+                isLit = true
+            elseif plast then
+                if lp >= 0.5 then isLit = plast < ls - %s else isLit = plast > ls - 1 + %s end
+            end
+        end
+    end
+]]):format(tostring(F.INNER), tostring(F.HOLD), tostring(0.5 - F.INNER), tostring(0.5 - F.INNER))
+-- what the secure code knows of the mouse over a flyout's strip is let go of, and the addon's code told so
+F.UNLIT = [[
+    if plit or plast then
+        local was = peek or owner:GetAttribute("open")
+        plit, plast = nil, nil
+        if was then owner:CallMethod("Passed", was, 0, -1) end
+    end
+]]
 
 -- With a spell carried the game lifts its own bars to the top layer and shows every slot of them, in a fight too
 -- (ActionBar.lua, UpdateFrameStrata). Out of a fight the addon's code then puts a flyout over them (Layer); in a
@@ -126,7 +155,7 @@ F.UNRISE = [[
 -- alone (`peek`) is put away, its icons taking the mouse again; the gap its icons' drawings part round (`pgap`) is
 -- closed, on that one or on the open one. Run ahead of whatever shuts, opens or changes a flyout.
 -- (On F: this file has no room for a local.)
-F.UNPEEK = [[
+F.UNPEEK = F.UNLIT .. [[
     if peek or pgap then
         local t = peek or owner:GetAttribute("open")
         if t and pgap then owner:CallMethod("Gapped", t, 0, true) end
@@ -1044,12 +1073,14 @@ F.PEEK_BEAT = ([[
             tracking = true
             local strip = owner:GetFrameRef("menu" .. t)
 ]] .. F.RISE .. [[
-            local was = pgap
+            local was, lit0, last0 = pgap, plit, plast
 ]] .. F.ALONG .. [[
             if not far then
-                pbetween = nil
+                pbetween, plit, plast = nil, nil, nil
+                -- (on the flyout's arrow, off the strip: at the button's end of it, F.LIT)
+                if owner:GetFrameRef("grip" .. t):IsUnderMouse(true) then plast = 0 end
                 if peek then
-                    if owner:GetFrameRef("grip" .. t):IsUnderMouse(true) then
+                    if plast then
                         paway = 0
                     else
                         paway = (paway or 0) + 1
@@ -1062,7 +1093,9 @@ F.PEEK_BEAT = ([[
             elseif peek and not pleft and owner:GetFrameRef("grip" .. t):IsUnderMouse(true) then
                 -- on the plus it came by, till it first leaves it: nothing parts (let go there, it goes in by
                 -- the button)
-                paway, pbetween = 0, nil
+                paway, pbetween, plit = 0, nil, nil
+                plast = (far - %s) / %s
+                if plast < 0 then plast = 0 end
             else
                 paway, pleft = 0, true
                 local r = (far - %s) / %s
@@ -1082,25 +1115,34 @@ F.PEEK_BEAT = ([[
                 if pgap then
                     if s == pgap then icon = nil elseif s > pgap then icon = s - 1 end
                 end
+                local shows
                 if not icon then
                     pbetween = nil
-                elseif owner:GetAttribute("locked" .. t) or (owner:GetAttribute("room" .. t) or 0) < 1
-                    or abs(part - 0.5) < %s then
-                    -- on an icon's middle (anywhere on it, of a flyout that takes no more): a gap further along closes
-                    pbetween = nil
-                    if pgap and pgap > icon then pgap = nil end
                 else
-                    local at = icon
-                    if part >= 0.5 then at = icon + 1 end
-                    if at == pgap then
+                    local li, lp, ls, isLit = icon, part, s
+]] .. F.LIT .. [[
+                    local locked = owner:GetAttribute("locked" .. t)
+                    if locked or (owner:GetAttribute("room" .. t) or 0) < 1 or isLit then
+                        -- The icon to be replaced (any part of it, of a flyout that takes no more): nothing parts
+                        -- for the mouse on it, and a gap further along closes.
                         pbetween = nil
-                    elseif pbetween == at then
-                        pgap, pbetween = at, nil
+                        if pgap and pgap > icon then pgap = nil end
+                        if not locked then shows = icon end
                     else
-                        pbetween = at
+                        local at = icon
+                        if part >= 0.5 then at = icon + 1 end
+                        if at == pgap then
+                            pbetween = nil
+                        elseif pbetween == at then
+                            pgap, pbetween = at, nil
+                        else
+                            pbetween = at
+                        end
                     end
                 end
+                plit, plast = shows, r
             end
+            if plit ~= lit0 or plast ~= last0 then owner:CallMethod("Passed", t, plit or 0, plast or -1) end
             if tracking then
                 if pgap ~= was then owner:CallMethod("Gapped", t, pgap or 0) end
                 -- the frame for what is let go follows the gap and the strip's length (F.SHEET_LAY)
@@ -1112,7 +1154,8 @@ F.PEEK_BEAT = ([[
             end
         end
     end
-]]):format(tostring(Art.FIRST - Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
+]]):format(tostring(Art.FIRST - Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(Art.FIRST - Art.NEXT / 2),
+    tostring(Art.ICON + Art.NEXT))
 -- Autoclose: an idle open flyout shuts after the root's "autoclose" time ("hoverclose" if opened by hover).
 -- Secure code has no clock: it counts state driver passes (0.2 s apart, SecureStateDriver.lua) in halves.
 F.BEAT = [[
@@ -1179,6 +1222,9 @@ F.PEEK = [[
                 local t, whole = f, true
 ]] .. F.SHEET_LAY .. [[
                 owner:CallMethod("Peeked", f)
+                -- (the mouse is on the plus, at the button's end of the strip: F.LIT)
+                plast = 0
+                owner:CallMethod("Passed", f, 0, 0)
                 strip:Show()
                 local pass = owner:GetFrameRef("beat")
                 if pass and RegisterUnitWatch then
@@ -1887,7 +1933,7 @@ local SWAP = CARRIED .. [[
 -- In-combat drop by position: the middle half swaps or replaces, either rim inserts on that side.
 -- `part`: 0 at the button end to 1 at the far end; in a gap it is read off the strip instead.
 F.WHERE = ([[
-    local part
+    local part, kept
     do
         local way = owner:GetAttribute("mway" .. f)
         local strip, t = owner:GetFrameRef("menu" .. f), f
@@ -1914,11 +1960,15 @@ F.WHERE = ([[
                 part = r - (s - 1)
             end
             local at = s
-            if gap then
-                if s == gap then
-                    if gap <= n then at, part = gap, 0 else at, part = n, 1 end
-                elseif s > gap then
-                    at = s - 1
+            if gap and s == gap then
+                if gap <= n then at, part = gap, 0 else at, part = n, 1 end
+            else
+                if gap and s > gap then at = s - 1 end
+                -- the icon lit: it is the one replaced on the wider part of it too (F.LIT)
+                if peek == f or owner:GetAttribute("open") == f then
+                    local li, lp, ls, isLit = at, part, s
+]] .. F.LIT .. [[
+                    kept = isLit
                 end
             end
             local name = at >= 1 and owner:GetAttribute("at" .. f .. "_" .. at)
@@ -1940,8 +1990,8 @@ F.WHERE = ([[
             end
         end
     end
-    local middle = part ~= nil and abs(part - 0.5) < %s
-]]):format(tostring(Art.FIRST - Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(Art.ICON),
+    local middle = part ~= nil and (kept == true or abs(part - 0.5) < %s)
+]] .. F.UNLIT):format(tostring(Art.FIRST - Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(Art.ICON),
     tostring(Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
 local LAND = [[
     if not (kind and PlayerInCombat()) then return end
@@ -2506,6 +2556,7 @@ local function Build()
     root.Refused = function(_, ...) xpcall(F.Refused, geterrorhandler(), ...) end
     root.Peeked = function(_, ...) xpcall(F.Peeked, geterrorhandler(), ...) end
     root.Gapped = function(_, ...) xpcall(F.Gapped, geterrorhandler(), ...) end
+    root.Passed = function(_, ...) xpcall(F.Passed, geterrorhandler(), ...) end
     root.Carried = function(_, ...) xpcall(F.Carried, geterrorhandler(), ...) end
     root.ClickSet = function(_, ...) xpcall(F.ClickSet, geterrorhandler(), ...) end
     root:SetAttribute("ffclickland", F.CLICK_LAND)
@@ -5507,12 +5558,33 @@ do
         if units[f] then Tell("gap", units[f], gap, atOnce) end
     end
     function F.Gap(unit) return F.gaps[unit.index] end
+    -- What the secure code kept of the mouse over the strip of flyout `f` at its last pass: the icon it had lit
+    -- (0: none) and how far along the strip the mouse was, in places (-1: off it). The addon lights by the same
+    -- rule from the same two (F.Lights), so the icon lit is the one a letting go there replaces (F.LIT).
+    F.lits, F.lasts = {}, {}
+    function F.Passed(f, lit, last)
+        F.lits[f] = lit ~= 0 and lit or nil
+        F.lasts[f] = last >= 0 and last or nil
+        if units[f] then Tell("pass", units[f], F.lits[f], F.lasts[f]) end
+    end
+    -- icon `icon` of `unit`, drawn at place `s`, the mouse `part` of the way along that place: lit, to be replaced
+    function F.Lights(unit, icon, part, s)
+        local off = math.abs(part - 0.5)
+        if off < F.INNER then return true end
+        if off >= F.HOLD then return false end
+        local f = unit.index
+        if F.lits[f] == icon then return true end
+        local last = F.lasts[f]
+        if not last then return false end
+        if part >= 0.5 then return last < s - (0.5 - F.INNER) end
+        return last > s - 1 + (0.5 - F.INNER)
+    end
     -- The fight over: whatever of this the secure code still holds is put away, and nothing is left unseen.
     function F.PeekRest()
         if InCombatLockdown() or not root then return end
         if F.sheet then
             root:Execute("local owner = self\n" .. F.UNPEEK .. "\nself:GetFrameRef('sheet'):Hide() psheet = nil\n"
-                .. "carry, carryFly, caway = nil, nil, nil")
+                .. "carry, carryFly, caway, plit, plast = nil, nil, nil, nil, nil")
         end
         for f = 1, #units do
             local unit = units[f]
@@ -5521,6 +5593,7 @@ do
                 unit.menu:SetAlpha(1)
             end
             if F.gaps[f] then F.Gapped(f, 0) end
+            F.lits[f], F.lasts[f] = nil, nil
         end
         if F.peeked then F.Peeked(0) end
         if F.carried then F.Carried(0) end

@@ -14172,7 +14172,8 @@ do
     end
     local function state(name) return rawget(W.env, name) end
     local told = {}
-    F.Watch(function(what, one) if one == unit then told[#told + 1] = what end end)
+    -- (not the word on what the secure code kept of the mouse at a pass, which comes with every pass)
+    F.Watch(function(what, one) if one == unit and what ~= "pass" then told[#told + 1] = what end end)
     check(sheet ~= nil and sheet.handsClicks == true and sheet.mouse == true and not sheet:IsShown()
         and sheet.wraps ~= nil and sheet.wraps.OnReceiveDrag ~= nil and r.attrs.peeks == true,
         "before a fight: a frame is ready to take what is let go on a flyout shown for it, letting clicks through")
@@ -14526,6 +14527,177 @@ do
     away()
     check(state("peek") == nil and not menu:IsShown() and menu.alpha == 1 and unit.veiled == nil and not sheet:IsShown()
         and unit.entries[1].mouse ~= false, "the fight over: nothing of it is left")
+    offBars(F.List())
+    F.Apply()
+    rebound()
+    flushAll()
+    check(not opens("1"), "none left behind for what follows")
+end
+
+print("an icon lit for a replace stays lit on the wider part of it, and what is let go there takes its place: in a "
+    .. "fight as out of one")
+do
+    login("Player-1-000000PM")
+    local F, Art, Move, Drop = NS.Flyouts, NS.Art, NS.Move, NS.Drop
+    for id = 501, 503 do stack("ActionButton1", id) end
+    flushAll()
+    local flyout, unit = F.At("ActionButton1")
+    local grip, menu, sheet = unit.opener, unit.menu, W.frames.FallensFlyoutsSheet
+    local STEP = Art.ICON + Art.NEXT
+    local upright = unit.way == "UP" or unit.way == "DOWN"
+    local function ids()
+        local out = {}
+        for i, held in ipairs(flyout.entries) do out[i] = tostring(held.id) end
+        return table.concat(out, " ")
+    end
+    local function now() return ids() .. " carrying " .. tostring(W.cursor and W.cursor[4]) end
+    local function carry(id)
+        C_Spell.PickupSpell(id)
+        fire("CURSOR_CHANGED")
+        flushAll()
+    end
+    local function empty()
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        flushAll()
+    end
+    -- the mouse that many places along the strip (2.5: the third icon's middle), for the addon's code and the
+    -- secure code alike
+    local function along(places)
+        local far = upright and menu:GetHeight() or menu:GetWidth()
+        local d, s = places * STEP + Art.FIRST - Art.NEXT / 2, menu:GetEffectiveScale()
+        menu.rect = upright and { 100, 100 + Art.STRIP, 300 + far, 300 } or { 100, 100 + far, 300 + Art.STRIP, 300 }
+        local function on(base, span)
+            local part = span and span > 0 and (d - base) / span
+            if not part or part < 0 or part > 1 then return nil end
+            if unit.way == "UP" then return { 0.5, part } end
+            if unit.way == "DOWN" then return { 0.5, 1 - part } end
+            if unit.way == "RIGHT" then return { part, 0.5 } end
+            return { 1 - part, 0.5 }
+        end
+        local x, y = 100 + Art.STRIP / 2, 300 + Art.STRIP / 2
+        if unit.way == "UP" then
+            y = 300 + d
+        elseif unit.way == "DOWN" then
+            y = 300 + far - d
+        elseif unit.way == "RIGHT" then
+            x = 100 + d
+        else
+            x = 100 + far - d
+        end
+        menu.mouseAt = on(0, far)
+        sheet.mouseAt = sheet:IsShown() and on(rawget(W.env, "pbase") or 0, rawget(W.env, "pspan")) or nil
+        W.mouseX, W.mouseY = x * s, y * s
+    end
+    check(ids() == "101 501 502 503", "a flyout of four: " .. ids())
+    -- The mouse moved from one place along the strip to another in that time, a frame every fiftieth of a second:
+    -- out of a fight the addon's own code sees each frame; in one the secure code sees every tenth (the game's
+    -- passes), and the addon draws at each.
+    local frames = 0
+    local function glide(fight, from, to, seconds)
+        local steps = math.max(1, math.floor(seconds / 0.02 + 0.5))
+        for k = 1, steps do
+            local at = from + (to - from) * k / steps
+            along(at)
+            if fight then
+                frames = frames + 1
+                if frames % 10 == 0 then
+                    driverPass(1)
+                    along(at)
+                end
+                Move.FightTick(nil, 0.02)
+            else
+                Move.Tick(0.02)
+            end
+        end
+    end
+    -- Four times something is carried from the flyout's plus along its strip and let go:
+    --  onto the third icon's middle, a rest, then on toward its far edge and a rest there;
+    --  in one move over the third icon's middle to near its far edge;
+    --  in one move to just inside the third icon's near edge, never as far as its middle;
+    --  onto the fourth icon's middle, then back to just inside the third icon's far edge.
+    -- The first two take the third icon's place. The last two go in between two icons, which part for it.
+    local function run(fight)
+        local trace = {}
+        local function go(id, moves)
+            frames = 0
+            carry(id)
+            local p
+            if fight then
+                mouseEnter(nil)
+                mouseEnter(grip)
+                W.under = sheet
+            else
+                local tab = Drop.Tab("ActionButton1")
+                tab.over = true
+                tab.scripts.OnEnter(tab)
+                p = Move.Preview()
+                tab.over, p.catcher.over = false, true
+            end
+            for _, move in ipairs(moves) do glide(fight, move[1], move[2], move[3]) end
+            local lit, gap
+            if fight then
+                for i, frame in ipairs(unit.entries) do
+                    if flyout.entries[i] and frame.lit == true then lit = i end
+                end
+                gap = F.Gap(unit)
+                DropOn(sheet)
+            else
+                p = Move.Preview()
+                lit, gap = p and p.target, p and p.gap
+                p.catcher.scripts.OnReceiveDrag(p.catcher)
+            end
+            fire("CURSOR_CHANGED")
+            flushAll()
+            trace[#trace + 1] = "lit " .. tostring(lit) .. " gap " .. tostring(gap) .. " | " .. now()
+            empty()
+            if menu:IsShown() then tap("ESCAPE") end
+            if fight then
+                menu.mouseAt, sheet.mouseAt = nil, nil
+                mouseEnter(nil)
+                driverPass(1)
+            end
+            flushAll()
+        end
+        go(601, { { 0.2, 2.5, 0.2 }, { 2.5, 2.5, 0.3 }, { 2.5, 2.87, 0.1 }, { 2.87, 2.87, 0.5 } })
+        go(602, { { 0.2, 2.85, 0.16 }, { 2.85, 2.85, 0.5 } })
+        go(603, { { 0.2, 2.12, 0.16 }, { 2.12, 2.12, 0.6 } })
+        go(604, { { 0.2, 3.5, 0.2 }, { 3.5, 3.5, 0.3 }, { 3.5, 2.88, 0.1 }, { 2.88, 2.88, 0.6 } })
+        return table.concat(trace, " || ")
+    end
+    local want = "lit 3 gap nil | 101 501 601 503 carrying 502 || lit 3 gap nil | 101 501 602 503 carrying 601 || "
+        .. "lit nil gap 3 | 101 501 603 602 503 carrying nil || lit nil gap 4 | 101 501 603 604 602 503 carrying nil"
+    local calm = run(false)
+    check(calm == want, "out of a fight: " .. calm)
+    -- as it began, for the same again in a fight
+    for i = #flyout.entries, 1, -1 do
+        local id = flyout.entries[i].id
+        if id == 601 or id == 602 or id == 603 or id == 604 then F.Remove(flyout, i) end
+    end
+    F.Stack(W.frames.ActionButton1, { kind = "spell", id = 502 })
+    flyout, unit = F.At("ActionButton1")
+    for i, held in ipairs(flyout.entries) do
+        if held.id == 502 and i ~= 3 then F.Move(flyout, i, 3) end
+    end
+    empty()
+    flyout, unit = F.At("ActionButton1")
+    grip, menu = unit.opener, unit.menu
+    if menu:IsShown() then tap("ESCAPE") end
+    flushAll()
+    check(ids() == "101 501 502 503" and not menu:IsShown(), "as it began: " .. ids())
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    local fought = run(true)
+    check(fought == want, "in a fight: " .. fought)
+    check(fought == calm, "each of the four ends in a fight as it does out of one")
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    W.under, menu.mouseAt, sheet.mouseAt = nil, nil, nil
+    W.mouseX, W.mouseY = 5000, 5000
     offBars(F.List())
     F.Apply()
     rebound()
