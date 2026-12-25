@@ -186,10 +186,51 @@ F.ALONG = [[
         end
     end
 ]]
+-- In a fight a click's code is told nothing of the cursor. What this code itself put there, though, it knows: the
+-- ability of the icon that gave way at a swap (SWAP: `carry`, of flyout `carryFly`), for as long as the mouse has
+-- stayed on that flyout since (F.PEEK_BEAT lets go of it else; so does any drag, any click on a bar button and the
+-- flyout's shutting: F.UNCARRY). A click on an icon or on the plus of that flyout then sets it down as what is let go
+-- there is set down (`clickBody` names the root's snippet for that, run with what is known in the cursor's place),
+-- and the addon's own code, which may in a fight, empties the cursor and gives it what gave way in turn (F.ClickSet).
+-- Out of a fight a click sets down what is carried, whatever it is (ENTRY_WRAP, F.Dropped).
+F.UNCARRY = [[
+    if carry then
+        carry, carryFly = nil, nil
+        owner:CallMethod("Carried", 0)
+    end
+]]
+F.CLICK_DROP = [[
+        do
+            local held, of = carry, carryFly
+            local k, v = strmatch(held, "^(%a+):(.+)$")
+            v = tonumber(v) or v
+            carry, carryFly = nil, nil
+            local a, was
+            if k == "spell" then
+                ckind, cvalue = "spell", nil
+                a, was = owner:RunFor(self, owner:GetAttribute(clickBody), nil, v, nil)
+            elseif k == "item" or k == "macro" then
+                ckind, cvalue = k, v
+                a, was = owner:RunFor(self, owner:GetAttribute(clickBody))
+            end
+            ckind, cvalue = nil, nil
+            if a == "clear" then
+                owner:CallMethod("ClickSet", was ~= nil)
+            else
+                -- not taken (refused, said in red): it is on the cursor still
+                carry, carryFly = held, of
+            end
+            if not carry then owner:CallMethod("Carried", 0) end
+        end
+]]
+-- the head of a snippet run for such a click: what a drop's code is told, from what is known
+F.CLICK_PRE = [[
+    local button, kind, value = nil, ckind, cvalue
+]]
 -- the open one hides; every key goes back to its opener
 local SHUT = [[
     do
-]] .. F.UNPEEK .. [[
+]] .. F.UNCARRY .. F.UNPEEK .. [[
         if psheet then
             local sheet = owner:GetFrameRef("sheet")
             if sheet then sheet:Hide() end
@@ -518,6 +559,13 @@ local OPENER_WRAP = [[
     local mine = self:GetAttribute("ffindex")
     -- its keybind set to open its window (the addon's own code, at its PostClick) or to do nothing
     if button == "win" or button == "none" then return false end
+    -- what this code put on the cursor, set down by a click on the flyout's plus (F.CLICK_DROP)
+    if carry and carryFly == mine and button == "LeftButton" and PlayerInCombat() and self:IsUnderMouse(true) then
+        if down then return false end
+        local clickBody = "ffclickplus"
+]] .. F.CLICK_DROP .. [[
+        return false
+    end
     if not down then
         local aimed
         if held == mine then
@@ -571,6 +619,7 @@ local OPENER_WRAP = [[
 -- Bar button click opens its flyout on release; no flyout, or a full cursor, goes to the bar.
 -- Wrapped before any fight (none can be wrapped in one); in a fight [cursor] always reads empty.
 local HOST_WRAP = [[
+]] .. F.UNCARRY .. [[
     local mine = owner:GetAttribute("host-" .. self:GetName())
     -- With "Click elsewhere to shut a flyout" on, a press of the mouse on a bar button with no flyout shuts the
     -- open one, and the button does what it does (F.AWAY tells why this is done here). The mouse is on the
@@ -672,6 +721,7 @@ local HOST_WRAP = [[
 -- OnReceiveDrag wrap: "message" lets the game place what is carried, then runs the after body.
 local DROP_BEFORE = [[
     setdown, setwhat = nil, nil
+]] .. F.UNCARRY .. [[
     return "message", "drop"
 ]]
 -- the flyout `mine` hung on this button (`self`, `name`), with this button's keys
@@ -858,6 +908,7 @@ local CLICK_AFTER = [[
 -- Locked bars with no drag key held lift nothing; the button keeps its ability.
 F.HOST_LIFT = [[
     if not PlayerInCombat() then return end
+]] .. F.UNCARRY .. [[
     local name = self:GetName()
     local had = owner:GetAttribute("host-" .. name)
     if not had then return end
@@ -924,6 +975,13 @@ F.SENSED = [[
 -- open flyout is read the same way. Away from the strip and the plus for two passes, one shown so is put away.
 F.PEEK_BEAT = ([[
     local tracking
+    if carry then
+        local strip, grip = owner:GetFrameRef("menu" .. carryFly), owner:GetFrameRef("grip" .. carryFly)
+        if owner:GetAttribute("open") ~= carryFly or not PlayerInCombat()
+            or not ((strip and strip:IsUnderMouse(true)) or (grip and grip:IsUnderMouse(true))) then
+]] .. F.UNCARRY .. [[
+        end
+    end
     do
         local t = peek
         if not t and PlayerInCombat() and owner:GetAttribute("peeks") then t = owner:GetAttribute("open") end
@@ -1439,6 +1497,7 @@ local KEYS_OF = [[
 ]]
 local LIFT = [[
     if not PlayerInCombat() then return end
+]] .. F.UNCARRY .. [[
     lifted, liftedAt = nil, nil
     local f = self:GetAttribute("fffly")
     if not f or owner:GetAttribute("still" .. f) then return false end
@@ -1596,6 +1655,16 @@ F.ADD_TAIL = [[
     return "clear"
 ]]
 local ADD = CARRIED .. F.ADD_TAIL
+-- In a fight what is let go on a flyout's arrow, whose reach takes in its plus, is added to the flyout.
+F.PLUS_DROP = [[
+    if not (kind and PlayerInCombat()) then return end
+]] .. F.UNCARRY .. [[
+    local f = self:GetAttribute("ffindex")
+    local to, part = 1, nil
+    -- (no icon was let go on here: LAND keeps these)
+    local landLifted, landAt = nil, nil
+]] .. F.PEEK_PLUS .. ADD
+F.CLICK_PLUS = F.CLICK_PRE .. F.PLUS_DROP
 -- A flyout made in a fight: what is let go on the plus of a bar button that has none, where a frame of the addon's
 -- takes the drop (F.Catcher). A spare flyout's frames, laid out before the fight for the way that button's flyouts
 -- open (F.Spares), are hung on the button; its first icon is given the button's own ability, and the one let go is
@@ -1604,6 +1673,7 @@ local ADD = CARRIED .. F.ADD_TAIL
 -- a flyout the frame stands over the flyout's arrow: what is let go there is added to the flyout, as on the arrow.
 F.CREATE = [[
     if not (kind and PlayerInCombat()) then return false end
+]] .. F.UNCARRY .. [[
     local catcher = self
     if not catcher:GetAttribute("ffarmed") then return false end
     self = catcher:GetParent()
@@ -1749,6 +1819,13 @@ local SWAP = CARRIED .. [[
     -- set down by a press that became a drag (LIFT): what the icon held is on the cursor at the release
     if pressed then setwhat = gone end
     owner:CallMethod("Swapped", self:GetName(), kind, id, part)
+    -- what gave way is on the cursor now, by this code's own doing: known, for a click that sets it down in this
+    -- flyout (F.CLICK_DROP)
+    if gone and (strfind(gone, "spell:", 1, true) == 1 or strfind(gone, "item:", 1, true) == 1
+        or strfind(gone, "macro:", 1, true) == 1) then
+        carry, carryFly = gone, f
+        owner:CallMethod("Carried", f)
+    end
     -- a toy comes onto the cursor as an item by its number, which the game picks up from the Toy Box
     if was == "toy" then return "clear", "item", back end
     return "clear", was, back
@@ -1814,6 +1891,7 @@ F.WHERE = ([[
     tostring(Art.NEXT / 2), tostring(Art.ICON + Art.NEXT), tostring(F.INNER))
 local LAND = [[
     if not (kind and PlayerInCombat()) then return end
+]] .. F.UNCARRY .. [[
     -- The release of a press that set down on this icon what was carried (LIFT, below): what that left on the
     -- cursor is not set down a second time.
     if setdown and not pressed then
@@ -1911,6 +1989,7 @@ LIFT = [[
 F.SHEET = [[
     if not (peek or psheet) then return false end
 ]] .. LAND
+F.CLICK_LAND = F.CLICK_PRE .. LAND
 -- A pick key acts on its press and shuts on its release, unless the
 -- flyout's key is still held. The mouse acts on its release, as on the
 -- game's own flyouts: its press may be the start of a move, and a press
@@ -1942,6 +2021,14 @@ local ENTRY_WRAP = [[
     -- and casts nothing. In a fight this code is told nothing of the cursor at a click (HOST_WRAP): what is
     -- carried goes in by a drag let go on the icon.
     if button == "LeftButton" and owner:GetAttribute("carrying") and not PlayerInCombat() then return false end
+    -- In a fight, what this code itself put on the cursor is set down by a click on an icon of the flyout it came
+    -- out of, where it is let go (F.CLICK_DROP).
+    if carry and button == "LeftButton" and PlayerInCombat() and self:GetAttribute("fffly") == carryFly then
+        if down then return false end
+        local clickBody = "ffclickland"
+]] .. F.CLICK_DROP .. [[
+        return false
+    end
     -- hovered in the game's Quick Keybind Mode, a mouse button other than the left and the right is the key
     -- being set for this icon (UI/Keys.lua) and casts nothing, as the game's own bar buttons cast nothing then
     if owner:GetAttribute("binding") and button ~= "LeftButton" and button ~= "RightButton" and button ~= "Key"
@@ -2365,6 +2452,10 @@ local function Build()
     root.Refused = function(_, ...) xpcall(F.Refused, geterrorhandler(), ...) end
     root.Peeked = function(_, ...) xpcall(F.Peeked, geterrorhandler(), ...) end
     root.Gapped = function(_, ...) xpcall(F.Gapped, geterrorhandler(), ...) end
+    root.Carried = function(_, ...) xpcall(F.Carried, geterrorhandler(), ...) end
+    root.ClickSet = function(_, ...) xpcall(F.ClickSet, geterrorhandler(), ...) end
+    root:SetAttribute("ffclickland", F.CLICK_LAND)
+    root:SetAttribute("ffclickplus", F.CLICK_PLUS)
     root.Swapped = function(_, ...) xpcall(F.Swapped, geterrorhandler(), ...) end
     root.Paged = function(_, ...) xpcall(F.Paged, geterrorhandler(), ...) end
     root.Pressed = function(_, name, kind) Tell("pressed", name, kind) end
@@ -3147,13 +3238,7 @@ local function Unit(f)
     root:WrapScript(opener, "OnHide", F.BAR_HID)
     root:WrapScript(opener, "OnShow", F.BAR_SHOWN)
     -- in a fight what is dropped on the arrow is added to the flyout
-    root:WrapScript(opener, "OnReceiveDrag", [[
-        if not (kind and PlayerInCombat()) then return end
-        local f = self:GetAttribute("ffindex")
-        local to, part = 1, nil
-        -- (no icon was let go on here: LAND keeps these)
-        local landLifted, landAt = nil, nil
-    ]] .. F.PEEK_PLUS .. ADD)
+    root:WrapScript(opener, "OnReceiveDrag", F.PLUS_DROP)
     root:SetAttribute("opener" .. f, OPENER .. f)
     opener:SetScript("PostClick", function(_, button, down)
         Tell("opener", unit, button, down)
@@ -5269,6 +5354,46 @@ do
         eater:SetAllPoints(unit.menu)
         eater:Show()
     end
+    -- Over an open flyout's icons, to keep a click from them: the secure code takes a click there for the setting down
+    -- of what it put on the cursor (F.CLICK_DROP), and the cursor has been emptied since by something it was not told
+    -- of. Up until the secure code lets go of that (the mouse off the flyout), which it says (F.Carried).
+    local function Shield(unit, on)
+        local shield = F.shield
+        if not on then
+            if shield then shield:Hide() end
+            return
+        end
+        if not shield then
+            shield = CreateFrame("Frame", nil, UIParent)
+            shield:Hide()
+            shield:EnableMouse(true)
+            F.shield = shield
+        end
+        shield:SetFrameStrata(unit.menu:GetFrameStrata())
+        shield:SetFrameLevel(unit.menu:GetFrameLevel() + 30)
+        shield:ClearAllPoints()
+        shield:SetAllPoints(unit.menu)
+        shield:Show()
+    end
+    -- The secure code knows what is on the cursor, of flyout `f` (0: no longer). Held against the cursor at its
+    -- every change (UI/Drop.lua).
+    function F.Carried(f)
+        F.carried = f ~= 0 and f or nil
+        if not F.carried then Shield(nil, false) end
+        Tell("carried", F.carried and units[F.carried] or nil)
+    end
+    function F.CarryGuard()
+        local unit = F.carried and units[F.carried]
+        Shield(unit, unit ~= nil and InCombatLockdown() and not Carries())
+    end
+    -- A click set down what the secure code knew to be carried (F.CLICK_DROP): the cursor is emptied, and given the
+    -- icon that gave way (`swapped`), as the game does both at a drop. Addon code may, in a fight.
+    function F.ClickSet(swapped)
+        ClearCursor()
+        if swapped and F.gone then Pickup(F.gone) end
+        F.gone = nil
+        Tell("clickset", swapped == true)
+    end
     -- The secure code showed flyout `f` for what may be carried over its plus, before the strip is shown (0: it put
     -- that one away, after the strip is hidden). Seen only while something is carried: how see-through a frame is,
     -- addon code may set in a fight.
@@ -5318,7 +5443,8 @@ do
     function F.PeekRest()
         if InCombatLockdown() or not root then return end
         if F.sheet then
-            root:Execute("local owner = self\n" .. F.UNPEEK .. "\nself:GetFrameRef('sheet'):Hide() psheet = nil")
+            root:Execute("local owner = self\n" .. F.UNPEEK .. "\nself:GetFrameRef('sheet'):Hide() psheet = nil\n"
+                .. "carry, carryFly = nil, nil")
         end
         for f = 1, #units do
             local unit = units[f]
@@ -5330,6 +5456,7 @@ do
         end
         if F.peeked then F.Peeked(0) end
         Eater(nil, false)
+        if F.carried then F.Carried(0) end
     end
     -- A flyout open as a fight begins: the game's passes are asked for, for the gap (F.PEEK_BEAT).
     function F.PeekArm()
@@ -8655,6 +8782,8 @@ function F.Swapped(name, kind, id, part)
     if kind == "macro" then entry = Macros.Entry(id) or { kind = kind, id = (GetMacroInfo(id)) } end
     local old, new = F.Replace(flyout, i, entry, true)
     if not new then return end
+    -- (the one that gave way: on the cursor by the game's doing at a drop, by F.ClickSet at a click)
+    F.gone = old
     frame.entry = new
     frame.icon:SetTexture(F.Shown(new))
     pending = true

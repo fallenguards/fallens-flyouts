@@ -407,6 +407,7 @@ local function Refresh()
     -- in a fight: a flyout shown for what may be carried is seen with it, and its icons part and light (UI/Move.lua)
     local fought = InCombatLockdown()
     if fought and F.PeekCarry then F.PeekCarry() end
+    if F.CarryGuard then F.CarryGuard() end
     if ns.Move and ns.Move.Fight then ns.Move.Fight(fits and fought) end
     -- (locked, every change: what may go in is one of a flyout's own icons only while it is carried)
     if kind == lastKind and not F.AnyOn(F.Locked) then return end

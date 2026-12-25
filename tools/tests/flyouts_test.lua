@@ -14499,6 +14499,202 @@ do
     check(not opens("1"), "none left behind for what follows")
 end
 
+print("what a swap leaves on the cursor is set down by a click in the same flyout, in a fight as out of one")
+do
+    login("Player-1-000000CK")
+    local F, Art, Move, Drop = NS.Flyouts, NS.Art, NS.Move, NS.Drop
+    for id = 501, 503 do stack("ActionButton1", id) end
+    flushAll()
+    local flyout, unit = F.At("ActionButton1")
+    local f, r = unit.index, root()
+    local grip, menu = unit.opener, unit.menu
+    local STEP = Art.ICON + Art.NEXT
+    local upright = unit.way == "UP" or unit.way == "DOWN"
+    local function ids()
+        local out = {}
+        for i, held in ipairs(flyout.entries) do out[i] = tostring(held.id) end
+        return table.concat(out, " ")
+    end
+    local function now() return ids() .. " carrying " .. tostring(W.cursor and W.cursor[4]) end
+    local function carry(id)
+        C_Spell.PickupSpell(id)
+        fire("CURSOR_CHANGED")
+        flushAll()
+    end
+    local function empty()
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        flushAll()
+    end
+    local function along(places)
+        local far = upright and menu:GetHeight() or menu:GetWidth()
+        local d, s = places * STEP + Art.FIRST - Art.NEXT / 2, menu:GetEffectiveScale()
+        menu.rect = upright and { 100, 100 + Art.STRIP, 300 + far, 300 } or { 100, 100 + far, 300 + Art.STRIP, 300 }
+        local x, y, part = 100 + Art.STRIP / 2, 300 + Art.STRIP / 2, d / far
+        if unit.way == "UP" then
+            y, menu.mouseAt = 300 + d, { 0.5, part }
+        elseif unit.way == "DOWN" then
+            y, menu.mouseAt = 300 + far - d, { 0.5, 1 - part }
+        elseif unit.way == "RIGHT" then
+            x, menu.mouseAt = 100 + d, { part, 0.5 }
+        else
+            x, menu.mouseAt = 100 + far - d, { 1 - part, 0.5 }
+        end
+        W.mouseX, W.mouseY = x * s, y * s
+    end
+    local function state(name) return rawget(W.env, name) end
+    -- the flyout as a list of abilities says, by the addon's own calls, out of a fight
+    local function arrange(order)
+        local want = {}
+        for _, id in ipairs(order) do want[id] = true end
+        for i = #flyout.entries, 1, -1 do
+            if not want[flyout.entries[i].id] then F.Remove(flyout, i) end
+        end
+        for _, id in ipairs(order) do
+            local has
+            for _, held in ipairs(flyout.entries) do has = has or held.id == id end
+            if not has then F.Stack(W.frames.ActionButton1, { kind = "spell", id = id }) end
+        end
+        flyout, unit = F.At("ActionButton1")
+        for i, id in ipairs(order) do
+            for j, held in ipairs(flyout.entries) do
+                if held.id == id and j ~= i then F.Move(flyout, j, i) end
+            end
+        end
+        W.cursor = nil
+        fire("CURSOR_CHANGED")
+        flushAll()
+        flyout, unit = F.At("ActionButton1")
+        f, grip, menu = unit.index, unit.opener, unit.menu
+    end
+    check(ids() == "101 501 502 503", "a flyout of four: " .. ids())
+    -- Something let go on the second icon's middle, which gives way onto the cursor; a click on the third icon's
+    -- middle with that; a click on the plus with what that gave.
+    local function run(fight)
+        local trace = {}
+        click(grip, true)
+        click(grip, false)
+        carry(701)
+        local second, third = unit.entries[2], unit.entries[3]
+        along(1.5)
+        if fight then
+            W.under = second
+            DropOn(second)
+        else
+            second.scripts.OnEnter(second, true)
+            local p = Move.Preview()
+            p.catcher.over = true
+            for _ = 1, 5 do Move.Tick(0.02) end
+            p.catcher.scripts.OnReceiveDrag(p.catcher)
+        end
+        fire("CURSOR_CHANGED")
+        flushAll()
+        trace[#trace + 1] = now()
+        local casts = #W.casts
+        along(2.5)
+        if fight then
+            W.under = third
+            click(third, true)
+            click(third, false)
+        else
+            third.scripts.OnEnter(third, true)
+            local p = Move.Preview()
+            p.catcher.over = true
+            for _ = 1, 5 do Move.Tick(0.02) end
+            p.catcher.scripts.OnMouseUp(p.catcher)
+        end
+        fire("CURSOR_CHANGED")
+        flushAll()
+        trace[#trace + 1] = now() .. (#W.casts == casts and " cast none" or " CAST")
+        if fight then
+            W.under = grip
+            menu.mouseAt = nil
+            click(grip, true)
+            click(grip, false)
+        else
+            local tab = Drop.Tab("ActionButton1")
+            tab.over = true
+            W.mouseX, W.mouseY = 5000, 5000
+            tab.scripts.OnEnter(tab)
+            tab.scripts.OnMouseUp(tab)
+            tab.over = false
+        end
+        fire("CURSOR_CHANGED")
+        flushAll()
+        trace[#trace + 1] = now() .. (menu:IsShown() and " open" or " shut")
+        if menu:IsShown() then tap("ESCAPE") end
+        return table.concat(trace, " | ")
+    end
+    local out = run(false)
+    check(out == "101 701 502 503 carrying 501 | 101 701 501 503 carrying 502 cast none | 502 101 701 501 503 carrying nil open",
+        "out of a fight: " .. out)
+    arrange({ 101, 501, 502, 503 })
+    check(ids() == "101 501 502 503" and not menu:IsShown(), "as it began: " .. ids())
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    local fought = run(true)
+    check(fought == out, "in a fight each step ends as it does out of one:\n      in a fight:  " .. fought
+        .. "\n      out of one:  " .. out)
+    check(state("carry") == nil and F.carried == nil, "with it set down, nothing more is known of the cursor")
+
+    -- known only while the mouse stays on that flyout: off it for a pass, a click on an icon casts as ever
+    click(grip, true)
+    click(grip, false)
+    carry(702)
+    along(1.5)
+    W.under = unit.entries[2]
+    DropOn(unit.entries[2])
+    fire("CURSOR_CHANGED")
+    flushAll()
+    check(state("carry") ~= nil and state("carryFly") == f and F.carried == f and W.cursor ~= nil,
+        "after a swap the secure code knows what it put on the cursor: " .. tostring(state("carry")))
+    -- the cursor emptied by something the secure code is not told of: a click on the icons is kept from them
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    flushAll()
+    local shield = F.shield
+    check(shield ~= nil and shield:IsShown() and shield.allOf == menu and shield.mouse == true,
+        "the cursor emptied behind its back: a click on that flyout's icons is kept from them, till it lets go")
+    menu.mouseAt = nil
+    mouseEnter(nil)
+    driverPass(1)
+    check(state("carry") == nil and F.carried == nil and not shield:IsShown(),
+        "the mouse off the flyout for a pass: it knows nothing of the cursor any more, and the icons take clicks again")
+    local casts = #W.casts
+    along(0.5)
+    W.under = unit.entries[1]
+    click(unit.entries[1], true)
+    click(unit.entries[1], false)
+    check(#W.casts == casts + 1, "and a click on an icon casts it, as ever: " .. tostring(W.casts[#W.casts]))
+    -- a click on a bar button ends it too: what was carried is the bar's from there
+    click(grip, true)
+    click(grip, false)
+    carry(703)
+    along(1.5)
+    W.under = unit.entries[2]
+    DropOn(unit.entries[2])
+    fire("CURSOR_CHANGED")
+    flushAll()
+    check(state("carry") ~= nil, "known again after another swap")
+    mouse(W.frames.ActionButton3)
+    check(state("carry") == nil, "a click on a bar button, and nothing is known any more")
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    if menu:IsShown() then tap("ESCAPE") end
+    W.combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 6 do flushAll() end
+    W.guard = nil
+    mouseEnter(nil)
+    offBars(F.List())
+    F.Apply()
+    rebound()
+    flushAll()
+    check(not opens("1"), "none left behind for what follows")
+end
+
 print("a flyout made in a fight: an ability let go on the plus of a button with none, as out of one")
 do
     local F, Drop, Art = NS.Flyouts, NS.Drop, NS.Art

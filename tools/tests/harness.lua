@@ -622,13 +622,55 @@ function Frame:GetFont()
 end
 -- a click's wrap is run by click(); any other script's is kept under the script's name, with the body
 -- the client runs after its own handler
+-- A snippet as the client makes it into code (RestrictedExecution.lua, BuildRestrictedClosure): refused with the
+-- word "function" or a brace anywhere in it, a comment too; and its body is that of a function of the names the
+-- client's caller gives it (`signature`), so that "..." is there only where those names end in it. W.snippets keeps
+-- each one seen, with its names, for a check against the client's own Lua (tools/tests/snippets51.lua).
+function snippetOK(body, signature, what)
+    if type(body) ~= "string" then return end
+    W.snippets = W.snippets or {}
+    -- each one once, written out where asked for (FF_SNIPPETS names the file): the names, the body's length, the body
+    local key = signature .. "\0" .. body
+    local out = not W.snippets[key] and os.getenv("FF_SNIPPETS")
+    if out then
+        local file = assert(io.open(out, "ab"))
+        file:write(signature, "\n", what:gsub("\n", " "), "\n", #body, "\n", body, "\n")
+        file:close()
+    end
+    W.snippets[key] = what
+    assert(not body:find("function", 1, true), what .. ': the word "function" is in a snippet: the client refuses it')
+    assert(not body:find("[{}]"), what .. ": a brace is in a snippet: the client refuses it")
+    local made, err = load("return function (" .. signature .. ") " .. body .. "\nend", what, "t", {})
+    assert(made, what .. ": the client cannot make this snippet into code: " .. tostring(err))
+end
+-- the names each wrapped script's snippet is given, before the frame's own script and after it (SecureHandlers.lua)
+-- (in a block: the harness and a test are one chunk, which holds 200 locals at most)
+do
+local WRAP_NAMES = {
+    OnClick = { "self,button,down", "self,message,button,down" },
+    OnDoubleClick = { "self,button,down", "self,message,button,down" },
+    PreClick = { "self,button,down", "self,message,button,down" },
+    PostClick = { "self,button,down", "self,message,button,down" },
+    OnEnter = { "self", "self,message" },
+    OnLeave = { "self", "self,message" },
+    OnShow = { "self", "self,message" },
+    OnHide = { "self", "self,message" },
+    OnMouseWheel = { "self,offset", "self,message,offset" },
+    OnDragStart = { "self,button,kind,value,...", "self,message,button" },
+    OnReceiveDrag = { "self,button,kind,value,...", "self,message,button" },
+    OnAttributeChanged = { "self,name,value", "self,message,name,value" },
+}
 function Frame:WrapScript(frame, script, body, after)
+    local names = assert(WRAP_NAMES[script], "the client wraps no " .. tostring(script))
+    snippetOK(body, names[1], tostring(frame.name) .. " " .. script)
+    snippetOK(after, names[2], tostring(frame.name) .. " " .. script .. " (after)")
     if script == "OnClick" then
         frame.wrap, frame.header, frame.wrapAfter = body, self, after
         return
     end
     frame.wraps = frame.wraps or {}
     frame.wraps[script] = { before = body, after = after, header = self }
+end
 end
 -- secure code calls a function of the addon's: that one runs as addon code does
 function Frame:CallMethod(name, ...)
@@ -1498,14 +1540,19 @@ do
     end
 end
 -- a call runs after another's, as the client lets an addon listen in
+-- As the client: what is hooked on runs after the function, and an error of its own is reported and goes no
+-- further (the function's caller is not stopped by it).
 function hooksecurefunc(holder, name, after)
     local first = holder[name]
     holder[name] = function(...)
         local out = { first(...) }
-        after(...)
+        local ok, err = pcall(after, ...)
+        if not ok then geterrorhandler()(err) end
         return table.unpack(out)
     end
 end
+-- the client's own word on where code is run from, as text
+function debugstack() return "(the fake client keeps no stack)" end
 -- a slot's icon: a macro's own, a spell's
 function GetActionTexture(slot)
     local placed = W.placed and W.placed[slot]
@@ -2330,7 +2377,8 @@ local function boot(alone)
         end
         -- a flyout shown in a fight for what may be carried over it, and the gap its icons part round
         if k == "peek" or k == "pgap" or k == "pbetween" or k == "paway" or k == "praised" or k == "psheet"
-            or k == "plong" or k == "pbase" or k == "pspan" or k == "ptail" or k == "pleft" then
+            or k == "plong" or k == "pbase" or k == "pspan" or k == "ptail" or k == "pleft" or k == "carry"
+            or k == "carryFly" or k == "ckind" or k == "cvalue" then
             return rawget(t, k)
         end
         -- `pressed` is a local of the snippet run at a drag's start, and never set in any other
@@ -2339,11 +2387,24 @@ local function boot(alone)
         error("snippet read of a missing global: " .. tostring(k))
     end })
     NS = {}
+    -- As the client: an addon's saved data is not there while its files run. It is given once they have run, over
+    -- whatever a file made under that name meanwhile, and then the addon is told (ADDON_LOADED). A file that reads
+    -- its saved data as it runs reads nothing.
+    local saved = FallensFlyoutsDB
+    FallensFlyoutsDB = nil
     for _, file in ipairs(tocFiles()) do
         assert(loadfile(file))("FallensFlyouts", NS)
     end
+    if saved ~= nil then FallensFlyoutsDB = saved end
+    fire("ADDON_LOADED", "FallensFlyouts")
     -- alone: the dev folder is off, as for anyone who downloads the addon
-    if DRIVER and not alone then assert(loadfile(DRIVER))() end
+    if DRIVER and not alone then
+        local kept = FallensFlyoutsDevDB
+        FallensFlyoutsDevDB = nil
+        assert(loadfile(DRIVER))()
+        if kept ~= nil then FallensFlyoutsDevDB = kept end
+        fire("ADDON_LOADED", "FallensFlyoutsDev")
+    end
     -- a test's to set: what another addon registers ahead of the login
     if type(BEFORE_LOGIN) == "function" then BEFORE_LOGIN() end
     fire("PLAYER_LOGIN")
@@ -2461,10 +2522,21 @@ function Frame:GetScript(k)
         if frame.scripts[k] then return frame.scripts[k](frame, motion, ...) end
     end
 end
+-- A snippet run by secure code for another frame, in this frame's own world (the client's RunFor): told "self,...",
+-- and what it answers is handed back.
+function Frame:RunFor(other, body, ...)
+    assert(W.secure, "RunFor is secure code's alone")
+    assert(type(body) == "string", "RunFor of no snippet")
+    snippetOK(body, "self,...", "RunFor")
+    local fn = assert(load("local owner = ...\nreturn (function(self, ...)\n" .. body .. "\nend)(select(2, ...))",
+        self.name, "t", W.env))
+    return fn(self, other, ...)
+end
 -- a frame's own snippet, run by secure code (the client's RunAttribute)
 function Frame:RunAttribute(attribute)
     local body = self.attrs[attribute]
     assert(type(body) == "string", "RunAttribute of no snippet")
+    snippetOK(body, "self,...", "RunAttribute " .. tostring(attribute))
     return secureRun(self, body, "self", self)
 end
 -- The game's state drivers (SecureStateDriver.lua): a frame's "state-<id>" set to the value of the first of
@@ -3004,6 +3076,7 @@ function Frame:Click(_, down)
 end
 function Frame:Execute(body)
     assert(not W.combat, "Execute in a fight")
+    snippetOK(body, "self,...", "Execute")
     assert(load("local self = ...; " .. body, "execute", "t", W.env))(self)
 end
 
