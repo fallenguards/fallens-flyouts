@@ -137,9 +137,28 @@ function Frame:SetAllPoints(other)
     self.allOf = other or self.parent
     if self.allOf == UIParent then screenSized[self] = true end
 end
-function Frame:GetPoint()
+-- The last anchor given; or, asked for by number as the client lists them, that one (a frame laid over another
+-- has its two corners).
+function Frame:GetPoint(i)
+    if i and self.allOf then
+        local corner = ({ "TOPLEFT", "BOTTOMRIGHT" })[i]
+        if corner then return corner, self.allOf, corner, 0, 0 end
+        return
+    end
+    if i and self.points and #self.points > 1 then
+        if self.points[i] then return table.unpack(self.points[i]) end
+        return
+    end
     if self.point then return table.unpack(self.point) end
 end
+function Frame:GetNumPoints()
+    if self.allOf then return 2 end
+    return #(self.points or {})
+end
+-- what a frame draws: its textures, lines of words and masks, in the order made
+function Frame:GetRegions() return table.unpack(self.regions or {}) end
+function Frame:GetBlendMode() return self.blend or "BLEND" end
+function Frame:GetJustifyH() return self.justify or "CENTER" end
 function Frame:GetAlpha() return self.alpha or 1 end
 -- as the client: a frame's alpha times its parents'
 function Frame:GetEffectiveAlpha() return (self.alpha or 1) * (self.parent and self.parent:GetEffectiveAlpha() or 1) end
@@ -456,6 +475,8 @@ end
 function Frame:CreateMaskTexture()
     local mask = region()
     mask.parent = self
+    self.regions = self.regions or {}
+    self.regions[#self.regions + 1] = mask
     return mask
 end
 function Frame:AddMaskTexture(mask)
@@ -476,7 +497,11 @@ function Frame:GetMaskTexture(i) return (self.masks or {})[i] end
 for _, kind in ipairs({ "Normal", "Pushed", "Highlight" }) do
     local key = "art" .. kind
     local function Art(self)
-        self[key] = self[key] or region()
+        if not self[key] then
+            self[key] = region()
+            self.regions = self.regions or {}
+            self.regions[#self.regions + 1] = self[key]
+        end
         return self[key]
     end
     Frame["Get" .. kind .. "Texture"] = Art
@@ -605,11 +630,18 @@ function Frame:HookScript(k, fn)
     local old = self.scripts[k]
     self.scripts[k] = function(...) if old then old(...) end fn(...) end
 end
-function Frame:CreateTexture() return region() end
+function Frame:CreateTexture()
+    local texture = region()
+    self.regions = self.regions or {}
+    self.regions[#self.regions + 1] = texture
+    return texture
+end
 -- a line of words keeps the font it was made with, as the game's does
 function Frame:CreateFontString(_, _, font)
     local words = region()
     words.font, words.parent = font, self
+    self.regions = self.regions or {}
+    self.regions[#self.regions + 1] = words
     return words
 end
 -- A line of words' lettering: its file, size and outline, as set, else its font's (the game's numbers' sizes)

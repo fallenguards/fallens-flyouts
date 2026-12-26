@@ -3383,6 +3383,7 @@ local function EntryButton(unit, i)
     -- the game's green border of an equipped item, as a bar button holding it has it
     entry.worn = Art.Worn(entry)
     root:SetAttribute("entry" .. unit.index .. "_" .. i, name)
+    F.Skin(entry)
     return entry
 end
 
@@ -4122,7 +4123,9 @@ end
 function F.ShapeIcons(unit)
     local file, cut, wide, low, high
     if unit.look ~= "classic" then file, cut, wide, low, high = F.Cut(unit.host) end
-    for _, frame in ipairs(unit.entries) do Art.Shape(frame, file, cut, wide, low, high) end
+    for _, frame in ipairs(unit.entries) do
+        if not frame.skinned then Art.Shape(frame, file, cut, wide, low, high) end
+    end
 end
 -- A skin rounds its buttons whenever it likes: a chosen icon whose button has other masks now is drawn again.
 function F.Reshape()
@@ -4140,6 +4143,53 @@ function F.Reshape()
             end
             if changed then Face(unit) end
         end
+    end
+end
+-- Another addon may draw every flyout's icons in place of the addon's own frame for them: it is handed each icon
+-- with its pieces, those made later too (F.SkinIcons). Handed nil, the icons are the addon's own again.
+do
+    local skin
+    -- What is hung on an icon itself hangs on its spot instead: the spot is what moves in a fight (F.Nudge).
+    F.Rehang = Art.Rehang
+    local function Take(frame)
+        if frame.skinned then return end
+        Art.Shape(frame, nil)
+        Art.EntryLook(frame, false)
+        frame.own = frame.own or Art.Keep(frame)
+        frame.icon:RemoveMaskTexture(frame.gameMask)
+        frame.skinned = true
+        xpcall(skin, geterrorhandler(), frame, Art.Pieces(frame))
+        F.Rehang(frame)
+    end
+    local function Give(frame, unit)
+        if not frame.skinned then return end
+        frame.skinned = nil
+        frame.classicLook = nil
+        Art.EntryLook(frame, unit.look == "classic")
+        Art.Give(frame, frame.own)
+    end
+    -- an icon just made
+    function F.Skin(frame)
+        if skin then Take(frame) end
+    end
+    function F.SkinIcons(take)
+        if take ~= nil and type(take) ~= "function" then return end
+        for f = 1, #units do
+            for _, frame in ipairs(units[f].entries) do Give(frame, units[f]) end
+        end
+        skin = take
+        for f = 1, #units do
+            local unit = units[f]
+            for _, frame in ipairs(unit.entries) do F.Skin(frame) end
+            if not skin and unit.host and not InCombatLockdown() then F.ShapeIcons(unit) end
+        end
+    end
+    FallensFlyoutsAPI = FallensFlyoutsAPI or {}
+    -- For an addon that draws the icons: take(icon, pieces) for each one, and nil to give them back.
+    function FallensFlyoutsAPI.SkinIcons(take) F.SkinIcons(take) end
+    -- That addon drew an icon again of its own accord.
+    function FallensFlyoutsAPI.Skinned(icon)
+        if type(icon) == "table" and icon.skinned then F.Rehang(icon) end
     end
 end
 -- (for the dev driver: whether an icon of a kind and id is drawn as usable, on a texture of its own)
@@ -4530,6 +4580,7 @@ end
 function F.Nudge(unit, frame, by)
     if (frame.nudged or 0) == by then return end
     frame.nudged = by
+    if frame.skinned and by ~= 0 then F.Rehang(frame) end
     local side = Art.SIDES[unit.way]
     local x, y = side.x * by, side.y * by
     frame.spot:ClearAllPoints()
@@ -4788,7 +4839,7 @@ local function Lay(unit)
         end
         F.Seat(unit, frame, i)
         -- (the classic ring look gives its icons the classic bar's own frame)
-        Art.EntryLook(frame, unit.look == "classic")
+        if not frame.skinned then Art.EntryLook(frame, unit.look == "classic") end
         Spotted(unit, frame, i)
         -- Spare buttons have their places and lettering ready for a drop in combat. Clear a previous cast
         -- even after a combat move left the slot empty, but leave an already empty button alone.

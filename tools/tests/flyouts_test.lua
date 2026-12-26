@@ -15289,6 +15289,171 @@ do
     settle()
 end
 
+print("another addon draws the icons: each is handed over with its pieces, hangs on its spot in a fight too, and is "
+    .. "the addon's own again when given back")
+do
+    login("Player-1-000000SK")
+    local F, Art = NS.Flyouts, NS.Art
+    stack("ActionButton1", 601)
+    stack("ActionButton1", 602)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    for _ = 1, 4 do flushAll() end
+    local host = W.frames.ActionButton1
+    local _, unit = F.At("ActionButton1")
+    local icon = unit.entries[2]
+    -- an icon as the addon draws it
+    local function look(frame)
+        local normal, key = frame:GetNormalTexture(), { frame.key:GetPoint(1) }
+        return table.concat({ tostring(normal.atlas), tostring(normal:GetAlpha()), normal:GetBlendMode(),
+            tostring(frame.icon:GetNumMaskTextures()), tostring(frame.icon:GetMaskTexture(1) == frame.gameMask),
+            tostring(frame.back:GetAlpha()), tostring(frame.back.atlas), tostring(key[1]),
+            tostring(key[2] == frame.spot), tostring(frame.icon.allOf == frame.spot), frame.key:GetJustifyH(),
+            tostring(frame.classicLook), tostring(frame.shape) }, " ")
+    end
+    local before = look(icon)
+    -- every piece hung on that
+    local function hangs(piece, on)
+        if piece.allOf then return piece.allOf == on end
+        local n = 0
+        for _, at in ipairs(piece.points or {}) do
+            if at[2] ~= on then return false end
+            n = n + 1
+        end
+        return n > 0
+    end
+    -- A skin: a frame, a backdrop and a mask of its own, everything hung on the icon itself.
+    local taken, drops, calls = {}, {}, 0
+    local function skin(frame, pieces)
+        calls = calls + 1
+        taken[frame] = pieces
+        pieces.normal:SetAtlas("skin-frame")
+        pieces.normal:SetBlendMode("ADD")
+        pieces.normal:SetAlpha(0.5)
+        pieces.normal:ClearAllPoints()
+        pieces.normal:SetPoint("CENTER", frame, "CENTER", 0, 0)
+        pieces.back:SetAlpha(0)
+        pieces.icon:ClearAllPoints()
+        pieces.icon:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -2)
+        pieces.icon:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -2, 2)
+        pieces.icon:SetTexCoord(0.1, 0.9, 0.1, 0.9)
+        local drop = drops[frame]
+        if not drop then
+            drop = { art = frame:CreateTexture(), mask = frame:CreateMaskTexture() }
+            drops[frame] = drop
+            pieces.icon:AddMaskTexture(drop.mask)
+        end
+        drop.art:SetAllPoints(frame)
+        drop.mask:SetAllPoints(frame)
+        pieces.key:ClearAllPoints()
+        pieces.key:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
+        pieces.key:SetJustifyH("LEFT")
+        pieces.cooldown:ClearAllPoints()
+        pieces.cooldown:SetAllPoints(frame)
+        pieces.cooldown:SetSwipeTexture("skin-swipe")
+    end
+    local function all()
+        local n, each = 0, true
+        for _, u in ipairs((F.Units())) do
+            for _, frame in ipairs(u.entries) do
+                n = n + 1
+                each = each and taken[frame] ~= nil and frame.skinned == true
+            end
+        end
+        return n, each
+    end
+    local function onSpot(frame)
+        local drop = drops[frame]
+        return hangs(frame:GetNormalTexture(), frame.spot) and hangs(frame.icon, frame.spot)
+            and hangs(drop.art, frame.spot) and hangs(drop.mask, frame.spot) and hangs(frame.key, frame.spot)
+            and hangs(frame.cooldown, frame.spot)
+    end
+    FallensFlyoutsAPI.SkinIcons(skin)
+    local n, each = all()
+    check(n >= 12 and each and calls == n,
+        ("every icon made so far was handed over, once each: %d of %d"):format(calls, n))
+    local got = taken[icon]
+    check(got.icon == icon.icon and got.back == icon.back and got.normal == icon:GetNormalTexture()
+        and got.pushed == icon:GetPushedTexture() and got.highlight == icon:GetHighlightTexture()
+        and got.key == icon.key and got.count == icon.count and got.cooldown == icon.cooldown
+        and got.border == icon.worn, "with its pieces: picture, slot, frame, pressed and lit art, key, count, sweep, border")
+    check(icon.icon:GetNumMaskTextures() == 1 and icon.icon:GetMaskTexture(1) == drops[icon].mask,
+        "its picture is cut by the skin's mask alone, the game's put away")
+    check(onSpot(icon), "what the skin hung on the icon hangs on the icon's spot")
+    -- the addon's own looks stand down
+    local round = host:CreateMaskTexture()
+    round.texture, round.w, host.icon.w = "Skin\\circle", 50, 60
+    host.icon:RemoveMaskTexture(host.IconMask)
+    host.icon:AddMaskTexture(round)
+    F.Reshape()
+    F.Apply()
+    for _ = 1, 3 do flushAll() end
+    check(icon.shape == nil and icon:GetNormalTexture().atlas == "skin-frame" and icon:GetNormalTexture():GetAlpha() == 0.5
+        and icon.skinned == true, "laid again on a bar a skin rounds, a skinned icon keeps the skin's frame and shape")
+    -- in a fight the skin draws an icon again, and the icon's drawing is moved
+    W.guard = true
+    fire("PLAYER_REGEN_DISABLED")
+    W.combat = true
+    flushAll()
+    skin(icon, Art.Pieces(icon))
+    check(not onSpot(icon), "(drawn again by the skin, its pieces hang on the icon itself)")
+    FallensFlyoutsAPI.Skinned(icon)
+    check(onSpot(icon), "in a fight, told the skin drew it again, they hang on its spot")
+    skin(icon, Art.Pieces(icon))
+    F.Nudge(unit, icon, 12)
+    local moved = icon.spot.points and icon.spot.points[1]
+    check(onSpot(icon) and moved and (math.abs(moved[4]) == 12 or math.abs(moved[5]) == 12),
+        "untold, its drawing moved along the flyout in a fight takes the skin with it")
+    F.Nudge(unit, icon, 0)
+    W.combat, W.guard = false, nil
+    fire("PLAYER_REGEN_ENABLED")
+    for _ = 1, 3 do flushAll() end
+    -- one made later
+    stack("ActionButton2", 603)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    for _ = 1, 4 do flushAll() end
+    n, each = all()
+    check(each and F.At("ActionButton2") ~= nil, ("a flyout made since: every icon there is, %d, is the skin's"):format(n))
+    -- given back
+    host.icon:RemoveMaskTexture(round)
+    host.icon:AddMaskTexture(host.IconMask)
+    calls = 0
+    FallensFlyoutsAPI.SkinIcons(nil)
+    for _ = 1, 3 do flushAll() end
+    local after = look(icon)
+    check(after == before and icon.skinned == nil, "given back, an icon is as the addon drew it: " .. after)
+    check(icon.cooldown.swipe == "" and hangs(icon.cooldown, icon.icon) and icon.icon.cut[1] == 0 and icon.icon.cut[2] == 1,
+        "its sweep and its picture's crop too")
+    host.icon:RemoveMaskTexture(host.IconMask)
+    host.icon:AddMaskTexture(round)
+    F.Reshape()
+    check(icon.shape == "Skin\\circle", "and takes the shape of a bar a skin rounds again")
+    host.icon:RemoveMaskTexture(round)
+    host.icon:AddMaskTexture(host.IconMask)
+    F.Reshape()
+    stack("ActionButton1", 604)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    for _ = 1, 4 do flushAll() end
+    check(calls == 0 and look(icon) == before, "nothing is handed over any more")
+    -- a skin that breaks is reported and stops nothing
+    local caught = #W.caught
+    FallensFlyoutsAPI.SkinIcons(function() error("the skin broke") end)
+    F.Apply()
+    for _ = 1, 3 do flushAll() end
+    check(#W.caught > caught and W.caught[#W.caught]:find("the skin broke", 1, true) ~= nil and icon.skinned == true
+        and unit.host == host, "a skin that breaks is reported, and the flyouts are laid all the same")
+    FallensFlyoutsAPI.SkinIcons("not a skin")
+    check(icon.skinned == true, "what is no skin is not taken for one")
+    FallensFlyoutsAPI.SkinIcons(nil)
+    for _ = 1, 3 do flushAll() end
+    check(look(icon) == before, "and given back after that, an icon is the addon's own again")
+end
+
 print("a flyout made in a fight: an ability let go on the plus of a button with none, as out of one")
 do
     local F, Drop, Art = NS.Flyouts, NS.Drop, NS.Art

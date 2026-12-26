@@ -1,5 +1,5 @@
 local _, ns = ...
--- luacheck: read globals C_Texture SpellFlyout unpack CreateFrame
+-- luacheck: read globals C_Texture SpellFlyout unpack CreateFrame issecretvalue
 
 -- The game's own flyout art: names, sizes and turns.
 local A = {}
@@ -87,8 +87,9 @@ A.WORN, A.WORN_FILE, A.WORN_COLOR = "UI-HUD-ActionBar-IconFrame-Border", "Interf
 -- What an icon's drawing hangs on: a piece of its own where it has one, which the addon's code may move in a fight
 -- when it may not move the guarded button (F.Nudge); else the frame itself.
 function A.Base(owner) return owner.spot or owner end
-function A.Worn(frame)
-    local worn, base = frame:CreateTexture(nil, "OVERLAY"), A.Base(frame)
+-- that border's own art, at its place
+function A.WornArt(worn, base)
+    worn:ClearAllPoints()
     if A.Known(A.WORN) then
         worn:SetAtlas(A.WORN)
         worn:SetPoint("TOPLEFT", base, "TOPLEFT")
@@ -100,6 +101,10 @@ function A.Worn(frame)
         worn:SetSize(A.ICON * 62 / 36, A.ICON * 62 / 36)
     end
     worn:SetVertexColor(unpack(A.WORN_COLOR))
+end
+function A.Worn(frame)
+    local worn = frame:CreateTexture(nil, "OVERLAY")
+    A.WornArt(worn, A.Base(frame))
     worn:Hide()
     return worn
 end
@@ -596,6 +601,91 @@ function A.Shape(entry, file, cut, wide, low, high)
             art:AddMaskTexture(outer)
         end
     end
+end
+-- An icon's pieces by what each is, for another addon that draws them (F.SkinIcons).
+function A.Pieces(entry)
+    return { icon = entry.icon, back = entry.back, normal = entry:GetNormalTexture(),
+        pushed = entry:GetPushedTexture(), highlight = entry:GetHighlightTexture(), key = entry.key,
+        count = entry.count, cooldown = entry.cooldown, border = entry.worn }
+end
+-- How the addon draws those pieces itself, kept while another addon draws them (A.Keep) and drawn so again
+-- (A.Give). The picture's own color is left alone: it tells whether the ability can be used.
+do
+    local ART, WORDS = { "icon", "back", "normal", "pushed", "highlight", "border" }, { "key", "count" }
+    function A.Keep(entry)
+        local pieces, kept = A.Pieces(entry), {}
+        for _, name in ipairs(ART) do
+            local art = pieces[name]
+            local layer, level = art:GetDrawLayer()
+            kept[name] = { layer = layer, level = level, blend = art:GetBlendMode(), alpha = art:GetAlpha(),
+                color = name ~= "icon" and { art:GetVertexColor() } or nil }
+        end
+        for _, name in ipairs(WORDS) do
+            local words, at = pieces[name], {}
+            for i = 1, words:GetNumPoints() do at[i] = { words:GetPoint(i) } end
+            kept[name] = { at = at, layer = words:GetDrawLayer(), side = words:GetJustifyH() }
+        end
+        return kept
+    end
+    function A.Give(entry, kept)
+        local pieces, base = A.Pieces(entry), A.Base(entry)
+        local icon, back, cool = pieces.icon, pieces.back, pieces.cooldown
+        icon:ClearAllPoints()
+        icon:SetAllPoints(base)
+        icon:SetTexCoord(0, 1, 0, 1)
+        back:SetAtlas(NAMES.back)
+        back:ClearAllPoints()
+        back:SetAllPoints(base)
+        A.WornArt(pieces.border, base)
+        for _, name in ipairs(ART) do
+            local art, was = pieces[name], kept[name]
+            for i = art:GetNumMaskTextures(), 1, -1 do art:RemoveMaskTexture(art:GetMaskTexture(i)) end
+            art:SetDrawLayer(was.layer, was.level)
+            art:SetBlendMode(was.blend)
+            art:SetAlpha(was.alpha)
+            if was.color then art:SetVertexColor(unpack(was.color)) end
+        end
+        icon:AddMaskTexture(entry.gameMask)
+        for _, name in ipairs(WORDS) do
+            local words, was = pieces[name], kept[name]
+            words:ClearAllPoints()
+            for _, to in ipairs(was.at) do words:SetPoint(to[1], to[2], to[3], to[4], to[5]) end
+            -- no size of its own: as wide as what it says
+            words:SetSize(0, 0)
+            words:SetDrawLayer(was.layer)
+            words:SetJustifyH(was.side)
+        end
+        cool:SetSwipeTexture("")
+        cool:SetSwipeColor(0, 0, 0, A.SHADE)
+        cool:SetDrawEdge(false)
+        cool:SetDrawBling(false)
+        if cool.SetUsingParentLevel then cool:SetUsingParentLevel(true) end
+        A.SweepSpot(cool, icon)
+    end
+end
+-- Every piece and frame of an icon that is hung on the icon itself is hung on its spot instead (A.Base), masks too.
+function A.Rehang(entry)
+    local spot, seen = entry.spot, {}
+    local function Move(piece)
+        if piece == spot or seen[piece] or type(piece.GetNumPoints) ~= "function" then return end
+        seen[piece] = true
+        local at, rehung = {}, false
+        for i = 1, piece:GetNumPoints() do
+            local point, to, its, x, y = piece:GetPoint(i)
+            if issecretvalue and (issecretvalue(x) or issecretvalue(y)) then return end
+            if to == entry then to, rehung = spot, true end
+            at[i] = { point, to, its, x, y }
+        end
+        if rehung then
+            piece:ClearAllPoints()
+            for _, to in ipairs(at) do piece:SetPoint(to[1], to[2], to[3] or to[1], to[4] or 0, to[5] or 0) end
+        end
+        if type(piece.GetNumMaskTextures) == "function" then
+            for i = 1, piece:GetNumMaskTextures() do Move(piece:GetMaskTexture(i)) end
+        end
+    end
+    for _, piece in ipairs({ entry:GetRegions() }) do Move(piece) end
+    for _, piece in ipairs({ entry:GetChildren() }) do Move(piece) end
 end
 -- the game's small button sweep over its icon
 function A.SweepSpot(cool, icon)
