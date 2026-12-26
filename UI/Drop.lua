@@ -15,6 +15,8 @@ local GROW_FROM, GROW_TO, GROW_SPEED = 0.55, 1.1, 16
 local TEXT = {
     add = "Add to flyout",
     how = "Drop here to stack it on this button.",
+    nest = "Drop here to give this icon a flyout of its own.",
+    nestMore = "Drop here to add it to this icon's flyout.",
     full = "Flyout is full",
     kind = "Only spells, items, toys, mounts and macros go in a flyout.",
 }
@@ -48,8 +50,33 @@ function D.Carried()
     if id then return { kind = kind, id = id } end
 end
 
+-- Let go on the plus beside an icon of an open flyout (F.Nests): into that icon's own flyout, made where it has none,
+-- which is then shown.
+local function NestDrop(tab)
+    local entry = D.Carried()
+    if not entry then return ns.Warn(TEXT.kind) end
+    local frame = tab.button
+    local flyout, own = frame.flyout, frame.entry
+    if not (flyout and own) then return end
+    local carried = ns.Move and ns.Move.Carried()
+    local mine = carried ~= nil and carried.flyout == flyout
+    if F.Locked(flyout) and not mine then return ns.Warn(F.TEXT[F.LockedBy(flyout)]) end
+    -- (an icon carried off this flyout onto its own plus: it has none to be in but itself)
+    if mine and carried.entry == own then return ns.Warn(F.TEXT.twice) end
+    if ns.Move then
+        if ns.Move.Preview() then ns.Move.PreviewEnd() end
+        ns.Move.Detach(flyout)
+    end
+    local nest, why = F.Nest(flyout, own, tab.nest, entry)
+    if not nest then return ns.Warn(why) end
+    ClearCursor()
+    local unit = F.UnitOf(nest)
+    if unit then F.Show(unit.index) end
+end
+
 local function TakeDrop(tab)
     if not GetCursorInfo() then return end
+    if tab.nest then return NestDrop(tab) end
     -- its flyout open for it: into the gap if one has opened, in the place of the icon lit, or first, by the button
     local shown = ns.Move and ns.Move.Preview()
     if shown and shown.tab == tab then return ns.Move.PreviewDrop() end
@@ -80,7 +107,8 @@ local function Reach(tab, grown)
         tab:SetPoint("CENTER", tab.button, side.to, side.x * out, side.y * out)
         return
     end
-    local size = F.Size()
+    -- (beside an icon of a flyout, the mark is in that flyout's own measure already)
+    local size = tab.nest and 1 or F.Size()
     local long, wide = BADGE_REACH + Art.POP * GROW_TO * size, Art.STRIP * GROW_TO * size
     tab:SetSize(upright and wide or long, upright and long or wide)
     tab:SetPoint(side.point, tab.button, side.to, -side.x * BADGE_REACH, -side.y * BADGE_REACH)
@@ -96,7 +124,7 @@ local function Grow(to)
             self:SetScript("OnUpdate", nil)
         end
         self.at = at
-        self:SetScale(at * F.Size())
+        self:SetScale(at * (self.size or F.Size()))
     end)
 end
 
@@ -156,7 +184,7 @@ end
 local function TabEnter(tab)
     local preview = ns.Move and ns.Move.Preview()
     if preview and preview.tab == tab then return end
-    if ns.Move and ns.Move.PreviewStart(tab) then
+    if not tab.nest and ns.Move and ns.Move.PreviewStart(tab) then
         tab.badge:Hide()
         return
     end
@@ -172,15 +200,17 @@ local function TabEnter(tab)
     pop.ring:SetVertexColor(1, full and 0.2 or 1, full and 0.2 or 1)
     pop.plus:SetShown(not full)
     tab.badge:Hide()
-    pop.at = GROW_FROM
-    pop:SetScale(GROW_FROM * F.Size())
+    pop.at, pop.size = GROW_FROM, tab.nest and 1 or nil
+    pop:SetScale(GROW_FROM * (pop.size or F.Size()))
     pop:Show()
     pop.pulse:Play()
     Grow(GROW_TO)
     Reach(tab, true)
     GameTooltip:SetOwner(tab, "ANCHOR_RIGHT")
     GameTooltip:SetText(full and TEXT.full or TEXT.add)
-    if not full then GameTooltip:AddLine(TEXT.how, 1, 1, 1, true) end
+    local how = TEXT.how
+    if tab.nest then how = flyout and TEXT.nestMore or TEXT.nest end
+    if not full then GameTooltip:AddLine(how, 1, 1, 1, true) end
     GameTooltip:Show()
 end
 
@@ -208,7 +238,7 @@ local function FightLook(tab)
     pop.ring:SetVertexColor(1, 1, 1)
     pop.plus:Show()
     tab.badge:Hide()
-    pop.at = GROW_FROM
+    pop.at, pop.size = GROW_FROM, nil
     pop:SetScale(GROW_FROM * F.Size())
     pop:Show()
     pop.pulse:Play()
@@ -232,6 +262,12 @@ end
 
 -- the plus in its button's layer: the top one while the game has lifted the bars there, else just over it
 local function Layer(tab)
+    -- (beside an icon of an open flyout: over the sheet that takes what is let go on the flyout, UI/Move.lua)
+    if tab.nest then
+        tab:SetFrameStrata(LAYER)
+        tab:SetFrameLevel(LEVEL)
+        return
+    end
     local button = tab.button
     local ok, strata = pcall(button.GetFrameStrata, button)
     if ok and strata == LAYER then
@@ -283,6 +319,54 @@ local function Place(tab, button)
     tab:SetScale(Bars.Scale(button))
     Reach(tab, false)
     Layer(tab)
+end
+
+-- Flyouts inside flyouts (F.Nests): while something is carried out of a fight, each icon of the open flyout has a plus
+-- on the two sides of it across its flyout's line; one that holds a flyout already, on the side that opens from.
+local nestTabs = {}
+function D.NestShow()
+    for key, tab in pairs(nestTabs) do
+        TabLeave(tab)
+        tab:Hide()
+        nestTabs[key] = nil
+    end
+    if InCombatLockdown() or not F.Nests() or not D.Carried() then return 0 end
+    local unit = F.Open()
+    -- (a nested one open: the marks are those of the flyout it is in)
+    if unit and unit.parent then unit = unit.parent end
+    local flyout = unit and unit.flyout
+    if not flyout or flyout.auto or not unit.menu:IsShown() then return 0 end
+    local a, b = F.NestSides(unit)
+    if not a then return 0 end
+    local carried = ns.Move and ns.Move.Carried()
+    if F.Locked(flyout) and not (carried and carried.flyout == flyout) then return 0 end
+    local shown = 0
+    for i, frame in ipairs(unit.entries) do
+        local entry = flyout.entries[i]
+        if entry and frame:IsShown() and not (carried and carried.entry == entry) then
+            local ways = entry.nest and { F.NestSide(unit, entry.nest) } or { a, b }
+            for _, way in ipairs(ways) do
+                local key = frame:GetName() .. ":" .. way
+                local tab = Tab(frame, key)
+                tab.nest, tab.way, tab.side = way, way, Art.SIDES[way]
+                tab.button, tab.host = frame, frame:GetName()
+                tab:SetScale(frame:GetEffectiveScale() / UIParent:GetEffectiveScale())
+                Reach(tab, false)
+                Layer(tab)
+                tab:Show()
+                nestTabs[key] = tab
+                shown = shown + 1
+            end
+        end
+    end
+    return shown
+end
+-- whether the mouse is on one of them: what is carried is still at its flyout (UI/Move.lua)
+function D.OnNest()
+    for _, tab in pairs(nestTabs) do
+        if tab:IsShown() and tab:IsMouseOver() then return true end
+    end
+    return false
 end
 
 function D.Hide()
@@ -382,6 +466,7 @@ function D.Show()
         end
     end
     D.Scout(true)
+    D.NestShow()
     return shown
 end
 
@@ -446,4 +531,9 @@ F.Watch(function(what, unit)
     if what ~= "moved" and what ~= "unhung" and what ~= "made" then return end
     lastKind = nil
     Refresh()
+end)
+-- a flyout opened or shut with something carried: the marks beside its icons come and go with it
+F.Watch(function(what)
+    if InCombatLockdown() then return end
+    if what == "open" or what == "shut" or what == "laid" then D.NestShow() end
 end)

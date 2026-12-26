@@ -207,6 +207,9 @@ local TEXT = {
     lock = "Lock flyouts",
     lockTip = "A locked flyout takes nothing dragged onto it, and no + appears. Its own icons can still be moved and "
         .. "dragged off. Typing /ff lock or /ff unlock does the same. A flyout can have its own choice in its window.",
+    nests = "Nested flyouts",
+    nestsTip = "An icon in a flyout can hold a flyout of its own, which opens sideways from it. Drag an ability onto "
+        .. "the + beside an icon of an open flyout to make one.",
     hints = "Show hints in tooltips",
     hintsTip = "A gray line at the foot of a flyout's tooltips says what a click or a button does there: the "
         .. "click on its bar button that changes what the button shows and its name, a drag to move an icon. For "
@@ -649,6 +652,7 @@ function A.Boxes()
     A.LayGeneral()
     w.ranks:SetChecked(F.Ranked())
     w.hide:SetChecked(F.Hiding())
+    if w.nests then w.nests:SetChecked(F.Nests()) end
     w.twice:SetChecked(F.Twice())
     -- Its key pressed again is nothing where no flyout's key opens it: grayed, saying why in red where it says what it
     -- costs otherwise. A feature of its own, so it stays in sight to be found.
@@ -983,6 +987,13 @@ function A.Turn()
         local ok, why = ns.Turn.Next(flyout)
         if not ok and why then ns.Warn(why) end
     end
+    A.Refresh()
+end
+
+-- flyouts inside flyouts, off as shipped
+function A.Nests(on)
+    local ok, why = F.SetNests(on)
+    if not ok and why then ns.Warn(why) end
     A.Refresh()
 end
 
@@ -1794,7 +1805,7 @@ function A.Build(page, above, scrolled)
             { { "twice", TEXT.twice, TEXT.twiceTip, A.AskTwice }, { "last", TEXT.last, TEXT.lastTip, A.Last } },
             -- (under the box for the last one used, which it goes with)
             { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints }, { "wheel", TEXT.wheel, TEXT.wheelTip, A.Wheel } },
-            { { "lock", TEXT.lock, TEXT.lockTip, A.Lock } },
+            { { "lock", TEXT.lock, TEXT.lockTip, A.Lock }, { "nests", TEXT.nests, TEXT.nestsTip, A.Nests } },
         } },
         { text = TEXT.closing, rows = {
             -- what opens a flyout first, then what shuts it (a ring's closing as its key is let go stands by

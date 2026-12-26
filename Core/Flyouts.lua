@@ -61,6 +61,7 @@ local TEXT = {
     choose = "Click to show this on the flyout's button without casting it.",
     full = "That flyout is full.",
     twice = "That is in the flyout already.",
+    nestDeep = "A flyout inside a flyout cannot hold another.",
     locked = "Flyouts are locked. Type /ff unlock to drag onto them again.",
     lockedOwn = "This flyout is locked. Unlock it in its window, under \"Settings (this flyout)\".",
     ranked = "\"Keep a spell's ranks in order\" is on, so its ranks stay in order.",
@@ -322,9 +323,14 @@ local SHUT = [[
             psheet = nil
         end
         local open = owner:GetAttribute("open")
+        -- (a flyout nested in an icon of the open one opens next, `nextup`: the open one stays in view under it)
+        local nests = nextup and owner:GetAttribute("nestof" .. nextup)
+        local stays = open and nests == open and nextup ~= open
         if open then
             -- (one kept open, F.Pin, is this one only in the game's Quick Keybind Mode: it stays)
-            if ghost == open then
+            if stays then
+                owner:SetAttribute("under", open)
+            elseif ghost == open then
                 -- (left in view, unseen, for the game's drag begun on one of its icons: LIFT, F.UNGHOST)
                 owner:GetFrameRef("menu" .. open):SetAlpha(0)
             elseif not owner:GetAttribute("up" .. open) then
@@ -338,6 +344,13 @@ local SHUT = [[
 ]] .. F.UNRISE .. [[
             end
         end
+        -- the flyout a nested one was opened from goes with it, unless another nested in it opens next
+        local under = owner:GetAttribute("under")
+        if under and not stays and not (nests == under and nextup ~= open) then
+            owner:SetAttribute("under", nil)
+            if not owner:GetAttribute("up" .. under) then owner:GetFrameRef("menu" .. under):Hide() end
+        end
+        nextup = nil
         -- none is open by the mouse moved onto its button (F.HOVER)
         hovered = nil
         -- the two mouse buttons, taken for a press on the world in a fight (F.AwayWrap), are the game's again
@@ -544,6 +557,14 @@ local SHOW = [[
         owner:GetFrameRef("menu" .. mine):Show()
     else
     owner:SetAttribute("open", mine)
+    -- nested in an icon of another flyout (F.Nest): that one is in view under it, opened with it where it was not
+    do
+        local over = owner:GetAttribute("nestof" .. mine)
+        if over and owner:GetAttribute("under") ~= over and not owner:GetAttribute("up" .. over) then
+            owner:SetAttribute("under", over)
+            owner:GetFrameRef("menu" .. over):Show()
+        end
+    end
     -- a radial flyout at the mouse stands with its middle where the mouse is as it opens (F.Style), kept on the screen
     if owner:GetAttribute("atmouse" .. mine) then
         local ring = owner:GetFrameRef("menu" .. mine)
@@ -733,6 +754,20 @@ local OPENER_WRAP = [[
             return false
         end
     end
+    -- A nested flyout's own arrow is clicked by its shut keys alone: it shuts, and the flyout it was opened from is the
+    -- open one again.
+    if owner:GetAttribute("nestof" .. mine) then
+        if owner:GetAttribute("open") == mine then
+            local over = owner:GetAttribute("nestof" .. mine)
+            local back = owner:GetAttribute("under") == over and over or nil
+            owner:SetAttribute("under", nil)
+            owner:SetAttribute("open", back)
+            owner:GetFrameRef("menu" .. mine):Hide()
+            armed, picked = nil, nil
+]] .. BIND .. [[
+        end
+        return false
+    end
     -- Open by the mouse moved onto it (F.HOVER): a click with the mouse on the arrow keeps it open, as one opened by
     -- that click, and it no longer shuts for the mouse leaving it.
     if hovered == mine and owner:GetAttribute("open") == mine and self:IsUnderMouse(true) then
@@ -746,6 +781,7 @@ local OPENER_WRAP = [[
 ]] .. F.CLOSE .. [[
         return false
     end
+    nextup = mine
 ]] .. SHUT .. [[
     if was ~= mine then
         if button == "pick" then choose = mine end
@@ -2290,6 +2326,8 @@ local ENTRY_WRAP = [[
     -- Its flyout open for the ability its button shows to be chosen (HOST_WRAP): this icon is that one from here on,
     -- and nothing is cast, by a mouse button or by a key.
     local chosen = mine and owner:GetAttribute("choosing") == mine
+    -- an icon that holds a flyout of its own (F.Nest): that one, which a click or its key opens in place of a cast
+    local nest = mine and not chosen and owner:GetAttribute("host-" .. self:GetName())
     if button == "LeftButton" or button == "RightButton" then
         if down then
             self:SetAttribute("useOnKeyDown", false)
@@ -2298,12 +2336,28 @@ local ENTRY_WRAP = [[
         end
     elseif down then
         armed = self:GetName()
-        if chosen then return false end
+        if chosen or nest then return false end
         self:SetAttribute("useOnKeyDown", true)
         return
     end
     if armed ~= self:GetName() then return false end
     armed = nil
+    if nest then
+        if owner:GetAttribute("open") == nest then
+            -- open already: shut alone, the flyout it was opened from the open one again
+            local back = owner:GetAttribute("under") == mine and mine or nil
+            owner:SetAttribute("under", nil)
+            owner:SetAttribute("open", back)
+            owner:GetFrameRef("menu" .. nest):Hide()
+        else
+            local within = mine
+            mine, nextup = nest, nest
+]] .. SHUT .. SHOW .. [[
+            mine = within
+        end
+]] .. BIND .. [[
+        return false
+    end
     -- the icon picked last from its flyout, cast again by the flyout's key pressed twice where that is set
     if mine then owner:SetAttribute("last" .. mine, self:GetName()) end
     -- A pick has already cast. Releasing the opener must not also cast the icon under the mouse.
@@ -3636,6 +3690,11 @@ local function Unit(f)
             return
         end
         if open == unit then open = nil end
+        -- (a nested one shut alone: the flyout it was opened from is the open one again)
+        local now = root:GetAttribute("open")
+        if not open and now and units[now] and units[now] ~= unit and units[now].menu:IsShown() then
+            open = units[now]
+        end
         quiet = math.max(quiet, GetTime() + 0.5)
         xpcall(function()
             unit.Draw(false)
@@ -4766,7 +4825,7 @@ end
 local function Lay(unit)
     local flyout, host = unit.flyout, unit.host
     -- Read the bar and its neighbors once. Keep the actual location even when loading a saved direction.
-    local way, hostX, hostY, width, scale, runs = Bars.Spot(host)
+    local way, hostX, hostY, width, scale, runs = F.SpotOf(unit)
     unit.spotWay, unit.spotX, unit.spotY, unit.spotWide, unit.spotScale = way, hostX, hostY, width, scale
     unit.placed = Bars.PlaceText(way, hostX, hostY, width, scale)
     -- At login the bars are not placed yet, and a login in a fight cannot
@@ -4776,6 +4835,8 @@ local function Lay(unit)
         way, runs, scale = ns.Ways.For(host) or last.way, "as last laid", last.scale or scale
     end
     local sideName, runName, centered = F.Shape(flyout, way)
+    -- (nested in an icon: straight out from the side of it that is its own)
+    if unit.parent then sideName, runName, centered = way, way, false end
     local side, along, count = Art.SIDES[sideName], Art.SIDES[runName], #flyout.entries
     -- the strip stands or lies by the way its icons run; the grip and arrow go by the button's side
     local upright, edge = along.x == 0, side.x == 0
@@ -4789,7 +4850,9 @@ local function Lay(unit)
     -- (no turn, nothing moved in a fight), where its icons stand and what it is pinned to aside. The bars of gamepad
     -- mode go by "Open around the button in gamepad mode" alone.
     unit.circle, unit.pad = nil, Bars.Pad(host) and true or nil
-    if not unit.pad and F.Style(flyout) ~= "standard" then unit.radial, unit.circle = true, F.Style(flyout) end
+    if not unit.pad and not unit.parent and F.Style(flyout) ~= "standard" then
+        unit.radial, unit.circle = true, F.Style(flyout)
+    end
     -- the button's child: shows and hides with its bar
     opener:SetParent(host)
     opener:SetScale(Bars.Size(host))
@@ -4817,11 +4880,18 @@ local function Lay(unit)
     -- seem to name a button of the D-pad.
     F.Marks(unit, host)
     opener:Show()
+    -- (a nested one's arrow only marks its icon: the icon's own click opens it)
+    opener:EnableMouse(not unit.parent)
     -- the bar's scale times the size picked for it (1 is the game's own): its own, else the one for every flyout
-    menu:SetScale(scale * F.Size(flyout))
+    -- (a nested one is the size of the flyout it is in)
+    menu:SetScale(unit.parent and scale or scale * F.Size(flyout))
     -- (the gesture's frame in the ring's measure: its reach and dead zone are the ring's, F.AIM)
     if unit.aimer then unit.aimer:SetScale(menu:GetScale()) end
     Layer(unit)
+    if unit.parent then
+        menu:SetFrameStrata(unit.parent.menu:GetFrameStrata())
+        menu:SetFrameLevel(unit.parent.menu:GetFrameLevel() + F.NEST_OVER)
+    end
     menu:ClearAllPoints()
     -- (only a radial flyout at the mouse can be opened partly off the screen)
     menu:SetClampedToScreen(unit.circle == "mouse")
@@ -4958,11 +5028,12 @@ local function Lay(unit)
     root:SetAttribute("mlong" .. unit.index, long)
     root:SetAttribute("mstep" .. unit.index, Art.ICON + Art.NEXT)
     root:SetAttribute("auto" .. unit.index, flyout.auto and true or nil)
-    if ready then Laid()[flyout.host] = { way = way, scale = scale } end
+    if ready and flyout.host then Laid()[flyout.host] = { way = way, scale = scale } end
     Hung(unit)
     -- one that fills itself, or stands around its button, has no icon moved in a fight
     local still
-    if unit.radial or flyout.auto then still = true end
+    -- (nor one nested in an icon)
+    if unit.radial or flyout.auto or unit.parent then still = true end
     root:SetAttribute("still" .. unit.index, still)
     -- a radial flyout at the mouse is moved there as it opens; one at the middle of the screen gives the mouse this
     -- many times as long to come to it from its button (F.BEAT)
@@ -5011,7 +5082,8 @@ end
 local function OpenKeys(unit)
     local keys, hold = {}, HoldKeys()
     -- asleep on a page of the bar out of view (F.PAGE): none
-    if not unit.host then return keys end
+    -- (nor one nested in an icon: the icon's click or key opens it)
+    if not unit.host or unit.parent then return keys end
     for _, key in ipairs(Bars.Keys(unit.host)) do
         if not hold[key] then keys[#keys + 1] = key end
     end
@@ -5388,8 +5460,10 @@ F.Lacks = Lacks
 -- what a flyout shows of its whole when it leaves out what the player lacks
 function F.Held(flyout)
     local out = {}
+    -- (an icon that holds a flyout of its own stays, whatever is left of its first one)
+    local nests = F.Nests()
     for _, entry in ipairs(Full(flyout)) do
-        if not Lacks(entry) then out[#out + 1] = entry end
+        if (nests and entry.nest) or not Lacks(entry) then out[#out + 1] = entry end
     end
     return out
 end
@@ -5861,6 +5935,7 @@ function F.Apply()
     -- the macro list is read afresh for every laying out
     Macros.Changed()
     Build()
+    F.NestTidy()
     -- what was picked last from each flyout, before its icons are laid anew
     F.KeepLast()
     CastSettings()
@@ -5950,7 +6025,7 @@ function F.Apply()
         if host and #flyout.entries > 0 and (sleeps or not taken[name]) then
             used = used + 1
             local unit = Unit(used)
-            unit.flyout, unit.host, unit.asleep, unit.spare = flyout, host, nil, nil
+            unit.flyout, unit.host, unit.asleep, unit.spare, unit.parent = flyout, host, nil, nil, nil
             -- the button it is laid on, awake or asleep (Rebind reads the keys of one asleep off it)
             unit.home = host
             state.unit = unit
@@ -5999,6 +6074,8 @@ function F.Apply()
             end
         end
     end
+    -- those nested in an icon of one laid above, each on its icon
+    F.NestLay(taken)
     F.Spares(used)
     -- (a flyout shown in a fight for what is carried over its plus: with the making of them)
     root:SetAttribute("peeks", F.makes and F.Sheet() and true or nil)
@@ -6113,6 +6190,8 @@ function F.StillWhile(fn) stills[#stills + 1] = fn end
 -- Positions come in whole points, so a button can read a point off without moving.
 F.NEAR = 2
 function F.Elsewhere(unit, host)
+    -- (one nested in an icon is laid with the flyout it is in)
+    if unit.parent then return false end
     if unit.spotWay == nil then return Bars.Placed(host) ~= unit.placed end
     local way, x, y, wide, scale = Bars.Spot(host)
     return way ~= unit.spotWay or math.abs(x - unit.spotX) >= F.NEAR or math.abs(y - unit.spotY) >= F.NEAR
@@ -8222,7 +8301,7 @@ function F.WheelLay(unit)
     local wheel = unit and unit.wheel
     if not wheel or InCombatLockdown() then return end
     local host = unit.host
-    if type(host) == "table" and F.WheelOn(unit.flyout) then
+    if type(host) == "table" and not unit.parent and F.WheelOn(unit.flyout) then
         wheel:SetParent(host)
         wheel:ClearAllPoints()
         wheel:SetAllPoints(host)
@@ -8354,7 +8433,9 @@ function F.Pin(flyout)
     local data = P.Data()
     return data ~= nil and data.pin == true
 end
-function F.Pinned(unit) return unit.flyout ~= nil and not unit.radial and F.Pin(unit.flyout) end
+function F.Pinned(unit)
+    return unit.flyout ~= nil and not unit.radial and not unit.parent and F.Pin(unit.flyout)
+end
 function F.PinOn(flyout)
     local unit = F.UnitOf(flyout)
     if unit then return F.Pinned(unit) end
@@ -9000,6 +9081,138 @@ function F.Stack(button, entry)
     return flyout
 end
 
+-- Flyouts inside flyouts (off as shipped: F.Nests). An icon of a flyout on the bars may hold a flyout of its own:
+-- `entry.nest = { nested = true, side = <the side of the icon it opens from>, entries = { ... } }`, the icon's own
+-- ability the first of them. Each is laid on its icon after the bars' own (F.NestLay), opens at a right angle to the
+-- flyout it is in, and that one stays open under it (SHUT, SHOW). One deep: a nested flyout holds none.
+F.NEST_OVER = 40
+do
+    function F.Nests()
+        local data = P.Data()
+        return data ~= nil and data.nests == true
+    end
+    function F.SetNests(on)
+        if InCombatLockdown() then return false, TEXT.fight end
+        local data = P.Data()
+        if not data then return false end
+        data.nests = on and true or nil
+        F.Apply()
+        return true
+    end
+    -- the two sides of an icon across the way its flyout runs; none for one around its button, or nested itself
+    function F.NestSides(unit)
+        local along = Art.SIDES[unit.way]
+        if not along or unit.radial or unit.parent then return nil end
+        if along.x == 0 then return "LEFT", "RIGHT" end
+        return "UP", "DOWN"
+    end
+    -- the side a nested flyout opens from: its own, or what that side is now that its flyout was turned a quarter
+    function F.NestSide(unit, nest)
+        local a, b = F.NestSides(unit)
+        if not a then return nil end
+        if nest.side == a or nest.side == b then return nest.side end
+        if nest.side == "LEFT" or nest.side == "UP" then return a end
+        return b
+    end
+    -- A flyout's button as its layout reads it (Bars.Spot); for one nested in an icon, that icon: the way it opens,
+    -- and the scale of the flyout it is in.
+    function F.SpotOf(unit)
+        if not unit.parent then return Bars.Spot(unit.host) end
+        local host = unit.host
+        local x, y = host:GetCenter()
+        return F.NestSide(unit.parent, unit.flyout) or "RIGHT", x or 0, y or 0, host:GetWidth(),
+            unit.parent.menu:GetScale(), "nested"
+    end
+    -- Each nest in step with its icon: the icon's own ability is its first, and one left with a single icon is that
+    -- icon alone again.
+    function F.NestTidy()
+        for _, flyout in ipairs(list or {}) do
+            for _, entry in ipairs(Full(flyout)) do
+                local nest = entry.nest
+                if type(nest) == "table" then
+                    local first = type(nest.entries) == "table" and nest.entries[1]
+                    if first then
+                        entry.kind, entry.id, entry.text = first.kind, first.id, first.text
+                        nest.main = Copy(first)
+                    end
+                    nest.host, nest.slot, nest.nested = nil, nil, true
+                    if not first or #nest.entries < 2 then entry.nest = nil end
+                elseif nest ~= nil then
+                    entry.nest = nil
+                end
+            end
+        end
+    end
+    -- At each layout, after the bars' own flyouts: every nest of one laid there, on its icon. `taken`: the buttons
+    -- that have a flyout, to which each such icon is added.
+    function F.NestLay(taken)
+        local bars = used
+        for f = 1, F.Nests() and bars or 0 do
+            local unit = units[f]
+            local flyout = unit.flyout
+            if flyout and unit.host and not unit.asleep and not flyout.auto and F.NestSides(unit) then
+                for i, entry in ipairs(flyout.entries) do
+                    local nest, frame = entry.nest, unit.entries[i]
+                    if type(nest) == "table" and frame and #nest.entries > 1 then
+                        used = used + 1
+                        local child = Unit(used)
+                        child.flyout, child.host, child.home, child.asleep, child.spare = nest, frame, frame, nil, nil
+                        child.parent = unit
+                        local state = Run(nest)
+                        state.unit, state.lost = child, nil
+                        Lay(child)
+                        local name = frame:GetName()
+                        taken[name] = true
+                        root:SetAttribute("nestof" .. used, f)
+                        root:SetAttribute("host-" .. name, used)
+                        root:SetAttribute("hostof" .. used, name)
+                        root:SetAttribute("last" .. used, nil)
+                        root:SetAttribute("pslot" .. used, nil)
+                        root:SetAttribute("lead" .. used, nil)
+                        root:SetAttribute("led" .. used, nil)
+                    end
+                end
+            end
+        end
+        -- no other is nested: those of the bars, and what is left over
+        for f = 1, #units do
+            if f <= bars or f > used then
+                units[f].parent = nil
+                root:SetAttribute("nestof" .. f, nil)
+            end
+        end
+    end
+    -- The flyout an icon held, kept out of sight when the icon is taken off or replaced by hand (Backups): as a
+    -- flyout of the bars, led by its first.
+    function F.NestBin(entry)
+        local nest = type(entry) == "table" and entry.nest
+        if type(nest) ~= "table" or type(nest.entries) ~= "table" or #nest.entries < 2 then return end
+        local kept = { main = Copy(nest.entries[1]), entries = {} }
+        for i, one in ipairs(nest.entries) do kept.entries[i] = Copy(one) end
+        P.Bin(kept, "icons")
+    end
+    -- An ability into the flyout of an icon (`own`, an entry of `flyout`), which opens from that side of it. The
+    -- icon becomes one where it is none yet, its own ability first.
+    function F.Nest(flyout, own, side, entry)
+        if InCombatLockdown() then return nil, TEXT.fight end
+        if not (list and F.Nests() and type(flyout) == "table" and type(own) == "table" and entry) then return nil end
+        if flyout.nested then return nil, TEXT.nestDeep end
+        if flyout.auto then return nil, TEXT.auto end
+        local nest = own.nest
+        if nest then
+            if Has(nest, entry) then return nil, TEXT.twice end
+            if #nest.entries >= MAX then return nil, TEXT.full end
+        else
+            if Same(own, entry) then return nil, TEXT.twice end
+            nest = { nested = true, side = side, entries = { Copy(own) } }
+            own.nest = nest
+        end
+        nest.entries[#nest.entries + 1] = Copy(entry)
+        F.Apply()
+        return nest
+    end
+end
+
 -- Adds to the flyout an action leads, making one if needed. `button` is where
 -- the lead sits when that is known; without one the flyout finds its button.
 function F.StackLed(main, entry, button)
@@ -9115,6 +9328,7 @@ function F.Replace(flyout, i, entry, done)
     local new = Copy(entry)
     new.spot, new.key, new.pad = old.spot, old.key, old.pad
     flyout.entries[i] = new
+    F.NestBin(old)
     for place, other in ipairs(flyout.all or {}) do
         if other == old then flyout.all[place] = new end
     end
@@ -9517,13 +9731,16 @@ function F.Remove(flyout, i)
     if not (list and flyout and flyout.entries[i]) then return false end
     if flyout.auto then return false, TEXT.auto end
     local shown = open ~= nil and open.flyout == flyout
-    local gone = F.Ends(flyout, i)
+    -- (one nested in an icon ends as that icon alone again: F.NestTidy)
+    local gone = not flyout.nested and F.Ends(flyout, i)
     -- what it was, the icon taken out among it, is what is kept out of sight when it goes
     local before = gone and P.Keep(flyout) or nil
     local entry = table.remove(flyout.entries, i)
     for place = #(flyout.all or {}), 1, -1 do
         if flyout.all[place] == entry then table.remove(flyout.all, place) end
     end
+    -- (an icon taken off with a flyout of its own: that is kept out of sight, as a flyout taken off is)
+    if not gone then F.NestBin(entry) end
     if gone then F.Done(flyout, "icons", before) end
     F.Apply()
     -- still open, for the next one to take out
@@ -9610,7 +9827,7 @@ end
 -- by code, out of a fight only: code clicks are refused
 function F.Show(index)
     if InCombatLockdown() or not root or index > used then return false end
-    root:Execute(("local owner, mine = self, %d\n"):format(index) .. SHUT .. SHOW .. BIND)
+    root:Execute(("local owner, mine = self, %d\nnextup = mine\n"):format(index) .. SHUT .. SHOW .. BIND)
     return true
 end
 

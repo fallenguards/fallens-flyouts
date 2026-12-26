@@ -15620,6 +15620,331 @@ do
     settle()
 end
 
+print("a flyout inside a flyout (off as shipped): on an icon, it opens at a right angle beside the flyout it is in, "
+    .. "which stays open under it; in a fight as out of one")
+do
+    login("Player-1-000000NE")
+    local F = NS.Flyouts
+    stack("ActionButton1", 801)
+    stack("ActionButton1", 802)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    for _ = 1, 4 do flushAll() end
+    local host, r = W.frames.ActionButton1, root()
+    local function settle() for _ = 1, 3 do flushAll() end end
+    local flyout, unit = F.At("ActionButton1")
+    local second = flyout.entries[2]
+    local own = second.id
+    check(not F.Nests() and F.Nest(flyout, second, "RIGHT", { kind = "spell", id = 811 }) == nil and second.nest == nil,
+        "off as shipped: nothing is nested")
+    check(F.SetNests(true) and F.Nests(), "turned on")
+    local nest = F.Nest(flyout, second, "RIGHT", { kind = "spell", id = 811 })
+    local more = F.Nest(flyout, second, "RIGHT", { kind = "spell", id = 812 })
+    local _, twice = F.Nest(flyout, second, "RIGHT", { kind = "spell", id = 812 })
+    settle()
+    flyout, unit = F.At("ActionButton1")
+    local icon = unit.entries[2]
+    local child, cunit = F.At(icon:GetName())
+    check(nest ~= nil and more == nest and twice == "That is in the flyout already." and child == nest
+        and second.nest == nest and #child.entries == 3 and child.entries[1].id == own and child.entries[2].id == 811
+        and child.entries[3].id == 812 and #flyout.entries == 3,
+        "an ability nested on the second icon makes it a flyout of that icon's own ability and the new one; a second "
+        .. "goes in after it, the same one twice is refused, and the flyout it is in holds what it held")
+    local sides = { F.NestSides(unit) }
+    check(cunit ~= nil and cunit.parent == unit and cunit.host == icon and cunit.side == "RIGHT" and cunit.way == "RIGHT"
+        and unit.way == "UP" and sides[1] == "LEFT" and sides[2] == "RIGHT" and cunit.menu.point[2] == icon
+        and cunit.menu:GetScale() == unit.menu:GetScale() and #cunit.keys == 0,
+        "it is laid on that icon, opening to the right of a flyout that opens upward, at its size, with no key of its own")
+    check(r.attrs["nestof" .. cunit.index] == unit.index and r.attrs["host-" .. icon:GetName()] == cunit.index
+        and r.attrs["nestof" .. unit.index] == nil, "and the guarded code is told which flyout it is in")
+    local _, deep = F.Nest(child, child.entries[2], "UP", { kind = "spell", id = 813 })
+    check(deep == "A flyout inside a flyout cannot hold another." and child.entries[2].nest == nil, "one deep: it holds none")
+    local function fight(on)
+        if on then
+            W.guard = true
+            fire("PLAYER_REGEN_DISABLED")
+            W.combat = true
+            flushAll()
+        else
+            W.combat = false
+            fire("PLAYER_REGEN_ENABLED")
+            for _ = 1, 6 do flushAll() end
+            W.guard = nil
+        end
+    end
+    local function tapOn(frame)
+        click(frame, true, "LeftButton")
+        click(frame, false, "LeftButton")
+        settle()
+    end
+    local function key(k)
+        tap(k)
+        settle()
+    end
+    local function seen(u) return u.menu:IsShown() end
+    local function state() return tostring(r.attrs.open == cunit.index and "nested" or r.attrs.open == unit.index
+        and "outer" or r.attrs.open) .. (seen(unit) and " outer-seen" or "") .. (seen(cunit) and " nested-seen" or "")
+    end
+    local function gesture()
+        local out = {}
+        local function note(...) out[#out + 1] = string.format(...) end
+        local casts = #W.casts
+        tapOn(host)
+        note("its button clicked: %s", state())
+        tapOn(icon)
+        note("the icon clicked: %d cast, %s", #W.casts - casts, state())
+        key("2")
+        note("key 2: cast %s, %s", tostring(W.casts[#W.casts]), state())
+        casts = #W.casts
+        tapOn(host)
+        key("2")
+        note("opened by the icon's key: %d cast, %s", #W.casts - casts, state())
+        key("ESCAPE")
+        note("escape: %s", state())
+        key("3")
+        note("then key 3: cast %s, %s", tostring(W.casts[#W.casts]), state())
+        casts = #W.casts
+        tapOn(host)
+        tapOn(icon)
+        tapOn(icon)
+        note("the icon clicked twice: %d cast, %s", #W.casts - casts, state())
+        tapOn(icon)
+        tapOn(unit.entries[3])
+        note("another icon of the outer one clicked: cast %s, %s", tostring(W.casts[#W.casts]), state())
+        casts = #W.casts
+        tapOn(host)
+        tapOn(icon)
+        tapOn(cunit.entries[3])
+        note("an icon of the nested one clicked: cast %s, %s", tostring(W.casts[#W.casts]), state())
+        return table.concat(out, "\n      ")
+    end
+    local calm = gesture()
+    local wanted = table.concat({
+        "its button clicked: outer outer-seen",
+        "the icon clicked: 0 cast, nested outer-seen nested-seen",
+        "key 2: cast spell:811, nil",
+        "opened by the icon's key: 0 cast, nested outer-seen nested-seen",
+        "escape: outer outer-seen",
+        ("then key 3: cast spell:%d, nil"):format(flyout.entries[3].id),
+        "the icon clicked twice: 0 cast, outer outer-seen",
+        ("another icon of the outer one clicked: cast spell:%d, nil"):format(flyout.entries[3].id),
+        "an icon of the nested one clicked: cast spell:812, nil",
+    }, "\n      ")
+    check(calm == wanted, "out of a fight:\n      " .. calm)
+    fight(true)
+    local fought = gesture()
+    fight(false)
+    check(fought == calm, "in a fight, the same at every step" .. (fought ~= calm and (":\n      " .. fought) or ""))
+    check(F.Open() == nil and r.attrs.under == nil, "and nothing is left open or kept under")
+    -- opened by the addon's own code from nothing: the flyout it is in opens under it
+    F.Show(cunit.index)
+    settle()
+    check(state() == "nested outer-seen nested-seen" and F.Open() == cunit, "shown by code alone, the flyout it is in opens under it")
+    F.Shut()
+    settle()
+    check(state() == "nil", "and shut, both are shut")
+    -- its first ability is its icon's: moved within it, the icon follows; left with one, the icon is plain again
+    F.Move(child, 2, 1)
+    settle()
+    flyout, unit = F.At("ActionButton1")
+    check(flyout.entries[2].id == 811 and flyout.entries[2].nest == child and child.entries[1].id == 811,
+        "its second moved to the front: the icon in the outer flyout is that ability now")
+    F.Remove(child, 3)
+    settle()
+    F.Remove(child, 2)
+    settle()
+    flyout, unit = F.At("ActionButton1")
+    check(flyout.entries[2].nest == nil and flyout.entries[2].id == 811 and #flyout.entries == 3
+        and F.At(unit.entries[2]:GetName()) == nil and r.attrs["host-" .. unit.entries[2]:GetName()] == nil,
+        "taken down to one icon, it is that icon alone again, in the outer flyout as before")
+    -- turned off: what is nested stays saved, and its icon is a plain one
+    F.Nest(flyout, flyout.entries[2], "LEFT", { kind = "spell", id = 812 })
+    settle()
+    flyout, unit = F.At("ActionButton1")
+    local left = select(2, F.At(unit.entries[2]:GetName()))
+    check(left ~= nil and left.side == "LEFT", "nested again, opening to the left")
+    F.SetNests(false)
+    settle()
+    flyout, unit = F.At("ActionButton1")
+    local casts = #W.casts
+    tapOn(host)
+    tapOn(unit.entries[2])
+    check(flyout.entries[2].nest ~= nil and F.At(unit.entries[2]:GetName()) == nil and #W.casts == casts + 1
+        and W.casts[#W.casts] == "spell:811" and state() == "nil",
+        "turned off: its icon casts its own ability as a plain icon, and what was nested is kept")
+    F.SetNests(true)
+    settle()
+    flyout, unit = F.At("ActionButton1")
+    check(select(2, F.At(unit.entries[2]:GetName())) ~= nil, "turned on again, it is back")
+    -- in a code: carried with its icon, and read back whole
+    local P, Sh = NS.Profiles, NS.Share
+    P.Library()
+    local picked = { general = true, ["class:" .. tostring(flyout.class)] = true, ["char:" .. tostring(flyout.owner)] = true }
+    local code = Sh.Export(picked)
+    local read = code and Sh.Read(code)
+    local copy
+    for _, one in ipairs(read and read.flyouts or {}) do
+        if one.uid == flyout.uid then copy = one end
+    end
+    local inner = copy and copy.entries[2] and copy.entries[2].nest
+    check(inner ~= nil and inner.side == "LEFT" and #inner.entries == 2 and inner.entries[1].id == 811
+        and inner.entries[2].id == 812 and inner.entries[1].nest == nil,
+        "a code made of the flyout carries what its icon holds, and it is read back whole")
+    -- its icon taken off the flyout by hand: what it held is kept out of sight, to be had back
+    F.Remove(flyout, 2)
+    settle()
+    local kept = P.Binned(1)
+    flyout = F.At("ActionButton1")
+    check(#flyout.entries == 2, "its icon taken off the outer flyout: the outer one holds one fewer")
+    check(kept ~= nil and type(kept.flyout) == "table" and #kept.flyout.entries == 2 and kept.flyout.entries[1].id == 811
+        and kept.flyout.entries[2].id == 812 and kept.flyout.main.id == 811 and kept.flyout.nested == nil,
+        "and what it held is kept out of sight as a flyout led by its first, for the Backups page")
+    -- the box on the settings page
+    NS.Arrange.Nests(false)
+    local off = not F.Nests()
+    NS.Arrange.Nests(true)
+    check(off and F.Nests(), "its box on the settings page turns it off and on")
+    F.SetNests(false)
+    settle()
+end
+
+print("flyouts inside flyouts: with something carried, each icon of the open flyout has a plus on its two sides, and "
+    .. "what is let go there is nested in that icon")
+do
+    login("Player-1-000000NP")
+    local F, Drop, Move, Art = NS.Flyouts, NS.Drop, NS.Move, NS.Art
+    stack("ActionButton1", 821)
+    stack("ActionButton1", 822)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    for _ = 1, 4 do flushAll() end
+    local r = root()
+    local function settle() for _ = 1, 3 do flushAll() end end
+    local function carry(id)
+        W.cursor = id and { "spell", 7, "spell", id, id } or nil
+        fire("CURSOR_CHANGED")
+        flushAll()
+    end
+    local function unitOf() return select(2, F.At("ActionButton1")) end
+    -- the plus marks in view beside the flyout's icons: each icon's place and side
+    local function marks()
+        local out = {}
+        for i, frame in ipairs(unitOf().entries) do
+            for _, way in ipairs({ "LEFT", "RIGHT", "UP", "DOWN" }) do
+                local tab = Drop.Tab(frame:GetName() .. ":" .. way)
+                if tab and tab:IsShown() then out[#out + 1] = i .. way end
+            end
+        end
+        return table.concat(out, " ")
+    end
+    local bar = tabOf("ActionButton1")
+    local function onPlus()
+        bar.over = true
+        bar.scripts.OnEnter(bar)
+        bar.over = nil
+        settle()
+    end
+    local function said(tab)
+        W.tipLines = nil
+        tab.over = true
+        tab.scripts.OnEnter(tab)
+        local lines = {}
+        for i, line in ipairs(W.tipLines or {}) do lines[i] = line[1] end
+        return table.concat(lines, " | ")
+    end
+    carry(830)
+    onPlus()
+    check(Move.Preview() ~= nil and unitOf().menu:IsShown() and marks() == "",
+        "off as shipped: the flyout opens for what is carried, and its icons have no plus")
+    Move.PreviewEnd()
+    carry(nil)
+    settle()
+    F.SetNests(true)
+    settle()
+    carry(830)
+    check(marks() == "", "turned on, with the flyout shut: none yet")
+    onPlus()
+    check(Move.Preview() ~= nil and marks() == "1LEFT 1RIGHT 2LEFT 2RIGHT 3LEFT 3RIGHT",
+        "open for what is carried, each of its three icons has a plus to its left and to its right: " .. marks())
+    local unit = unitOf()
+    local icon = unit.entries[2]
+    local tab = Drop.Tab(icon:GetName() .. ":RIGHT")
+    check(tab.point[1] == "CENTER" and tab.point[2] == icon and tab.point[3] == Art.SIDES.RIGHT.to
+        and tab:GetFrameStrata() == "TOOLTIP" and tab:GetFrameLevel() > Move.Preview().catcher:GetFrameLevel(),
+        "one stands at the middle of that side of its icon, over the sheet that takes what is let go on the flyout")
+    local words = said(tab)
+    for _ = 1, 100 do Move.Tick(0.02) end
+    check(Move.Preview() ~= nil and Drop.OnNest() and words:find("a flyout of its own", 1, true) ~= nil,
+        "the mouse on it: it says what a drop there does, and the flyout stays open for it: " .. words)
+    tab.scripts.OnReceiveDrag(tab)
+    tab.over = nil
+    settle()
+    local flyout = F.At("ActionButton1")
+    unit = unitOf()
+    local nest = flyout.entries[2].nest
+    local cunit = nest and F.UnitOf(nest)
+    check(nest ~= nil and #nest.entries == 2 and nest.entries[1].id == flyout.entries[2].id and nest.entries[2].id == 830
+        and nest.side == "RIGHT" and W.cursor == nil and Move.Preview() == nil,
+        "let go there: that icon holds a flyout of its own ability and what was carried, opening to the right; the "
+        .. "cursor is empty")
+    check(cunit ~= nil and cunit.menu:IsShown() and unit.menu:IsShown() and r.attrs.open == cunit.index
+        and r.attrs.under == unit.index, "and it is shown, the flyout it is in open under it")
+    F.Shut()
+    settle()
+    -- carried again: the icon that holds one has its plus on that side alone, and a drop there goes into it
+    carry(831)
+    onPlus()
+    check(marks() == "1LEFT 1RIGHT 2RIGHT 3LEFT 3RIGHT",
+        "something carried again: the nested icon has the one plus, on the side it opens from: " .. marks())
+    unit = unitOf()
+    tab = Drop.Tab(unit.entries[2]:GetName() .. ":RIGHT")
+    words = said(tab)
+    tab.scripts.OnReceiveDrag(tab)
+    tab.over = nil
+    settle()
+    flyout = F.At("ActionButton1")
+    check(#flyout.entries[2].nest.entries == 3 and flyout.entries[2].nest.entries[3].id == 831
+        and words:find("this icon's flyout", 1, true) ~= nil, "let go there it is added to that icon's flyout: " .. words)
+    F.Shut()
+    settle()
+    carry(831)
+    onPlus()
+    unit = unitOf()
+    tab = Drop.Tab(unit.entries[2]:GetName() .. ":RIGHT")
+    tab.scripts.OnReceiveDrag(tab)
+    settle()
+    check(#F.At("ActionButton1").entries[2].nest.entries == 3 and W.errors[#W.errors] == "That is in the flyout already.",
+        "the same one again is refused in the flyouts' own words")
+    Move.PreviewEnd()
+    F.Shut()
+    carry(nil)
+    settle()
+    -- a locked flyout takes none, and none in a fight
+    F.SetLocked(true)
+    settle()
+    carry(832)
+    F.Show(unitOf().index)
+    settle()
+    local locked = marks()
+    F.Shut()
+    carry(nil)
+    F.SetLocked(false)
+    settle()
+    carry(832)
+    F.Show(unitOf().index)
+    settle()
+    local open = marks()
+    check(locked == "" and open == "1LEFT 1RIGHT 2RIGHT 3LEFT 3RIGHT",
+        "a locked flyout's icons have none; unlocked and open with something carried, they have: " .. open)
+    F.Shut()
+    carry(nil)
+    settle()
+    F.SetNests(false)
+    settle()
+end
+
 print("a flyout made in a fight: an ability let go on the plus of a button with none, as out of one")
 do
     local F, Drop, Art = NS.Flyouts, NS.Drop, NS.Art

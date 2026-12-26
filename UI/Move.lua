@@ -658,7 +658,9 @@ local function PreviewTick(elapsed)
     if InCombatLockdown() or not GetCursorInfo() then return M.PreviewEnd() end
     local x, y = GetCursorPosition()
     -- near the strip (as near as aiming reaches) it lives on; a drop counts on the strip alone (the catcher)
-    if catcher:IsMouseOver() or p.tab:IsMouseOver() or (x and Along(p.unit, x, y)) then
+    -- (or on the plus beside one of its icons: ns.Drop.OnNest)
+    if catcher:IsMouseOver() or p.tab:IsMouseOver() or (x and Along(p.unit, x, y))
+        or (ns.Drop and ns.Drop.OnNest and ns.Drop.OnNest()) then
         p.away = 0
     else
         p.away = p.away + elapsed

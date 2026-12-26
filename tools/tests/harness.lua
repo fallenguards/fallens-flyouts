@@ -2409,7 +2409,7 @@ local function boot(alone)
     }
     W.env = setmetatable({}, { __index = function(t, k)
         if k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt"
-            or k == "beats" or k == "beatMods" or k == "otherkey" or k == "hovered" or k == "choose" then
+            or k == "beats" or k == "beatMods" or k == "otherkey" or k == "hovered" or k == "choose" or k == "nextup" then
             return rawget(t, k)
         end
         -- a flyout shown in a fight for what may be carried over it, and the gap its icons part round

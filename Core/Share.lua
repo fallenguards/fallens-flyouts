@@ -9,7 +9,7 @@ local P = ns.Profiles
 
 local HEAD = "FallensFlyouts:1:"
 -- what a code may hold at the most: how deep tables go, how long a text is, how many things a table has
-local DEPTH, LETTERS, ITEMS = 6, 2048, 400
+local DEPTH, LETTERS, ITEMS = 8, 2048, 400
 -- the kinds an icon can be, and what each flyout keeps that is this computer's or this session's alone
 local KINDS = { spell = true, item = true, macro = true, mount = true, battlepet = true, equipmentset = true,
     outfit = true }
@@ -121,7 +121,7 @@ end
 S.Encode, S.Decode = Encode, Decode
 
 -- an icon as it may be kept: its kind, its id, and the little it carries besides (a macro's text, its key)
-local function Entry(entry)
+local function Entry(entry, inner)
     if type(entry) ~= "table" or not KINDS[entry.kind] then return nil end
     local id = entry.id
     if type(id) ~= "number" and type(id) ~= "string" then return nil end
@@ -130,6 +130,15 @@ local function Entry(entry)
     if type(entry.key) == "string" then out.key = entry.key end
     if type(entry.pad) == "string" then out.pad = entry.pad end
     if type(entry.spot) == "number" then out.spot = entry.spot end
+    -- a flyout of its own: its side and its icons, each checked, none of them holding another
+    local nest = not inner and entry.nest
+    if type(nest) == "table" and type(nest.entries) == "table" then
+        local icons = {}
+        for _, one in ipairs(nest.entries) do icons[#icons + 1] = Entry(one, true) end
+        if #icons > 1 then
+            out.nest = { nested = true, side = WAYS[nest.side] and nest.side or nil, entries = icons }
+        end
+    end
     return out
 end
 
