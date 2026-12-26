@@ -153,8 +153,8 @@ end
 -- What a flyout's keybind does ("Keybind action"): "open" it, "cast" the ability shown, "pick" (open to choose it),
 -- "turn" (its icons in turn), "win" (its window) or "none"; its own word, else the profile's. Help or harm stands
 -- over it (F.KeyCasts). keyShown holds true for "cast", and the word itself for "pick", "win" and "none".
-F.KEY_ACTIONS = { "open", "cast", "pick", "turn", "win", "none" }
-local KEY_WORDS = { win = true, none = true, pick = true }
+F.KEY_ACTIONS = { "open", "cast", "pick", "turn", "random", "win", "none" }
+local KEY_WORDS = { win = true, none = true, pick = true, random = true }
 local function KeyWord(shown)
     if shown == true then return "cast" end
     return KEY_WORDS[shown] and shown or "open"
@@ -184,7 +184,7 @@ function F.KeyClicks(flyout)
     if type(flyout) ~= "table" then return false end
     if F.HelpHarm(flyout) then return true end
     local does = F.KeyAction(flyout)
-    return does == "turn" or does == "cast"
+    return does == "turn" or does == "cast" or does == "random"
 end
 -- `flyout` nil: the profile's. F.DEFAULT gives a flyout the profile's again.
 function F.SetKeyAction(flyout, value)
@@ -779,7 +779,18 @@ local function Caster(unit)
     caster:SetAttribute("checkfocuscast", true)
     caster:SetAttribute("checkmouseovercast", true)
     -- (the open flyout's own word on that setting, else the one for every flyout)
+    -- A key set to cast one of its icons at random clicks it by the name "ffany" (BIND): at each press it is told
+    -- which one, in a fight too.
     root:WrapScript(caster, "OnClick", HH_PICK .. SHOWN_PICK .. [[
+        if button == "ffany" and down and not self:GetAttribute("ffhh") then
+            local mine, by = self:GetAttribute("ffindex"), self
+            if mine then
+]] .. F.ANY .. [[
+                if icon then
+]] .. F.ARM_ANY .. [[
+                end
+            end
+        end
         local shown = owner:GetAttribute("open")
         if down and shown and owner:GetAttribute("other" .. shown) and not owner:GetAttribute("binding") then
             armed, held, picked, own = nil, nil, nil, nil
@@ -839,6 +850,8 @@ function F.OrderLay(unit)
     local does = F.KeyAction(unit.flyout)
     root:SetAttribute("kbtn" .. unit.index,
         not keyed and (does == "win" or does == "none" or does == "pick") and does or nil)
+    -- its keybind set to cast one of its icons at random: its keys click its caster by that name
+    root:SetAttribute("cbtn" .. unit.index, on and keyed and not casts and does == "random" and "ffany" or nil)
     if unit.caster then
         unit.caster:SetAttribute("ffshown", shown)
         unit.caster:SetAttribute("ffindex", unit.index)

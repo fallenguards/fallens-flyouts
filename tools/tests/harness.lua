@@ -2360,6 +2360,11 @@ local function boot(alone)
         strmatch = string.match,
         abs = math.abs,
         floor = math.floor,
+        -- a whole number from 1 to n; W.rolls: the ones a test has it give next, in turn
+        random = function(n)
+            if W.rolls and #W.rolls > 0 then return (table.remove(W.rolls, 1) - 1) % n + 1 end
+            return math.random(n)
+        end,
         -- the game's own, in degrees (its global trigonometry works in degrees, its math table's in radians)
         atan2 = function(y, x) return math.deg((math.atan2 or math.atan)(y, x)) end,
         strfind = string.find,
@@ -2770,9 +2775,10 @@ local function click(frame, down, button)
         -- with the left button, as a release
         if attribute("type") == "macro" then
             local text = attribute("macrotext")
-            local named = type(text) == "string" and text:match("^/click (%S+)$")
+            local named, by = nil, nil
+            if type(text) == "string" then named, by = text:match("^/click (%S+)%s*(%S*)$") end
             local delegate = named and W.frames[named]
-            if delegate then return true, delegate, "macrotext" end
+            if delegate then return true, delegate, "macrotext", by ~= "" and by or nil end
             return nil
         end
         if attribute("type") ~= "click" then return nil end
@@ -2796,7 +2802,7 @@ local function click(frame, down, button)
             -- clicked with the same mouse button, as a release. A button named by secure code is a handle to it, and a
             -- handle has no Click of its own (RestrictedFrames.lua): the game's call of it is an error, as in the
             -- client, and nothing is cast.
-            local _, delegate, where = clickAction()
+            local _, delegate, where, by = clickAction()
             if where ~= "macrotext" and frame.handles and frame.handles[where] then
                 error("SecureTemplates.lua: attempt to call method 'HasAccessConstraints' (a nil value)", 0)
             end
@@ -2804,7 +2810,7 @@ local function click(frame, down, button)
                 -- (a /click run as a macro: what the button it names runs is run from within that macro)
                 local outer = W.inMacro
                 W.inMacro = where == "macrotext" or outer
-                click(delegate, false, where == "macrotext" and "LeftButton" or button)
+                click(delegate, false, where == "macrotext" and (by or "LeftButton") or button)
                 W.inMacro = outer
             end
         elseif attribute("type") == "macro" and (attribute("macro") or attribute("macrotext")) then
@@ -2876,13 +2882,16 @@ local function click(frame, down, button)
     if type(verdict) == "string" and not frame.attrs.type then
         local kind = attribute("type")
         local text = kind == "macro" and attribute("macrotext")
-        local delegate = type(text) == "string" and W.frames[text:match("^/click (%S+)$") or ""]
+        -- (the /click may name the mouse button the other is clicked with: a name of the addon's own too)
+        local to, by = nil, nil
+        if type(text) == "string" then to, by = text:match("^/click (%S+)%s*(%S*)$") end
+        local delegate = W.frames[to or ""]
         local onPress = frame.attrs.useOnKeyDown
         if onPress == nil then onPress = not W.keyUp end
         if delegate and down == onPress then
             local outer = W.inMacro
             W.inMacro = true
-            click(delegate, false, "LeftButton")
+            click(delegate, false, by ~= "" and by or "LeftButton")
             W.inMacro = outer
         elseif kind == "macro" and down == onPress and not W.inMacro and (attribute("macro") or text) then
             W.casts[#W.casts + 1] = "macro:" .. tostring(attribute("macro") or text)
@@ -2909,10 +2918,22 @@ local function click(frame, down, button)
         if frame.scripts.PostClick then frame.scripts.PostClick(frame, button, down) end
         return
     end
-    local cast = verdict ~= false and frame.attrs.type and down == onPress
+    -- A click by a name of its own with an action set for that name alone ("*type-<name>"): each part of the action
+    -- is looked up by that name first, as the game does, and its "*spell*" is not that click's.
+    local acts = frame.attrs
+    do
+        local _, at = attribute("type")
+        if at ~= nil and at ~= "type" then
+            acts = setmetatable({}, { __index = function(_, name)
+                if name == "*spell*" then return nil end
+                return (attribute(name))
+            end })
+        end
+    end
+    local cast = verdict ~= false and acts.type and down == onPress
     -- A macro run from within a macro (the /click of this button run as one) runs nothing, as on the client: a flyout's
     -- right-click handing a macro on to its clicker casts nothing there, by name or by text.
-    if cast and W.inMacro and frame.attrs.type == "macro" then
+    if cast and W.inMacro and acts.type == "macro" then
         cast = false
         W.macroWithin = (W.macroWithin or 0) + 1
     end
@@ -2924,10 +2945,10 @@ local function click(frame, down, button)
         -- A spell is cast by the name its "*spell*" gives, where it has one (the game's secure button reads that one
         -- first): the spell that name stands for. W.toggles: spells a second press ends; W.on: those that are on.
         -- By its name one that is on is ended and no cast is sent; by its number it is cast again.
-        local what = frame.attrs[frame.attrs.type]
-        local named = frame.attrs.type == "spell" and frame.attrs["*spell*"]
+        local what = acts[acts.type]
+        local named = acts.type == "spell" and acts["*spell*"]
         if named then what = C_Spell.GetSpellIDForSpellIdentifier(named) or named end
-        local toggled = frame.attrs.type == "spell" and W.toggles and W.toggles[what]
+        local toggled = acts.type == "spell" and W.toggles and W.toggles[what]
         if toggled and named and W.on and W.on[what] then
             AnswerToggle(what, nil)
         else
@@ -2935,12 +2956,12 @@ local function click(frame, down, button)
                 W.on = W.on or {}
                 AnswerToggle(what, true)
             end
-            W.casts[#W.casts + 1] = frame.attrs.type .. ":" .. tostring(what) .. (unit and ("@" .. unit) or "")
+            W.casts[#W.casts + 1] = acts.type .. ":" .. tostring(what) .. (unit and ("@" .. unit) or "")
         end
         -- A battle pet summoned by its macro's words, as the client's /summonpet does: no cast is sent for it, and the
         -- same pet again puts it away (W.summoned, what C_PetJournal.GetSummonedPetGUID gives).
-        pet = frame.attrs.type == "macro" and type(frame.attrs.macrotext) == "string"
-            and frame.attrs.macrotext:match("^/summonpet (%S+)")
+        pet = acts.type == "macro" and type(acts.macrotext) == "string"
+            and acts.macrotext:match("^/summonpet (%S+)")
         if pet then W.summoned = W.summoned ~= pet and pet or nil end
         -- the mouse button the cast went on with: a macro's [button:2] reads it
         W.castButtons = W.castButtons or {}
@@ -2958,8 +2979,8 @@ local function click(frame, down, button)
     if frame.scripts.PostClick then frame.scripts.PostClick(frame, named, down) end
     -- Gear is put on, and the game sends no cast for that (W.wearable: items that can be put on; W.stuck: gear that
     -- does not go on).
-    local gear = cast and frame.attrs.type == "item" and type(frame.attrs.item) == "string"
-        and tonumber(frame.attrs.item:match("item:(%d+)"))
+    local gear = cast and acts.type == "item" and type(acts.item) == "string"
+        and tonumber(acts.item:match("item:(%d+)"))
     if gear and not C_Item.IsEquippableItem(gear) then gear = nil end
     if gear and not (W.stuck and W.stuck[gear]) then
         W.worn = W.worn or {}

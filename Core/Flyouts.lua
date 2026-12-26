@@ -376,6 +376,31 @@ F.ARM = [[
             by:SetAttribute("outfit-index", icon:GetAttribute("outfit-index"))
             by:SetAttribute("action", icon:GetAttribute("action"))
 ]]
+-- One of the icons of flyout `mine` at random (`icon`): another than the one so picked last, where it has more.
+F.ANY = [[
+            local n, icon = owner:GetAttribute("count" .. mine) or 0, nil
+            if n > 0 then
+                local was = owner:GetAttribute("anyat" .. mine)
+                if not (was and was <= n and n > 1) then was = nil end
+                local at = random(was and n - 1 or n)
+                if was and at >= was then at = at + 1 end
+                owner:SetAttribute("anyat" .. mine, at)
+                local named = owner:GetAttribute("at" .. mine .. "_" .. at)
+                icon = named and owner:GetFrameRef(named)
+            end
+]]
+-- The flyout's caster or clicker (`by`) told what `icon` casts for a click by the name "ffany" alone, with any key
+-- held: what a turn or help or harm set on it stands.
+F.ARM_ANY = [[
+            by:SetAttribute("*type-ffany", icon:GetAttribute("type"))
+            by:SetAttribute("*spell-ffany", icon:GetAttribute("spell"))
+            by:SetAttribute("*item-ffany", icon:GetAttribute("item"))
+            by:SetAttribute("*macro-ffany", icon:GetAttribute("macro"))
+            by:SetAttribute("*toy-ffany", icon:GetAttribute("toy"))
+            by:SetAttribute("*macrotext-ffany", icon:GetAttribute("macrotext"))
+            by:SetAttribute("*outfit-index-ffany", icon:GetAttribute("outfit-index"))
+            by:SetAttribute("*action-ffany", icon:GetAttribute("action"))
+]]
 -- What a click (`self`) handed on as `how` ("ffcast", "ffaim") runs for the clicker (`by`, by its `name`): a macro it
 -- runs itself, by name or by text, as the clicker would; anything else by the game's /click of the clicker. A macro
 -- run from within that /click runs nothing. On F: this file has no room for a local.
@@ -608,7 +633,8 @@ local BIND = [[
             local caster = owner:GetAttribute("mocast" .. at) and owner:GetAttribute("mcaster" .. f)
             if not (layer and layers:GetAttribute("lkey" .. layer .. "_" .. key)) then
                 owner:SetBindingClick(true, key, caster or owner:GetAttribute("opener" .. f),
-                    caster and "LeftButton" or owner:GetAttribute("mobtn" .. at))
+                    caster and (owner:GetAttribute("mocbtn" .. at) or "LeftButton")
+                        or owner:GetAttribute("mobtn" .. at))
             end
         end
     end
@@ -620,7 +646,8 @@ local BIND = [[
             local at = f .. "_" .. i
             local key = owner:GetAttribute("okey" .. at)
             if not (layer and layers:GetAttribute("lkey" .. layer .. "_" .. key)) then
-                local how = caster and "LeftButton" or owner:GetAttribute("obtn" .. at)
+                local how = caster and (owner:GetAttribute("cbtn" .. f) or "LeftButton")
+                    or owner:GetAttribute("obtn" .. at)
                 owner:SetBindingClick(true, key, caster or name, how)
             end
         end
@@ -798,6 +825,33 @@ local HOST_WRAP = [[
             or (IsShiftKeyDown() and owner:GetAttribute(which .. "shift" .. mine))
         if over then does = over end
     end
+    -- "random": one of its icons, told to its clicker for a click by the name "ffany" and cast as a cast is. One is
+    -- picked a click: at its press, or at its release where no press came (`anyheld`). Help or harm stands over it.
+    if does == "random" then
+        local by = owner:GetFrameRef("clicker" .. mine)
+        local name = owner:GetAttribute("clickname" .. mine)
+        if not (by and name) then return end
+        if by:GetAttribute("ffhh") then
+            does = "cast"
+        else
+            if down or owner:GetAttribute("anyheld") ~= mine then
+]] .. F.ANY .. [[
+                if not icon then return end
+]] .. F.ARM_ANY .. [[
+                if icon:GetAttribute("type") == "macro" then
+                    self:SetAttribute("*type-ffcast", "macro")
+                    self:SetAttribute("*macro-ffcast", icon:GetAttribute("macro"))
+                    self:SetAttribute("*macrotext-ffcast", icon:GetAttribute("macrotext"))
+                else
+                    self:SetAttribute("*type-ffcast", "macro")
+                    self:SetAttribute("*macro-ffcast", nil)
+                    self:SetAttribute("*macrotext-ffcast", "/click " .. name .. " ffany")
+                end
+            end
+            owner:SetAttribute("anyheld", down and mine or nil)
+            return "ffcast", "ffcast"
+        end
+    end
     -- Cast, through "ffcast" for any modifier ("*"): a macro run by this click, else the /click of the flyout's
     -- clicker (O.Clicker, F.HAND).
     -- Set here, never by addon code: ActionButton's OnAttributeChanged would then run tainted.
@@ -928,6 +982,7 @@ local HOME = [[
                             .. ((mod == "CTRL" or strmatch(had, "CTRL")) and "CTRL-" or "")
                             .. ((mod == "SHIFT" or strmatch(had, "SHIFT")) and "SHIFT-" or "") .. plain)
                         owner:SetAttribute("mocast" .. at, owner:GetAttribute("kmodcast" .. mine .. "_" .. m))
+                        owner:SetAttribute("mocbtn" .. at, owner:GetAttribute("kmodcbtn" .. mine .. "_" .. m))
                         owner:SetAttribute("mobtn" .. at,
                             owner:GetAttribute("kmodbtn" .. mine .. "_" .. m) or ("mod" .. count))
                     end
@@ -5099,16 +5154,19 @@ local function Rebind()
                 kinds = kinds + 1
                 root:SetAttribute("kmod" .. f .. "_" .. kinds, mod:upper())
                 -- (in turn: what its button shows is the next of them, so the same cast)
-                local cast = does == "cast" or does == "turn"
+                local cast = does == "cast" or does == "turn" or does == "random"
+                -- (one of its icons at random: its caster clicked by that name, ANY_PICK)
+                local any = does == "random" and "ffany" or nil
                 -- its window, choosing what its button shows, or nothing: its arrow clicked by that name
                 -- (OPENER_WRAP)
                 local named = (does == "win" or does == "none" or does == "pick") and does or nil
                 root:SetAttribute("kmodcast" .. f .. "_" .. kinds, cast or nil)
+                root:SetAttribute("kmodcbtn" .. f .. "_" .. kinds, any)
                 root:SetAttribute("kmodbtn" .. f .. "_" .. kinds, named)
                 for _, key in ipairs(wake or unit.keys) do
                     local with = F.WithMod(key, mod)
                     if with then
-                        modded[#modded + 1] = { key = with, cast = cast, named = named }
+                        modded[#modded + 1] = { key = with, cast = cast, named = named, any = any }
                         if does == "open" then mods[with:match("^(.*%-).")] = true end
                     end
                 end
@@ -5171,11 +5229,13 @@ local function Rebind()
             root:SetAttribute("obtn" .. f .. "_" .. i, how)
             -- a flyout whose key casts its icons in turn: the button that casts them (Core/Order.lua), as BIND has it
             local caster = root:GetAttribute("caster" .. f)
-            SetOverrideBindingClick(root, true, key, caster or (OPENER .. f), caster and "LeftButton" or how)
+            SetOverrideBindingClick(root, true, key, caster or (OPENER .. f),
+                caster and (root:GetAttribute("cbtn" .. f) or "LeftButton") or how)
         end
         for i, one in ipairs(modded) do
             root:SetAttribute("mokey" .. f .. "_" .. i, one.key)
             root:SetAttribute("mocast" .. f .. "_" .. i, one.cast or nil)
+            root:SetAttribute("mocbtn" .. f .. "_" .. i, one.any)
             root:SetAttribute("mobtn" .. f .. "_" .. i, one.named or ("mod" .. i))
         end
         root:SetAttribute("mokeys" .. f, #modded)
@@ -5195,7 +5255,7 @@ local function Rebind()
             local caster = root:GetAttribute("mocast" .. at) and root:GetAttribute("mcaster" .. f)
             if not owned[key] then
                 SetOverrideBindingClick(root, true, key, caster or (OPENER .. f),
-                    caster and "LeftButton" or root:GetAttribute("mobtn" .. at))
+                    caster and (root:GetAttribute("mocbtn" .. at) or "LeftButton") or root:GetAttribute("mobtn" .. at))
             end
         end
     end
@@ -7980,7 +8040,7 @@ end
 -- first in that order.
 F.CLICK_KEYS = P.CLICK_DOES
 F.CLICK_BUTTONS = { LeftButton = "clickLeft", RightButton = "clickRight", MiddleButton = "clickMiddle" }
-F.CLICK_DOES = { open = true, cast = true, pick = true, turn = true, win = true, none = true }
+F.CLICK_DOES = { open = true, cast = true, pick = true, turn = true, random = true, win = true, none = true }
 F.MODS = { "Ctrl", "Alt", "Shift" }
 F.MOD_DOWN = { Ctrl = IsControlKeyDown, Alt = IsAltKeyDown, Shift = IsShiftKeyDown }
 -- each setting for a key held: which key, and the setting without it
@@ -8035,7 +8095,8 @@ end
 -- What a flyout's keybind does with Ctrl, Alt or Shift held: "open" the flyout, "cast" what its button shows (the next
 -- in turn of one that casts so), or "same", as shipped: nothing of the addon's, the combination is whatever it is
 -- bound to. Its own word, else the profile's.
-F.KEY_MOD_DOES = { open = true, cast = true, pick = true, turn = true, win = true, none = true, same = true }
+F.KEY_MOD_DOES = { open = true, cast = true, pick = true, turn = true, random = true, win = true, none = true,
+    same = true }
 function F.KeyMod(flyout, mod)
     local own = F.Own(flyout, "key" .. mod)
     if F.KEY_MOD_DOES[own] then return own end
@@ -8055,7 +8116,7 @@ end
 function F.KeyModCasts(flyout)
     for _, mod in ipairs(F.MODS) do
         local does = F.KeyMod(flyout, mod)
-        if does == "cast" or does == "turn" then return true end
+        if does == "cast" or does == "turn" or does == "random" then return true end
     end
     return false
 end

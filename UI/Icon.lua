@@ -76,6 +76,7 @@ local TEXT = {
     doesOpen = "Opens the flyout",
     doesCast = "Casts the ability shown",
     doesPick = "Chooses the ability shown",
+    doesRandom = "Casts a random icon",
     doesWin = "Opens the editor",
     doesNone = "Does nothing",
     -- A keybind or a click with Ctrl, Alt or Shift held: "Modifier" picks which the rows under it are for.
@@ -94,6 +95,8 @@ local TEXT = {
         .. "button shows. The icon you pick is not cast.",
     keyModTurnTip = "Each press of a flyout's keybind with %s held casts its next icon in turn, as a /castsequence "
         .. "macro does.",
+    keyModRandomTip = "Pressing a flyout's keybind with %s held casts one of its icons at random. With more than "
+        .. "one, it is never the same icon twice in a row.",
     keyModWinTip = "Pressing a flyout's keybind with %s held opens the editor.",
     keyModNoneTip = "Pressing a flyout's keybind with %s held does nothing.",
     keyModTakes = "The flyout has that key combination, over anything else it is bound to.",
@@ -114,6 +117,8 @@ local TEXT = {
     doesTip = { open = "%s opens the flyout.", cast = "%s casts the ability it shows, without opening the flyout.",
         pick = "%s opens the flyout so you can choose the ability the button shows. The icon you pick is not cast.",
         turn = "%s casts its next icon in turn, as a /castsequence macro does. The button shows the icon cast next.",
+        random = "%s casts one of the flyout's icons at random, without opening the flyout. With more than one, it "
+            .. "is never the same icon twice in a row.",
         win = "%s opens the editor, where its icon, name, and own settings are set.",
         none = "%s does nothing.", same = "%s does the same as the click alone." },
     keyOpenTip = "Pressing a flyout's keybind opens the flyout.",
@@ -123,6 +128,8 @@ local TEXT = {
     doesTurn = "Casts its icons in sequence",
     keyTurnTip = "Each press of a flyout's keybind casts its next icon in turn instead of opening it, as a "
         .. "/castsequence macro does.",
+    keyRandomTip = "Pressing a flyout's keybind casts one of its icons at random, without opening the flyout. With "
+        .. "more than one, it is never the same icon twice in a row.",
     keyWinTip = "Pressing a flyout's keybind opens the editor, where its icon, name, and own settings are set.",
     keyNoneTip = "Pressing a flyout's keybind does nothing.",
     heldOrder = "With more than one held, Ctrl goes before Alt, and Alt before Shift.",
@@ -925,7 +932,7 @@ for s = 1, F.WAIT_HIGH or 5 do SECONDS[#SECONDS + 1] = { s, TEXT.seconds:format(
 -- row's drop down lists them: the same for all of them
 local function ClickChoices()
     return { { "open", TEXT.doesOpen }, { "cast", TEXT.doesCast }, { "pick", TEXT.doesPick },
-        { "turn", TEXT.doesTurn }, { "win", TEXT.doesWin }, { "none", TEXT.doesNone } }
+        { "turn", TEXT.doesTurn }, { "random", TEXT.doesRandom }, { "win", TEXT.doesWin }, { "none", TEXT.doesNone } }
 end
 -- A click by its setting's key, as a name ("Right-click", "Shift-right-click") and as the doing of it
 local function ClickName(key, doing)
@@ -1003,7 +1010,8 @@ function I.ActionWords(key)
     local base = F.MOD_BASE[key] or key
     if base == "keyShown" then
         return { { TEXT.doesOpen, TEXT.keyOpenTip }, { TEXT.doesCast, TEXT.keyCastTip },
-            { TEXT.doesPick, TEXT.keyPickTip }, { TEXT.doesTurn, TEXT.keyTurnTip }, { TEXT.doesWin, TEXT.keyWinTip },
+            { TEXT.doesPick, TEXT.keyPickTip }, { TEXT.doesTurn, TEXT.keyTurnTip },
+            { TEXT.doesRandom, TEXT.keyRandomTip }, { TEXT.doesWin, TEXT.keyWinTip },
             { TEXT.doesNone, TEXT.keyNoneTip } }
     end
     if TEXT.clickBy[base] then
@@ -1032,8 +1040,8 @@ function I.Does(key, flyout)
 end
 function I.ActionTip(key, flyout)
     if key == "keyShown" then
-        local tips = { turn = TEXT.keyTurnTip, cast = TEXT.keyCastTip, pick = TEXT.keyPickTip, win = TEXT.keyWinTip,
-            none = TEXT.keyNoneTip }
+        local tips = { turn = TEXT.keyTurnTip, cast = TEXT.keyCastTip, pick = TEXT.keyPickTip,
+            random = TEXT.keyRandomTip, win = TEXT.keyWinTip, none = TEXT.keyNoneTip }
         local does = F.KeyAction(flyout)
         -- (the ability shown is chosen only on a button that shows the last one used)
         return { tips[does] or TEXT.keyOpenTip, does == "pick" and TEXT.wheelNeeds or nil }
@@ -1060,7 +1068,8 @@ function I.ActionTip(key, flyout)
     local does = base == "keyShown" and F.KeyMod(flyout, mod) or F.Click(flyout, key)
     if base == "keyShown" then
         local tips = { open = TEXT.keyModOpenTip, cast = TEXT.keyModCastTip, pick = TEXT.keyModPickTip,
-            turn = TEXT.keyModTurnTip, win = TEXT.keyModWinTip, none = TEXT.keyModNoneTip }
+            turn = TEXT.keyModTurnTip, random = TEXT.keyModRandomTip, win = TEXT.keyModWinTip,
+            none = TEXT.keyModNoneTip }
         out[1] = (tips[does] or TEXT.keyModSameTip):format(held)
         if does ~= "same" then out[2] = TEXT.keyModTakes end
     else
@@ -1068,7 +1077,7 @@ function I.ActionTip(key, flyout)
         if does ~= "same" then out[2] = TEXT.heldOrder end
     end
     if does == "pick" then out[#out + 1] = TEXT.wheelNeeds end
-    if (does == "cast" or does == "turn") and GetModifiedClick then
+    if (does == "cast" or does == "turn" or does == "random") and GetModifiedClick then
         if GetModifiedClick("SELFCAST") == mod:upper() then out[#out + 1] = TEXT.selfCast:format(held) end
         if GetModifiedClick("FOCUSCAST") == mod:upper() then out[#out + 1] = TEXT.focusCast:format(held) end
     end
