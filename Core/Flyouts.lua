@@ -2908,7 +2908,7 @@ function F.Unlearned(id)
     return out
 end
 
--- dimmed as a bar button: blue short of power, gray unusable; says whether it is neither
+-- dimmed as a bar button: blue short of power, gray unusable; says whether it is neither, and whether it is short
 local function Dim(icon, kind, id)
     local usable, short = true, false
     if kind == "spell" and F.Unlearned(id) then
@@ -2940,7 +2940,7 @@ local function Dim(icon, kind, id)
         color = short and NO_POWER or UNUSABLE
     end
     icon:SetVertexColor(color[1], color[2], color[3])
-    return color == READY
+    return color == READY, color == NO_POWER
 end
 
 -- An open flyout's icons show their range (the helpers keep to a block of their own: the file's own
@@ -2972,7 +2972,10 @@ do
     -- the same tint. It is read off a bar button that is out of range right now: nil until one was seen,
     -- false once the bars were seen to leave theirs alone.
     local farTint, farPlain = nil, 0
-    local PLAIN_TIMES, SAME = 3, 0.01
+    -- And to the icon of one short of power: nil until a bar button short of power was seen, false once the bars
+    -- were seen to wear the game's own blue.
+    local shortTint, shortPlain, scanned = nil, 0, nil
+    local PLAIN_TIMES, SAME, LEARN_EVERY = 3, 0.01, 1
     local function Like(r, g, b, color)
         return math.abs(r - color[1]) < SAME and math.abs(g - color[2]) < SAME and math.abs(b - color[3]) < SAME
     end
@@ -2990,8 +2993,9 @@ do
         local r, g, b = ours.GetVertexColor(icon)
         local gray = ours.IsDesaturated(icon)
         if Hidden(r) or Hidden(g) or Hidden(b) or Hidden(gray) or type(r) ~= "number" then return false end
-        -- the game's own dimming, caught between two of its looks: no word on the range
+        -- the dimming of one short of power or unusable, caught between two looks: no word on the range
         if Like(r, g, b, NO_POWER) or Like(r, g, b, UNUSABLE) then return false end
+        if shortTint and Like(r, g, b, shortTint) then return false end
         if Like(r, g, b, READY) and not gray then
             farPlain = farPlain + 1
             if farTint == nil or farPlain >= PLAIN_TIMES then farTint = false end
@@ -3001,6 +3005,48 @@ do
         return true
     end
     function F.FarTint() return farTint end
+    -- A bar button short of power, in reach: what its icon wears. Says whether it had a word on it.
+    local function Lacks(button, ours)
+        local slot, icon = Bars.Slot(button), button.icon
+        if not slot or type(icon) ~= "table" or not UIParent.IsVisible(button) then return false end
+        local inRange = C_ActionBar and C_ActionBar.IsActionInRange or IsActionInRange
+        local usableAt = C_ActionBar and C_ActionBar.IsUsableAction or IsUsableAction
+        if not usableAt then return false end
+        local usable, short = usableAt(slot)
+        if Hidden(usable) or Hidden(short) or usable or not short then return false end
+        -- out of reach it may wear the tint of that instead
+        local near = inRange and inRange(slot)
+        if Hidden(near) or near == false or near == 0 then return false end
+        local r, g, b = ours.GetVertexColor(icon)
+        local gray = ours.IsDesaturated(icon)
+        if Hidden(r) or Hidden(g) or Hidden(b) or Hidden(gray) or type(r) ~= "number" then return false end
+        -- a look it has not left yet: no word
+        if (Like(r, g, b, READY) and not gray) or Like(r, g, b, UNUSABLE) then return false end
+        if farTint and Like(r, g, b, farTint) then return false end
+        if Like(r, g, b, NO_POWER) and not gray then
+            shortPlain = shortPlain + 1
+            if shortTint == nil or shortPlain >= PLAIN_TIMES then shortTint = false end
+        else
+            shortPlain = 0
+            -- (the same as kept already: nothing made anew)
+            if not (shortTint and Like(r, g, b, shortTint) and shortTint[4] == (gray == true)) then
+                shortTint = { r, g, b, gray == true }
+            end
+        end
+        return true
+    end
+    -- The bars asked what they wear short of power: the button beside the icons first, else the first that has a
+    -- word, looked for once a moment.
+    local function Learn(host, ours)
+        if host and Lacks(host, ours) then return end
+        local now = GetTime()
+        if scanned and now - scanned < LEARN_EVERY then return end
+        scanned = now
+        for _, button in ipairs(Bars.Known() or {}) do
+            if Lacks(button, ours) then break end
+        end
+    end
+    function F.ShortTint() return shortTint end
 
     -- One icon's range on its key, as a bar button shows it: the key red out of range, and with no key
     -- the game's dot for an ability that asks a range.
@@ -3014,9 +3060,10 @@ do
         frame.far = far == true
         return frame.far
     end
-    -- and on its icon, where this client's bars tint theirs: never over the game's own dimming
+    -- And on its icon, where this client's bars tint theirs: out of reach never over the game's own dimming, short
+    -- of power in place of the game's blue.
     local function Tinted(frame)
-        local tint = frame.far and frame.clear and farTint or nil
+        local tint = (frame.far and frame.clear and farTint) or (frame.short and shortTint) or nil
         if tint then
             frame.icon:SetVertexColor(tint[1], tint[2], tint[3])
             frame.icon:SetDesaturated(tint[4])
@@ -3024,21 +3071,27 @@ do
         elseif frame.tinted then
             frame.tinted = nil
             frame.icon:SetDesaturated(false)
-            if frame.clear then frame.icon:SetVertexColor(READY[1], READY[2], READY[3]) end
+            if frame.clear then
+                frame.icon:SetVertexColor(READY[1], READY[2], READY[3])
+            elseif frame.short then
+                frame.icon:SetVertexColor(NO_POWER[1], NO_POWER[2], NO_POWER[3])
+            end
         end
     end
     -- every icon of one flyout: its range, now
     function Ranges(unit)
         if not unit.flyout then return end
-        local any, ours = false, nil
+        local any, lacking, ours = false, false, nil
         local over, key = F.CastWay()
         for _, frame in ipairs(unit.entries) do
             local entry = frame.entry
             if entry then
                 ours = ours or frame.icon
                 if Ranged(frame, F.LandsOn(entry, over, key), Casts(entry)) then any = true end
+                if frame.short then lacking = true end
             end
         end
+        if lacking then Learn(unit.host, ours) end
         -- the flyout's own button first: it is the one next to these icons
         if any and not (unit.host and Sample(unit.host, ours)) and farTint == nil then
             for _, button in ipairs(Bars.Known() or {}) do
@@ -3055,6 +3108,24 @@ do
     local keyOf, hooked, painting = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }), false
     local watch, waited = CreateFrame("Frame"), 0
     watch:Hide()
+    -- its picture tinted as an open flyout's icon is (Tinted); what it wears is kept, to tell when that is another
+    local function FaceTinted(unit)
+        local face = unit.face
+        local tint = (unit.faceFar and unit.faceClear and farTint) or (unit.faceShort and shortTint) or nil
+        if tint then
+            face:SetVertexColor(tint[1], tint[2], tint[3])
+            face:SetDesaturated(tint[4])
+            unit.faceTinted = tint
+        elseif unit.faceTinted then
+            unit.faceTinted = nil
+            face:SetDesaturated(false)
+            if unit.faceClear then
+                face:SetVertexColor(READY[1], READY[2], READY[3])
+            elseif unit.faceShort then
+                face:SetVertexColor(NO_POWER[1], NO_POWER[2], NO_POWER[3])
+            end
+        end
+    end
     local function Paint(unit, hot)
         local far = unit.faceFar
         painting = true
@@ -3071,17 +3142,7 @@ do
             hot:SetVertexColor(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB())
         end
         painting = false
-        local face = unit.face
-        local tint = far and unit.faceClear and farTint or nil
-        if tint then
-            face:SetVertexColor(tint[1], tint[2], tint[3])
-            face:SetDesaturated(tint[4])
-            unit.faceTinted = true
-        elseif unit.faceTinted then
-            unit.faceTinted = nil
-            face:SetDesaturated(false)
-            if unit.faceClear then face:SetVertexColor(READY[1], READY[2], READY[3]) end
-        end
+        FaceTinted(unit)
     end
     -- given back to the bar button it was on: the range of what its slot holds, as the bar tells it
     local function GiveRange(unit)
@@ -3171,7 +3232,7 @@ do
     -- Its key and its icon painted again by the range it was last found at, the game asked nothing: for after its
     -- icon's dimming alone is drawn anew (F.LastDims), which colors the icon over the tint of being out of reach.
     function F.FacePaint(unit)
-        if unit.faceRanged and unit.faceHot then Paint(unit, unit.faceHot) end
+        if unit.faceRanged and unit.faceHot then Paint(unit, unit.faceHot) else FaceTinted(unit) end
     end
     -- Range of every such button; returns whether any. Repaints only on a changed answer.
     -- Ability and unit come from the last F.FaceRange, not worked out on every pass: the unit anew only while something
@@ -3194,6 +3255,11 @@ do
                         unit.faceFar = far
                         Paint(unit, unit.faceHot)
                     end
+                end
+                -- short of power: what the bars wear then, as soon as it is known
+                if unit.faceShort then
+                    Learn(unit.host, unit.face)
+                    if (unit.faceTinted or nil) ~= (shortTint or nil) then FaceTinted(unit) end
                 end
             end
         end
@@ -3304,11 +3370,11 @@ local function State(unit)
             local kind, id = Casts(entry)
             frame.cooldown:SetHideCountdownNumbers(not numbers)
             Sweep(frame.cooldown, kind, id)
-            frame.clear = Dim(frame.icon, kind, id)
+            frame.clear, frame.short = Dim(frame.icon, kind, id)
             -- one that cannot be used as it stands: each icon red, over whatever the game's dimming gave it
             if F.Broken(unit.flyout) then
                 frame.icon:SetVertexColor(F.BROKEN[1], F.BROKEN[2], F.BROKEN[3])
-                frame.clear = false
+                frame.clear, frame.short = false, false
             end
             Count(frame.count, kind, id)
             frame.worn:SetShown(not F.wornOff and F.Worn(kind, id))
@@ -5498,7 +5564,7 @@ end
 --   (UI/Drop.lua), in use through a fight alone (F.CatchArm, F.CatchRest). It takes what is let go on it and
 --   nothing else: a click goes through it to what is under it, and the mouse's movement is not its own.
 -- F.Created: the addon's side, as F.Added is of an add.
--- F.makes: on. The dev addon turns it off at its start until its own test of it is asked for (/ffdev make).
+-- F.makes: on (F.SetMakes).
 F.spared, F.spareLeft, F.catchers, F.makes = 0, {}, {}, true
 do
     local DEPTH, LEVEL = 2, 9000
@@ -8769,7 +8835,7 @@ do
         end
         Sweep(cool, kind, id)
         cool:Show()
-        unit.faceClear = Dim(unit.face, kind, id)
+        unit.faceClear, unit.faceShort = Dim(unit.face, kind, id)
         Count(count, kind, id)
         count:Show()
         -- What it shows, as the game is asked about it (Casts), kept for the looks of one thing alone below: the icon a
@@ -8777,6 +8843,8 @@ do
         -- (and the flyout's record of the one picked last as it stood then: another since, and the whole look is due)
         unit.lookKind, unit.lookId, unit.lookLast = kind, id, unit.flyout and unit.flyout.last
         F.FaceRange(unit, entry)
+        -- (a button with no key text has no range to show: its picture's tint alone)
+        if not unit.faceRanged then F.FacePaint(unit) end
         F.FaceLit(unit, entry)
         F.FaceWorn(unit, entry)
     end
@@ -8793,9 +8861,12 @@ do
             local unit = units[f]
             if unit.hushedOn then
                 if Kept(unit) then
-                    unit.faceClear = Dim(unit.face, unit.lookKind, unit.lookId)
-                    -- (only where the bars tint an icon out of reach is there anything to paint over the dimming)
-                    if unit.faceTinted or (unit.faceFar and F.FarTint()) then F.FacePaint(unit) end
+                    unit.faceClear, unit.faceShort = Dim(unit.face, unit.lookKind, unit.lookId)
+                    -- (only where the bars tint an icon out of reach or short of power is there anything to paint
+                    -- over the dimming)
+                    if unit.faceTinted or (unit.faceFar and F.FarTint()) or (unit.faceShort and F.ShortTint()) then
+                        F.FacePaint(unit)
+                    end
                 else
                     F.LastLook(unit)
                 end

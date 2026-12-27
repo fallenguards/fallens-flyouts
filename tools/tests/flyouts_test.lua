@@ -1189,6 +1189,151 @@ do
     W.target, W.far = nil, nil
     barsTint()
 end
+
+print("short of power, an icon wears what the bars wear")
+do
+    local BLUE, FULL, OWN, RANGE = "0.5,0.5,1", "1,1,1", "0.1,0.3,1", "1,0.3,0.1"
+    local F = NS.Flyouts
+    local function gray(i) return entry(one, i).icon.gray == true end
+    local function drawn()
+        C_Timer.After(0, function() end)
+        flushAll()
+    end
+    local function usable()
+        fire("SPELL_UPDATE_USABLE")
+        drawn()
+    end
+    -- the bars' look of a button short of power: the game's blue, or a color of their own
+    local function barsWear(r, g, b, grayed)
+        for slot = 1, 3 do
+            local button = W.frames["ActionButton" .. slot]
+            local can, short = C_ActionBar.IsUsableAction(slot)
+            if not can and short then
+                button.icon:SetVertexColor(r or 0.5, g or 0.5, b or 1)
+                button.icon:SetDesaturated(grayed == true)
+            else
+                button.icon:SetVertexColor(1, 1, 1)
+                button.icon:SetDesaturated(false)
+            end
+        end
+    end
+    local caught = #W.caught
+    mouse(host)
+    -- the first drop short of power, and no bar button short of power to learn from
+    W.short[501] = true
+    usable()
+    check(menu:IsShown() and tint(2) == BLUE and not gray(2) and F.ShortTint() == nil,
+        "no bar button short of power seen yet: the icon wears the game's blue: " .. tostring(tint(2)))
+    -- the game's own bars
+    W.short[101] = true
+    barsWear()
+    usable()
+    check(F.ShortTint() == false and tint(1) == BLUE and tint(2) == BLUE and not gray(1) and not gray(2),
+        "bars that wear the game's blue short of power: the flyout's icons wear it too")
+    -- bars colored their own way: the flyout's icons take that very look
+    barsWear(0.1, 0.3, 1, true)
+    drawn()
+    check(tint(1) == OWN and tint(2) == OWN and gray(1) and gray(2),
+        "bars that color a button short of power their own way: the flyout's icons short of power wear the same: "
+        .. tostring(tint(2)) .. (gray(2) and " gray" or " in color"))
+    check(tint(3) == FULL and not gray(3), "an icon with power enough keeps its color")
+    -- the other looks stay the game's
+    W.short[501], W.unusable[501] = nil, true
+    usable()
+    local unusable = tint(2) .. (gray(2) and " gray" or "")
+    W.unusable[501] = nil
+    usable()
+    local ready = tint(2) .. (gray(2) and " gray" or "")
+    W.short[501] = true
+    usable()
+    check(unusable == "0.4,0.4,0.4" and ready == FULL and tint(2) == OWN and gray(2),
+        ("unusable it is the game's gray (%s), usable in full color (%s), short of power again the bars' look")
+        :format(unusable, ready))
+    -- a bar button between two looks teaches nothing
+    host.icon:SetVertexColor(1, 1, 1)
+    host.icon:SetDesaturated(false)
+    drawn()
+    local white = tint(2)
+    host.icon:SetVertexColor(0.4, 0.4, 0.4)
+    drawn()
+    check(white == OWN and tint(2) == OWN and gray(2),
+        "a bar button short of power caught in full color or in the game's gray is not taken for the bars' look")
+    -- nor one still in the bars' tint of being out of reach, nor one that is out of reach
+    host.icon:SetVertexColor(1, 0.3, 0.1)
+    host.icon:SetDesaturated(true)
+    drawn()
+    local stale = tint(2)
+    W.target, W.far = true, { [101] = true }
+    host.icon:SetVertexColor(0.9, 0.9, 0.2)
+    fire("PLAYER_TARGET_CHANGED")
+    drawn()
+    check(stale == OWN and tint(2) == OWN and type(F.ShortTint()) == "table" and F.ShortTint()[1] == 0.1,
+        "a bar button in the bars' tint of being out of reach, or out of reach, has no word on power: " .. stale
+        .. " then " .. tostring(tint(2)))
+    -- and the other way: a usable button out of reach, still in the bars' look of being short, has no word on range
+    W.short[101] = nil
+    host.icon:SetVertexColor(0.1, 0.3, 1)
+    host.icon:SetDesaturated(true)
+    usable()
+    check(tint(1) == RANGE and gray(1) and type(F.FarTint()) == "table" and F.FarTint()[1] == 1,
+        "a bar button out of reach caught in the bars' look of being short of power is not taken for their range "
+        .. "tint: " .. tostring(tint(1)))
+    -- short of power and out of reach: the look of being short, its key red
+    W.far = { [101] = true, [501] = true }
+    drawn()
+    local keyRed = entry(one, 2).key.color and table.concat(entry(one, 2).key.color, ",") == "1,0.1,0.1"
+    check(tint(2) == OWN and gray(2) and keyRed, "short of power and out of reach: the bars' look of being short, its key red")
+    W.target, W.far = nil, nil
+    fire("PLAYER_TARGET_CHANGED")
+    W.short[101] = true
+    barsWear(0.1, 0.3, 1, true)
+    usable()
+    -- a value the client hides is never compared
+    local SECRET, usableAt = {}, C_ActionBar.IsUsableAction
+    issecretvalue = function(v) return v == SECRET end
+    C_ActionBar.IsUsableAction = function() return SECRET, SECRET end
+    host.icon:SetVertexColor(0.7, 0.2, 0.7)
+    drawn()
+    drawn()
+    check(#W.caught == caught and tint(2) == OWN and gray(2),
+        "what a bar button can cast, hidden by the client, is never read: the look kept, and nothing breaks")
+    C_ActionBar.IsUsableAction, issecretvalue = usableAt, nil
+    barsWear(0.1, 0.3, 1, true)
+    -- in a fight the same, from the same start
+    local function round()
+        W.short[501] = nil
+        usable()
+        local had = tint(2) .. (gray(2) and " gray" or "")
+        W.short[501] = true
+        usable()
+        return had .. " then " .. tint(2) .. (gray(2) and " gray" or "")
+    end
+    local calm = round()
+    W.combat = true
+    local fight = round()
+    W.combat = false
+    check(calm == FULL .. " then " .. OWN .. " gray" and fight == calm and #W.caught == caught,
+        ("in a fight as out of one: %s | %s"):format(calm, fight))
+    -- shut and opened: right at once
+    mouse(host)
+    mouse(host)
+    check(menu:IsShown() and tint(2) == OWN and gray(2) and tint(3) == FULL and not gray(3),
+        "an opening flyout shows it as it is then")
+    -- the bars' own look taken away: seen in the game's blue a few times, the flyout's icons wear that again
+    barsWear()
+    drawn()
+    local once = tint(2)
+    drawn()
+    drawn()
+    check(once == OWN and tint(1) == BLUE and tint(2) == BLUE and not gray(2) and F.ShortTint() == false,
+        "one look at a bar button in the game's blue does not drop the bars' look; seen so again and again, the "
+        .. "flyout's icons wear the game's blue: " .. once .. " then " .. tostring(tint(2)))
+    mouse(host)
+    check(not menu:IsShown() and #W.caught == caught, "none of it raised an error")
+    W.short = {}
+    barsWear()
+    fire("SPELL_UPDATE_USABLE")
+end
 -- an error while drawing must not stop the flyout working
 W.breakDrawing = true
 mouse(host)
@@ -18364,6 +18509,48 @@ do
         ("short of power %s, unusable %s, usable again %s, each at the word that what can be cast changed; lit while "
         .. "it is cast (%s) and not after (%s); no whole look run for any of them (%d)"):format(short, gray, again,
         tostring(lit), tostring(unlit), n.look))
+    -- short of power it wears what the bars wear, as an open flyout's icons do; with no word of the game's between
+    do
+        local hadKey = nine.HotKey
+        nine.HotKey = nine:CreateFontString()
+        nine.HotKey:SetText("9")
+        nine.HotKey:SetVertexColor(ACTIONBAR_HOTKEY_FONT_COLOR:GetRGB())
+        after("PLAYER_TARGET_CHANGED")
+        local function pass()
+            W.clock = W.clock + 2
+            for _, f in ipairs(W.all) do
+                if f.scripts.OnUpdate and f:IsVisible() then f.scripts.OnUpdate(f, 0.25) end
+            end
+        end
+        local function wears() return color() .. (unit.face.gray and " gray" or "") end
+        W.short[9801], W.short[9802] = true, true
+        nine.icon:SetVertexColor(0.1, 0.3, 1)
+        nine.icon:SetDesaturated(true)
+        after("SPELL_UPDATE_USABLE")
+        pass()
+        local own = wears()
+        local dimmed = after("SPELL_UPDATE_USABLE")
+        local kept = wears()
+        W.short[9802] = nil
+        after("SPELL_UPDATE_USABLE")
+        local full = wears()
+        W.short[9802] = true
+        after("SPELL_UPDATE_USABLE")
+        local again = wears()
+        nine.icon:SetVertexColor(0.5, 0.5, 1)
+        nine.icon:SetDesaturated(false)
+        for _ = 1, 3 do pass() end
+        local games = wears()
+        W.short[9801], W.short[9802] = nil, nil
+        nine.icon:SetVertexColor(1, 1, 1)
+        nine.HotKey = hadKey
+        after("PLAYER_TARGET_CHANGED")
+        check(own == "0.1 0.3 1.0 gray" and kept == own and dimmed == "0 1 0 0" and full == "1.0 1.0 1.0" and again == own
+            and games == "0.5 0.5 1.0" and F.ShortTint() == false,
+            ("bars that color a button short of power their own way: the picture wears it (%s), through a dimming "
+            .. "drawn anew (%s, %s); with power enough it is full (%s), short again the same (%s); the bars in the game's "
+            .. "blue again, so is it (%s)"):format(own, kept, dimmed, full, again, games))
+    end
     -- out of reach of the target, its key stays red through a dimming drawn anew: that pass asks no range, and
     -- paints by the range last found
     local hadKey = nine.HotKey
