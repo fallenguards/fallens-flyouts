@@ -1,13 +1,16 @@
 local _, ns = ...
--- luacheck: read globals time
+-- luacheck: read globals time HasAction PlaceAction ClearCursor GetCursorInfo InCombatLockdown
 
--- Export codes: the flyouts of the parts picked (General, class, character) and their bar spots.
+-- Export codes: the flyouts of the parts picked (General, class, character) and their bar spots, or the flyouts on
+-- the bars of one character in one talent spec with their slots (S.Specs, S.Bars).
 -- Import updates known flyouts and adds the rest; the code is parsed as data, never run, and checked.
 local S = {}
 ns.Share = S
 local P = ns.Profiles
 
 local HEAD = "FallensFlyouts:1:"
+-- the highest bar slot a code may name
+local SLOT_MOST = 1000
 -- what a code may hold at the most: how deep tables go, how long a text is, how many things a table has
 local DEPTH, LETTERS, ITEMS = 8, 2048, 400
 -- the kinds an icon can be, and what each flyout keeps that is this computer's or this session's alone
@@ -199,6 +202,43 @@ local function OwnKind(flyout)
     return kind ~= nil and kind.own == true
 end
 
+-- The slot a saved place stands on in one talent spec; for the spec "" (a client with none), where it stands.
+local function SlotOf(spot, spec)
+    if type(spot) ~= "table" then return nil end
+    local slot
+    if spec == "" then
+        slot = spot.at or spot.slot
+    else
+        slot = type(spot.specs) == "table" and spot.specs[spec]
+    end
+    return type(slot) == "number" and slot or nil
+end
+-- The talent specs a character has flyouts on the bars of, each { key, count }, in order; on a client with no
+-- specs, the one "" for its bars as they are. `own`: kinds of the player's own counted too (they leave no code).
+-- `synced`: this character's places are written already.
+function S.Specs(id, own, synced)
+    local db = FallensFlyoutsDB or {}
+    if not synced then P.Sync() end
+    local record = type(db.chars) == "table" and db.chars[id]
+    local spots = type(record) == "table" and type(record.placed) == "table" and record.placed or {}
+    local counts, plain = {}, 0
+    for _, flyout in ipairs(P.Library()) do
+        local spot = flyout.uid and (own or not OwnKind(flyout)) and spots[flyout.uid]
+        if type(spot) == "table" then
+            if SlotOf(spot, "") then plain = plain + 1 end
+            for key in pairs(type(spot.specs) == "table" and spot.specs or {}) do
+                local stands = type(key) == "string" and key ~= "" and SlotOf(spot, key)
+                if stands then counts[key] = (counts[key] or 0) + 1 end
+            end
+        end
+    end
+    local out = {}
+    for key, count in pairs(counts) do out[#out + 1] = { key = key, count = count } end
+    table.sort(out, function(a, b) return a.key < b.key end)
+    if #out == 0 and plain > 0 then out[1] = { key = "", count = plain } end
+    return out
+end
+
 -- The parts a code can hold: General, each class with flyouts listed under it, each character with flyouts of its
 -- own or on its bars. Each { key, kind, name, count }.
 function S.Parts()
@@ -244,14 +284,24 @@ function S.Parts()
 end
 
 -- The code of the parts picked (`picked[key]` true), and how many flyouts it holds; nil when it holds nothing.
-function S.Export(picked)
+-- `bars` { id, spec }: in place of the parts, the flyouts on that character's bars in that talent spec, with the
+-- slot each stands on there.
+function S.Export(picked, bars)
     local db = FallensFlyoutsDB or {}
     P.Sync()
-    local flyouts, uids, left = {}, {}, 0
+    local owner = bars and type(db.chars) == "table" and db.chars[bars.id]
+    local spots = type(owner) == "table" and type(owner.placed) == "table" and owner.placed or nil
+    if bars and not spots then return nil, 0, 0 end
+    local flyouts, uids, left, slots = {}, {}, 0, {}
     for _, flyout in ipairs(P.Library()) do
         local scope = P.Scope(flyout)
-        local take = (scope == "general" and picked.general) or (scope == "class" and picked["class:" .. tostring(
-            flyout.class)]) or (scope == "char" and picked["char:" .. tostring(flyout.owner)])
+        local take
+        if bars then
+            take = flyout.uid and SlotOf(spots[flyout.uid], bars.spec)
+        else
+            take = (scope == "general" and picked.general) or (scope == "class" and picked["class:" .. tostring(
+                flyout.class)]) or (scope == "char" and picked["char:" .. tostring(flyout.owner)])
+        end
         if take and OwnKind(flyout) then
             left = left + 1
         elseif take then
@@ -259,11 +309,12 @@ function S.Export(picked)
             if copy then
                 flyouts[#flyouts + 1] = copy
                 uids[copy.uid or ""] = true
+                if bars then slots[copy.uid] = take end
             end
         end
     end
     local chars = {}
-    for key in pairs(picked) do
+    for key in pairs(bars and {} or picked) do
         local id = picked[key] and key:match("^char:(.+)$")
         local record = id and db.chars[id]
         if type(record) == "table" then
@@ -278,7 +329,11 @@ function S.Export(picked)
     end
     if #flyouts == 0 then return nil, 0, left end
     local out = {}
-    Write({ flyouts = flyouts, chars = chars }, out, 0)
+    local whole = { flyouts = flyouts, chars = chars }
+    if bars then
+        whole.bars = { id = bars.id, spec = bars.spec, name = owner.name, class = owner.class, slots = slots }
+    end
+    Write(whole, out, 0)
     return HEAD .. Encode(table.concat(out)), #flyouts, left
 end
 
@@ -310,7 +365,198 @@ function S.Read(code)
         end
     end
     if #flyouts == 0 then return nil end
-    return { flyouts = flyouts, chars = chars }
+    -- one spec's bars: each flyout's slot there, whole numbers in reach alone
+    local bars
+    local told = payload.bars
+    if type(told) == "table" and type(told.slots) == "table" then
+        local slots, any = {}, false
+        for uid, slot in pairs(told.slots) do
+            slot = tonumber(slot)
+            if type(uid) == "string" and slot and slot >= 1 and slot <= SLOT_MOST and slot % 1 == 0 then
+                slots[uid], any = slot, true
+            end
+        end
+        if any then
+            bars = { slots = slots, id = type(told.id) == "string" and told.id or nil,
+                spec = type(told.spec) == "string" and told.spec or nil,
+                name = type(told.name) == "string" and told.name or nil,
+                class = type(told.class) == "string" and told.class or nil }
+        end
+    end
+    return { flyouts = flyouts, chars = chars, bars = bars }
+end
+
+-- Whether this character can put an ability on a bar: a spell it has, a macro it can find, a mount, pet, gear set
+-- or outfit it has; an item always.
+function S.Can(entry)
+    if type(entry) ~= "table" then return false end
+    local kind = ns.Bars.Kinds[entry.kind]
+    if kind then return kind.Known(entry.id) == true end
+    if entry.kind == "spell" then return not ns.Flyouts.Unlearned(entry.id) end
+    if entry.kind == "macro" then return ns.Macros.Find(entry) ~= nil end
+    return entry.kind == "item"
+end
+
+-- One spec's bars from a code, onto the bars of this character in the spec in use. Each flyout whose first ability
+-- this character has goes to the button of the slot it stood on, where a button in view stands for that slot, the
+-- slot is empty or holds that ability already, and no other flyout is that button's. Nothing is put over what a
+-- slot holds. `go`: do it (out of a fight, the code's flyouts in the list already); else it is counted alone.
+-- Gives { total, placed, cannot, skipped, there, elsewhere, name, spec }; nil for a code with no bars. Of `placed`,
+-- `there` stood on their button already; of `skipped`, `elsewhere` are on these bars on another button.
+function S.Bars(payload, go)
+    local bars = type(payload) == "table" and payload.bars
+    local F, B = ns.Flyouts, ns.Bars
+    if not (bars and F and B) then return nil end
+    local out = { total = 0, placed = 0, cannot = 0, skipped = 0, there = 0, elsewhere = 0, name = bars.name,
+        spec = bars.spec }
+    local db, me = FallensFlyoutsDB or {}, P.Me()
+    local record = me and type(db.chars) == "table" and db.chars[me.id]
+    go = go and type(record) == "table" and not InCombatLockdown()
+    if go then record.placed = type(record.placed) == "table" and record.placed or {} end
+    local byUid = {}
+    for _, flyout in ipairs(P.Library()) do
+        if flyout.uid then byUid[flyout.uid] = flyout end
+    end
+    local buttons, spec, given = B.Known() or B.All(true), F.Spec(), {}
+    for _, flyout in ipairs(payload.flyouts) do
+        local uid = flyout.uid
+        local slot = uid and bars.slots[uid]
+        if slot then
+            out.total = out.total + 1
+            local mine = byUid[uid] or flyout
+            local main = mine.main or flyout.main
+            local name = B.FindSlot(slot, buttons, false)
+            -- on these bars now: on that very button it is there already; on another it stays where it is
+            local unit = byUid[uid] and F.UnitOf(mine)
+            local at = unit and unit.host and unit.host:GetName()
+            local same = main ~= nil and B.HoldsAt(slot, main)
+            local why
+            if not main or not S.Can(main) then
+                why = "cannot: its first ability is not this character's"
+                out.cannot = out.cannot + 1
+            elseif at and at == name then
+                why = "there already"
+                out.placed, given[slot] = out.placed + 1, true
+                out.there = out.there + 1
+            elseif at then
+                why = "left alone: on these bars already, on " .. at
+                out.elsewhere = out.elsewhere + 1
+            elseif not name then
+                why = "left alone: no button in view stands for that slot"
+            elseif given[slot] or F.SlotTaken(mine, name, slot) then
+                why = "left alone: that button has another flyout"
+            elseif HasAction(slot) and not same then
+                why = "left alone: the slot holds something else"
+            end
+            if why then
+                if why:find("^left") then out.skipped = out.skipped + 1 end
+                if go then
+                    ns.Log(("bars code: %s, slot %d (%s): %s"):format(main and F.Name(main) or "?", slot,
+                        tostring(name), why))
+                end
+            else
+                local put = true
+                if go and not same then
+                    ClearCursor()
+                    F.Pickup(main)
+                    local now = ns.Drop and ns.Drop.Carried()
+                    put = now ~= nil and F.Same(now, main)
+                    if put then
+                        PlaceAction(slot)
+                        put = GetCursorInfo() == nil or B.HoldsAt(slot, main)
+                    end
+                    ClearCursor()
+                end
+                if not put then
+                    out.cannot = out.cannot + 1
+                else
+                    out.placed, given[slot] = out.placed + 1, true
+                end
+                if go then
+                    ns.Log(("bars code: %s, slot %d (%s): %s"):format(F.Name(main), slot, tostring(name),
+                        not put and "cannot: the game put nothing on the cursor for it"
+                        or same and "put on its button, which held its ability already"
+                        or "its ability put on the empty slot, and it on its button"))
+                end
+                if go and put then
+                    -- its place on these bars, this spec's slot with those of the others it has
+                    local spot = type(record.placed[uid]) == "table" and record.placed[uid] or {}
+                    spot.host, spot.at, spot.slot = name, slot, F.SlotOn(B.Named(name))
+                    if spec then
+                        spot.specs = type(spot.specs) == "table" and spot.specs or {}
+                        spot.specs[spec] = slot
+                        if type(spot.offs) == "table" then
+                            spot.offs[spec] = nil
+                            if next(spot.offs) == nil then spot.offs = nil end
+                        end
+                    end
+                    local stood = { slot }
+                    for _, was in ipairs(type(spot.stood) == "table" and spot.stood or {}) do
+                        if was ~= slot and #stood < (F.STOOD or 10) then stood[#stood + 1] = was end
+                    end
+                    spot.stood = stood
+                    record.placed[uid] = spot
+                    P.PutBack(uid)
+                end
+            end
+        end
+    end
+    return out
+end
+
+-- One spec's bars of a character of this account, as S.Bars reads a code's: the flyouts themselves, each with the
+-- slot it stands on there. No code is made, and kinds of the player's own are in.
+function S.BarsOf(id, spec)
+    local db = FallensFlyoutsDB or {}
+    P.Sync()
+    local owner = type(db.chars) == "table" and db.chars[id]
+    local spots = type(owner) == "table" and type(owner.placed) == "table" and owner.placed
+    if not spots then return nil end
+    local flyouts, slots = {}, {}
+    for _, flyout in ipairs(P.Library()) do
+        local slot = flyout.uid and SlotOf(spots[flyout.uid], spec)
+        if slot then
+            flyouts[#flyouts + 1] = flyout
+            slots[flyout.uid] = slot
+        end
+    end
+    if #flyouts == 0 then return nil end
+    return { flyouts = flyouts, chars = {},
+        bars = { id = id, spec = spec, name = owner.name, class = owner.class, slots = slots } }
+end
+
+-- Whose bars this character can copy: each character's each talent spec with flyouts on its bars, this
+-- character's first, its spec in use left out. Each { key, id, spec, name, class, count, specs, mine }.
+function S.Sources()
+    local me, F = P.Me(), ns.Flyouts
+    local now = F and F.Spec and F.Spec() or ""
+    local mine, others = {}, {}
+    for _, part in ipairs(S.Parts()) do
+        if part.kind == "char" then
+            local own = me ~= nil and part.id == me.id
+            local specs = S.Specs(part.id, true, true)
+            for _, spec in ipairs(specs) do
+                if not (own and (spec.key == now or spec.key == "")) then
+                    local list = own and mine or others
+                    list[#list + 1] = { key = part.id .. "|" .. spec.key, id = part.id, spec = spec.key,
+                        name = part.name, class = part.class, count = spec.count, specs = specs, mine = own }
+                end
+            end
+        end
+    end
+    for _, source in ipairs(others) do mine[#mine + 1] = source end
+    return mine
+end
+
+-- Those bars onto this character's in the spec in use, as S.Bars puts a code's; `go` false counts alone. Each is
+-- the same flyout, on these bars too: nothing joins the list or leaves it.
+function S.Copy(id, spec, go)
+    local payload = S.BarsOf(id, spec)
+    if not payload then return nil end
+    go = go and not InCombatLockdown()
+    local out = S.Bars(payload, go)
+    if go then P.Reload() end
+    return out
 end
 
 -- What a code read holds, to show before it is taken: the flyouts by where they are listed, and the characters of
@@ -332,6 +578,8 @@ function S.Inspect(payload)
     for id in pairs(payload.chars) do
         if type(db.chars[id]) == "table" then out.here = out.here + 1 end
     end
+    -- one spec's bars: how many would go on this character's now, counted and nothing done
+    out.bars = S.Bars(payload, false)
     return out
 end
 
@@ -359,7 +607,7 @@ end
 -- Takes a code read: each flyout the list holds already (by its own name) brought up to date, each other added; one
 -- listed for a character not of this account is listed for this one; each character of this account the code has
 -- the bars of gets its flyouts where they were, where nothing of its own is on that button. Gives how many were
--- added, brought up to date, and put on bars.
+-- added, brought up to date, and put on bars; for a code of one spec's bars, what went on this character's (S.Bars).
 function S.Take(payload)
     local db = FallensFlyoutsDB
     P.Sync()
@@ -410,6 +658,7 @@ function S.Take(payload)
             end
         end
     end
+    local bars = S.Bars(payload, true)
     P.Reload()
-    return added, updated, placed
+    return added, updated, placed, bars
 end

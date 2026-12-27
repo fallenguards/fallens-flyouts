@@ -28,11 +28,45 @@ local TEXT = {
     askDelete = "Delete this flyout? It goes from Your Flyouts and from every character's bars.",
     delete = "Delete",
     dontAsk = "Don't show this again",
+    -- another spec's or character's bars onto these, in a press (Core/Share.lua, S.Copy)
+    copyHead = "Copy from another spec or character",
+    copyIntro = "Puts the flyouts on another spec's or another character's bars onto this character's bars, on the "
+        .. "same buttons. A button that holds something else is left as it is.",
+    copyName = "Copy bars from:",
+    copyPick = "No bars to copy",
+    copyGo = "Copy",
+    copyRow = "%s, %s (%d)",
+    copyRowPlain = "%s (%d)",
+    copyNone = "No other spec or character has flyouts on its bars.",
+    copyWill = "%d of %d will go on the same buttons.",
+    copyDone = "%d of %d went on the same buttons.",
+    copyThere = " %d already there.",
+    copyElsewhere = " %d already on these bars, on other buttons.",
+    -- what a copy is, in red under the row
+    copyWarn = "A copied flyout is the same flyout on both bars, not a second one. Add, remove or move its icons "
+        .. "here, or change its name, icon or settings, and it changes there too. Taking it off these bars leaves "
+        .. "it on the others.",
     -- a code of them, to another computer or another player (Core/Share.lua)
     shareHead = "Export and import",
     shareIntro = "A code of your flyouts, to take them to another computer or give them to someone. On the same "
-        .. "characters, it puts them on the same bars.",
+        .. "characters, it puts them on the same bars. For a code of one character's bars alone, tick that "
+        .. "character alone in Include and pick its bars in the list that appears under it.",
+    -- the list under Include, with one character ticked alone: what of it the code holds
+    barsOwn = "Flyouts listed under it",
+    barsOn = "On its bars (%d)",
+    barsOnSpec = "On its bars, %s (%d)",
+    specGroup = "talent spec %d",
+    specNth = "spec %d",
+    specLoadout = "%s, loadout %d",
+    -- a code of one character's bars, read before it is taken
+    codeBars = " They are the flyouts on %s's bars, with their buttons.",
+    barsFrom = " They are the flyouts on %s's bars.",
+    barsFromOne = " They are the flyouts on one character's bars.",
+    barsGo = " On this character %d of %d will go on the same buttons.",
+    barsCannot = " %d cannot, as this character does not have the first ability.",
+    barsSkipped = " %d will be left alone, as the button holds something else or is not in view.",
     include = "Include",
+    includeName = "Include:",
     everything = "Everything",
     toggleAll = "Toggle All",
     some = "%d of %d",
@@ -61,11 +95,19 @@ local SLOT, STRIDE, SPACE, PAD = 36, 10, 10, 5
 local CLOSE, CLOSE_OUT = 18, 2
 -- the window a code is shown or pasted in: its width and height, margins, where its words start, its box, its buttons
 local SHARE_W, SHARE_H, SHARE_EDGE, SHARE_TOP, SHARE_BOX_H = 460, 300, 20, 40, 150
+-- the height of its words the window has room for; with more, it grows by the rest
+local SHARE_SAYS_H = 28
 local SHARE_BUTTON_W, SHARE_BUTTON_H = 110, 22
 -- the Include list no taller than this, the rest scrolling as the game's long menus do
 local INCLUDE_H = 300
 local ASK_W, ASK_EDGE, ASK_GAP, ASK_BUTTON_W, ASK_BUTTON_H, ASK_BOX = 360, 20, 10, 110, 22, 26
 local GAP, DROP_W, NONE_H = 8, 220, 20
+-- how far a drop down's name stands under the top of its row, to sit level with the drop down's middle
+local NAME_DOWN = 6
+local BARS_W = 320
+-- the drop down of whose bars to copy, and a warning's red
+local COPY_W = 280
+local WARN_R, WARN_G, WARN_B = 1, 0.125, 0.125
 local NAME_FONT, NAME_UP = "GameFontHighlightSmallOutline", 2
 local VIEWS = { "general", "class", "char" }
 
@@ -311,6 +353,46 @@ end
 -- Whether a part of a code is picked: each is until it is taken out
 local function Included(key) return picked[key] ~= false end
 
+-- The character ticked alone for a code (its part), nil with more or other parts ticked: its bars can be picked.
+local function Alone()
+    -- (nothing unticked yet: every part is in, and no list is read for it)
+    if next(picked) == nil then return nil end
+    local one
+    for _, part in ipairs(ns.Share.Parts()) do
+        if Included(part.key) then
+            if one or part.kind ~= "char" then return nil end
+            one = part
+        end
+    end
+    return one
+end
+-- whose bars are picked, and the talent spec of them (nil: the flyouts listed under the character, as ever)
+local barsOf, barsSpec
+-- A talent spec as the list names it: the game's words for the two of a client with two, this character's own
+-- by the game's name for it, else by its number; a loadout by its order among that spec's.
+local function SpecName(key, specs, own)
+    local group = tonumber(key:match("^g(%d+)$"))
+    local first, second = _G.TALENT_SPEC_PRIMARY, _G.TALENT_SPEC_SECONDARY
+    if group == 1 and type(first) == "string" then return first end
+    if group == 2 and type(second) == "string" then return second end
+    if group then return TEXT.specGroup:format(group) end
+    local index, config = key:match("^s(%d+):?(%d*)$")
+    if not index then return key end
+    local name = TEXT.specNth:format(tonumber(index))
+    local info = _G.C_SpecializationInfo
+    local get = type(info) == "table" and info.GetSpecializationInfo or _G.GetSpecializationInfo
+    if own and type(get) == "function" then
+        local ok, _, real = pcall(get, tonumber(index))
+        if ok and type(real) == "string" and real ~= "" then name = real end
+    end
+    if config == "" then return name end
+    local nth = 1
+    for _, other in ipairs(specs or {}) do
+        if other.key < key and other.key:find("^s" .. index .. ":") then nth = nth + 1 end
+    end
+    return TEXT.specLoadout:format(name, nth)
+end
+
 local function PartName(part)
     if part.kind == "general" then return TEXT.general end
     if part.kind == "class" then
@@ -388,6 +470,7 @@ local function BuildShare()
         frame.take:SetEnabled(payload ~= nil)
         if not payload then
             frame.says:SetText(self:GetText():find("%S") and TEXT.bad or "")
+            L.ShareFit(frame)
             return
         end
         local seen = ns.Share.Inspect(payload)
@@ -400,8 +483,18 @@ local function BuildShare()
             parts[#parts + 1] = ("%s %d"):format(PartName({ kind = "class", token = token }), seen.classes[token])
         end
         if seen.own > 0 then parts[#parts + 1] = ("%s %d"):format(ViewName("char"), seen.own) end
-        frame.says:SetText(TEXT.reads:format(seen.total, table.concat(parts, ", "))
-            .. (seen.here > 0 and TEXT.bars:format(seen.here) or ""))
+        local says = TEXT.reads:format(seen.total, table.concat(parts, ", "))
+            .. (seen.here > 0 and TEXT.bars:format(seen.here) or "")
+        -- a code of one character's bars: what will go on this character's, said before Import is pressed
+        local bars = seen.bars
+        if bars then
+            says = says .. (bars.name and TEXT.barsFrom:format(bars.name) or TEXT.barsFromOne)
+                .. TEXT.barsGo:format(bars.placed, bars.total)
+            if bars.cannot > 0 then says = says .. TEXT.barsCannot:format(bars.cannot) end
+            if bars.skipped > 0 then says = says .. TEXT.barsSkipped:format(bars.skipped) end
+        end
+        frame.says:SetText(says)
+        L.ShareFit(frame)
     end)
     frame.take:SetScript("OnClick", function()
         local payload = frame.payload
@@ -417,16 +510,27 @@ local function BuildShare()
     return frame
 end
 
+-- as tall as its words need: what it says can run past the two lines it has room for
+function L.ShareFit(frame)
+    local tall = frame.says.GetStringHeight and frame.says:GetStringHeight() or 0
+    frame:SetHeight(SHARE_H + math.max(0, tall - SHARE_SAYS_H))
+end
+
 function L.Export()
     local want = {}
     for _, part in ipairs(ns.Share.Parts()) do want[part.key] = Included(part.key) end
-    local code, count, left = ns.Share.Export(want)
+    -- one character ticked alone and its bars picked: the flyouts on those, with their buttons
+    local one = barsSpec ~= nil and Alone()
+    local bars = one and one.id == barsOf and { id = one.id, spec = barsSpec } or nil
+    local code, count, left = ns.Share.Export(want, bars)
     if not code then return ns.Warn(TEXT.empty) end
     local frame = BuildShare()
     frame.mode, frame.code = "export", code
     frame.title:SetText(TEXT.exportTitle)
     frame.hint:SetText(TEXT.exportHint)
-    frame.says:SetText(TEXT.codeHolds:format(count) .. (left > 0 and TEXT.leftOut:format(left) or ""))
+    frame.says:SetText(TEXT.codeHolds:format(count) .. (left > 0 and TEXT.leftOut:format(left) or "")
+        .. (bars and TEXT.codeBars:format(PartName(one)) or ""))
+    L.ShareFit(frame)
     frame.take:Hide()
     frame.shut:ClearAllPoints()
     frame.shut:SetPoint("BOTTOM", frame, "BOTTOM", 0, SHARE_EDGE)
@@ -442,6 +546,7 @@ function L.Import()
     frame.title:SetText(TEXT.importTitle)
     frame.hint:SetText(TEXT.importHint)
     frame.says:SetText("")
+    L.ShareFit(frame)
     frame.take:Show()
     frame.take:SetEnabled(false)
     frame.shut:ClearAllPoints()
@@ -461,13 +566,45 @@ local function FillInclude(_, root)
         local all = true
         for _, part in ipairs(parts) do all = all and Included(part.key) end
         for _, part in ipairs(parts) do picked[part.key] = not all end
+        L.BarsShow()
         return MenuResponse and MenuResponse.Refresh
     end)
     root:CreateDivider()
     for _, part in ipairs(parts) do
         root:CreateCheckbox(PartName(part), function(key) return Included(key) end,
-            function(key) picked[key] = not Included(key) end, part.key)
+            function(key)
+                picked[key] = not Included(key)
+                L.BarsShow()
+            end, part.key)
     end
+end
+-- One character ticked alone: what of it the code holds, the flyouts listed under it or those on its bars in one
+-- talent spec.
+local function FillBars(_, root)
+    local one = Alone()
+    if not one then return end
+    root:CreateRadio(TEXT.barsOwn, function() return barsSpec == nil end, function() barsSpec = nil end)
+    local specs = ns.Share.Specs(one.id)
+    local me = P.Me()
+    for _, spec in ipairs(specs) do
+        local text = spec.key == "" and TEXT.barsOn:format(spec.count)
+            or TEXT.barsOnSpec:format(SpecName(spec.key, specs, me and me.id == one.id), spec.count)
+        root:CreateRadio(text, function(key) return barsSpec == key end, function(key) barsSpec = key end, spec.key)
+    end
+end
+-- That list is there only with one character ticked alone that has flyouts on its bars; what hangs under the
+-- section hangs under it then.
+function L.BarsShow()
+    if not (page and page.bars) then return end
+    local one = Alone()
+    local shown = one ~= nil and #ns.Share.Specs(one.id) > 0
+    if not shown or barsOf ~= one.id then barsSpec = nil end
+    barsOf = shown and one.id or nil
+    page.bars:SetShown(shown)
+    page.after:ClearAllPoints()
+    page.after:SetPoint("TOPLEFT", shown and page.bars or page.include, "BOTTOMLEFT", 0, 0)
+    if shown and page.bars.GenerateMenu then page.bars:GenerateMenu() end
+    if L.Fitted then L.Fitted() end
 end
 local function IncludeText()
     local parts = ns.Share.Parts()
@@ -515,7 +652,102 @@ function L.Refresh()
     page.foot:SetPoint("TOPLEFT", page.drop, "BOTTOMLEFT", 0,
         -(GAP * 2 + (#shown == 0 and NONE_H or rows * (SLOT + SPACE) - SPACE)))
     if page.drop.GenerateMenu then page.drop:GenerateMenu() end
+    if L.BarsShow then L.BarsShow() end
+    if L.CopyShow then L.CopyShow() end
     if L.Fitted then L.Fitted() end
+end
+
+-- COPY: another spec's or character's bars onto these. `copy.key` is whose are picked, `copy.said` what the last
+-- press did, shown until another is picked or the page is left.
+local copy = {}
+local function CopyName(source)
+    local who = source.name or source.id
+    if source.spec == "" then return TEXT.copyRowPlain:format(who, source.count) end
+    return TEXT.copyRow:format(who, SpecName(source.spec, source.specs, source.mine), source.count)
+end
+-- What a count of S.Bars says: how many go (or went) on, then those there already, those that cannot, those left.
+local function CopySays(seen, went)
+    local says = (went and TEXT.copyDone or TEXT.copyWill):format(seen.placed - seen.there, seen.total)
+    if seen.there > 0 then says = says .. TEXT.copyThere:format(seen.there) end
+    if seen.elsewhere > 0 then says = says .. TEXT.copyElsewhere:format(seen.elsewhere) end
+    if seen.cannot > 0 then says = says .. TEXT.barsCannot:format(seen.cannot) end
+    local left = seen.skipped - seen.elsewhere
+    if left > 0 then says = says .. TEXT.barsSkipped:format(left) end
+    return says
+end
+-- The row as things are: the first of the list picked till another is, what a press would do, and Copy lit only
+-- while something would go on.
+function L.CopyShow()
+    if not (page and page.copy) then return end
+    local sources, from = ns.Share.Sources(), nil
+    for _, source in ipairs(sources) do
+        if source.key == copy.key then from = source end
+    end
+    from = from or sources[1]
+    if not from or from.key ~= copy.key then copy.said = nil end
+    copy.key, copy.source = from and from.key, from
+    page.copy:SetEnabled(from ~= nil)
+    if page.copy.GenerateMenu then page.copy:GenerateMenu() end
+    local seen = from and ns.Share.Copy(from.id, from.spec, false)
+    page.copySays:SetText(copy.said or seen and CopySays(seen) or TEXT.copyNone)
+    page.copyGo:SetEnabled(seen ~= nil and seen.placed - seen.there > 0)
+end
+function L.Copy()
+    local from = copy.source
+    if not from then return end
+    if InCombatLockdown() then return ns.Warn(ns.Flyouts.TEXT and ns.Flyouts.TEXT.fight) end
+    local went = ns.Share.Copy(from.id, from.spec, true)
+    copy.said = went and CopySays(went, true) or nil
+    L.Refresh()
+end
+-- what the last press did is said no longer once the page is left
+function L.CopyUnsaid() copy.said = nil end
+-- Its heading, a line on what it does, the row, what a press would do, and the warning; what comes after hangs
+-- under the warning, which is given back.
+function L.BuildCopy(content, above)
+    local head = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+    head:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 0, -GAP * 3)
+    head:SetText(TEXT.copyHead)
+    ns.OptionsRule(head)
+    local intro = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    intro:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -GAP)
+    intro:SetPoint("RIGHT", content, "RIGHT", -GAP * 2, 0)
+    intro:SetJustifyH("LEFT")
+    intro:SetText(TEXT.copyIntro)
+    local name = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    name:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -GAP * 2 - NAME_DOWN)
+    name:SetText(TEXT.copyName)
+    local drop = ns.List.Drop(content)
+    drop:SetPoint("LEFT", name, "RIGHT", GAP + ns.OPTIONS_STEP_ROOM, 0)
+    drop:SetWidth(COPY_W)
+    if drop.SetDefaultText then drop:SetDefaultText(TEXT.copyPick) end
+    drop:SetupMenu(function(_, root)
+        for _, source in ipairs(ns.Share.Sources()) do
+            root:CreateRadio(CopyName(source), function(key) return copy.key == key end, function(key)
+                copy.key, copy.said = key, nil
+                L.CopyShow()
+            end, source.key)
+        end
+    end)
+    ns.OptionsSteps(drop)
+    local go = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
+    go:SetSize(SHARE_BUTTON_W, SHARE_BUTTON_H)
+    go:SetText(TEXT.copyGo)
+    go:SetPoint("LEFT", drop, "RIGHT", GAP + ns.OPTIONS_STEP_ROOM, 0)
+    go:SetScript("OnClick", L.Copy)
+    local says = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    says:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -GAP * 2 - NAME_DOWN)
+    says:SetPoint("RIGHT", content, "RIGHT", -GAP * 2, 0)
+    says:SetJustifyH("LEFT")
+    local warn = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    warn:SetPoint("TOPLEFT", says, "BOTTOMLEFT", 0, -GAP)
+    warn:SetPoint("RIGHT", content, "RIGHT", -GAP * 2, 0)
+    warn:SetJustifyH("LEFT")
+    warn:SetTextColor(WARN_R, WARN_G, WARN_B)
+    warn:SetText(TEXT.copyWarn)
+    page.copyHead, page.copyName, page.copy, page.copyGo, page.copySays, page.copyWarn = head, name, drop, go, says,
+        warn
+    return warn
 end
 
 -- the drop down and the grid on a page, under `above`; what comes after hangs on the frame given back
@@ -542,9 +774,11 @@ function L.Build(content, above)
     page.none:SetText(TEXT.none)
     page.foot = CreateFrame("Frame", nil, content)
     page.foot:SetSize(1, 1)
+    -- another spec's or character's bars copied in a press, over the codes
+    local copied = L.BuildCopy(content, page.foot)
     -- Export and import: a heading, a line on what a code is for, what it holds, and the two buttons
     local head = content:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-    head:SetPoint("TOPLEFT", page.foot, "BOTTOMLEFT", 0, -GAP * 3)
+    head:SetPoint("TOPLEFT", copied, "BOTTOMLEFT", 0, -GAP * 3)
     head:SetText(TEXT.shareHead)
     ns.OptionsRule(head)
     local intro = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
@@ -552,8 +786,12 @@ function L.Build(content, above)
     intro:SetPoint("RIGHT", content, "RIGHT", -GAP * 2, 0)
     intro:SetJustifyH("LEFT")
     intro:SetText(TEXT.shareIntro)
+    -- the drop down's name, in front of it: the drop down itself reads what is picked
+    local includeName = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    includeName:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -GAP * 2 - NAME_DOWN)
+    includeName:SetText(TEXT.includeName)
     local include = ns.List.Drop(content)
-    include:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -GAP * 2)
+    include:SetPoint("LEFT", includeName, "RIGHT", GAP, 0)
     include:SetWidth(DROP_W)
     -- boxes to tick: no one choice before or after (ns.OptionsSteps)
     ns.OptionsSteps(include, true)
@@ -572,6 +810,16 @@ function L.Build(content, above)
     import:SetPoint("LEFT", export, "RIGHT", GAP / 2, 0)
     import:SetScript("OnClick", L.Import)
     page.shareHead, page.include, page.export, page.import = head, include, export, import
+    page.includeName = includeName
+    -- under Include, with one character ticked alone: its own flyouts, or its bars in one talent spec
+    local bars = ns.List.Drop(content)
+    bars:SetPoint("TOPLEFT", include, "BOTTOMLEFT", 0, -GAP)
+    -- (wider than Include: a spec's name and a loadout's stand in it)
+    bars:SetWidth(BARS_W)
+    ns.OptionsSteps(bars)
+    bars:SetupMenu(FillBars)
+    bars:Hide()
+    page.bars = bars
     page.after = CreateFrame("Frame", nil, content)
     page.after:SetSize(1, 1)
     page.after:SetPoint("TOPLEFT", include, "BOTTOMLEFT", 0, 0)
@@ -633,6 +881,7 @@ do
         if ns.OptionsPageShown then ns.OptionsPageShown(panel) end
     end)
     panel:SetScript("OnHide", function()
+        L.CopyUnsaid()
         if ns.OptionsPageHidden then ns.OptionsPageHidden() end
     end)
 end

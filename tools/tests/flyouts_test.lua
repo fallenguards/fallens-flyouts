@@ -5614,6 +5614,11 @@ do
 
     -- Export and import: parts picked from a drop down of boxes; Export shows the code, Import reads it.
     local include = page.include
+    check(page.includeName:GetText() == "Include:" and page.includeName:IsShown()
+        and include.point[2] == page.includeName and include.point[1] == "LEFT" and include.point[3] == "RIGHT",
+        "the drop down of what a code holds has its name in front of it: " .. tostring(page.includeName:GetText()))
+    check(NS.LibraryUI.TEXT.shareIntro:find("in Include", 1, true) ~= nil,
+        "and the line on a code of one character's bars names that drop down")
     include:GenerateMenu()
     local rows = include.rows
     check(page.shareHead.text == "Export and import" and rows[1].label == "Toggle All" and rows[1].button
@@ -16709,6 +16714,437 @@ do
     FallensFlyoutsDB.bin = binned
     C_SpecializationInfo = kept
     F.Apply()
+    pass()
+end
+
+print("a code of one spec's bars: its flyouts go on the same buttons of the spec that takes it")
+do
+    local F, P, S = NS.Flyouts, NS.Profiles, NS.Share
+    local kept, group = C_SpecializationInfo, 1
+    C_SpecializationInfo = { GetActiveSpecGroup = function() return group end }
+    W.placed, W.cursor = W.placed or {}, nil
+    fire("CURSOR_CHANGED")
+    offBars(F.List())
+    -- the first spec's bars hold three abilities; the second's hold the third on its button, another on the second's
+    -- and nothing on the first's
+    local bars = { { [5] = 9801, [6] = 9811, [7] = 9821 }, { [6] = 9899, [7] = 9821 } }
+    local function pass(n) for _ = 1, n or 4 do W.clock = W.clock + 1 flushAll() if W.ticker then W.ticker() end end end
+    local function show()
+        for slot = 5, 8 do W.placed[slot] = bars[group][slot] or false end
+        for slot = 5, 8 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    end
+    local function switch(to)
+        -- (what the bars hold as the spec is left is that spec's)
+        for slot = 5, 8 do
+            local kind, id = GetActionInfo(slot)
+            bars[group][slot] = kind == "spell" and id or nil
+        end
+        group = to
+        fire("ACTIVE_TALENT_GROUP_CHANGED", to)
+        show()
+        pass(6)
+    end
+    local binned = FallensFlyoutsDB.bin
+    FallensFlyoutsDB.bin = {}
+    show()
+    F.Apply()
+    stack("ActionButton5", 9802)
+    stack("ActionButton6", 9812)
+    stack("ActionButton7", 9822)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    pass(6)
+    local a, b, c = F.At("ActionButton5"), F.At("ActionButton6"), F.At("ActionButton7")
+    local me = P.Me().id
+    switch(2)
+    check(a and b and c and F.At("ActionButton5") == nil and F.At("ActionButton6") == nil and F.At("ActionButton7") == c,
+        "the second spec's bars have the one whose button holds the same ability, and neither of the others")
+    -- the specs the character has flyouts in, and a code of the first one's bars, made from the second
+    local specs = {}
+    for _, one in ipairs(S.Specs(me)) do specs[#specs + 1] = one.key .. "=" .. one.count end
+    local code, count = S.Export({}, { id = me, spec = "g1" })
+    local payload = code and S.Read(code)
+    local slots = {}
+    for _, flyout in ipairs(payload and payload.flyouts or {}) do
+        slots[#slots + 1] = tostring(payload.bars and payload.bars.slots[flyout.uid])
+    end
+    table.sort(slots)
+    check(table.concat(specs, " ") == "g1=3 g2=1" and count == 3 and payload ~= nil and payload.bars ~= nil
+        and payload.bars.spec == "g1" and payload.bars.id == me and table.concat(slots, ",") == "5,6,7"
+        and next(payload.chars) == nil,
+        ("the character has flyouts in two specs (%s); a code of the first one's bars holds its three, each with its "
+        .. "slot (%s), made while in the second"):format(table.concat(specs, " "), table.concat(slots, ",")))
+    check(S.Export({}, { id = me, spec = "g9" }) == nil and S.Export({}, { id = "Player-none", spec = "g1" }) == nil,
+        "a spec with no flyouts, or a character not of this account, makes no code")
+    -- read before it is taken: what would go on these bars
+    local seen = S.Inspect(payload).bars
+    check(seen and seen.total == 3 and seen.placed == 2 and seen.skipped == 1 and seen.cannot == 0,
+        ("read in the second spec: of three, the one already there and the one whose button is empty go on, the one "
+        .. "whose button holds another ability is left alone (%s placed, %s skipped, %s cannot)"):format(
+        tostring(seen and seen.placed), tostring(seen and seen.skipped), tostring(seen and seen.cannot)))
+    W.unlearned = { [9801] = true }
+    F.unlearned = {}
+    local lacking = S.Inspect(payload).bars
+    W.unlearned = nil
+    F.unlearned = {}
+    check(lacking.cannot == 1 and lacking.placed == 1 and lacking.skipped == 1,
+        "one whose first ability this character has not got cannot go on, and is counted so")
+    check(W.placed[5] == false and F.At("ActionButton5") == nil and W.cursor == nil,
+        "reading a code puts nothing on the bars")
+    -- in a fight nothing is put on a bar
+    W.combat = true
+    local fought = S.Bars(payload, true)
+    W.combat = false
+    check(W.placed[5] == false and fought.placed == 2, "in a fight it is counted and nothing is put on a bar")
+    -- taken: the first ability on the empty button, the flyout on it; the taken button as it was
+    local listed = #P.Library()
+    local _, updated, _, went = S.Take(payload)
+    pass(6)
+    check(updated == 3 and #P.Library() == listed and went.placed == 2 and went.skipped == 1 and W.cursor == nil,
+        "taken: the three are the same flyouts as before, none added, and nothing is left on the cursor")
+    check(W.placed[5] == 9801 and F.At("ActionButton5") == a and #F.Full(a) == 2,
+        "the empty button holds the first one's own ability now, and that flyout is on it, whole")
+    check(W.placed[6] == 9899 and F.At("ActionButton6") == nil and F.At("ActionButton7") == c,
+        "the button that held another ability is as it was, with no flyout; the one there already stays")
+    -- both specs keep theirs
+    switch(1)
+    local first = F.At("ActionButton5") == a and F.At("ActionButton6") == b and F.At("ActionButton7") == c
+    switch(2)
+    check(first and F.At("ActionButton5") == a and F.At("ActionButton6") == nil and F.At("ActionButton7") == c,
+        "back in the first spec all three are on their buttons, and in the second the two again")
+    -- taken a second time, nothing changes
+    local again = S.Inspect(payload).bars
+    S.Take(payload)
+    pass(6)
+    check(again.placed == 2 and again.skipped == 1 and W.placed[5] == 9801 and F.At("ActionButton5") == a
+        and #P.Library() == listed, "taken again, it is as it was")
+    -- let go of by hand in the second spec, then taken again: it is put back
+    W.cursor = { "spell", 1, "spell", 9801 }
+    W.placed[5] = false
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_SLOT_CHANGED", 5)
+    pass(1)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    pass()
+    local gone = F.At("ActionButton5") == nil
+    S.Take(payload)
+    pass(6)
+    P.Sync()
+    local spot = FallensFlyoutsDB.chars[me].placed[a.uid]
+    check(gone and F.At("ActionButton5") == a and W.placed[5] == 9801 and spot and spot.specs and spot.specs.g2 == 5
+        and spot.specs.g1 == 5 and not (spot.offs and spot.offs.g2),
+        "one let go of in the second spec is put back by the code, and its place there is saved with the first's")
+    -- the page: with this character ticked alone, a list of its bars under Include; a code made so holds them
+    do
+        local UI = NS.LibraryUI
+        UI.BuildPage()
+        UI.panel:Show()
+        UI.Refresh()
+        local page = UI.page
+        local include, mine = page.include, nil
+        for _, part in ipairs(S.Parts()) do
+            if part.kind == "char" and part.id == me then mine = part.name or part.id end
+        end
+        local function all()
+            for _ = 1, 3 do
+                include:GenerateMenu()
+                if include.Text:GetText() == "Everything" then return end
+                include.rows[1].pick()
+            end
+        end
+        all()
+        include:GenerateMenu()
+        local whole = page.bars:IsShown()
+        include.rows[1].pick()
+        include:GenerateMenu()
+        local none = page.bars:IsShown()
+        for _, row in ipairs(include.rows) do
+            if row.box and row.label == mine then row.pick() end
+        end
+        include:GenerateMenu()
+        page.bars:GenerateMenu()
+        local labels = {}
+        for i, row in ipairs(page.bars.rows) do labels[i] = row.label end
+        check(mine ~= nil and not whole and not none and page.bars:IsShown()
+            and page.bars.Text:GetText() == "Flyouts listed under it" and table.concat(labels, " | ")
+            == "Flyouts listed under it | On its bars, talent spec 1 (3) | On its bars, talent spec 2 (2)",
+            "with everything or nothing ticked there is no list of bars; with this character ticked alone there is "
+            .. "one, its own flyouts picked: " .. table.concat(labels, " | "))
+        local under = page.after.point and page.after.point[2] == page.bars
+        page.bars.rows[2].pick()
+        page.bars:GenerateMenu()
+        UI.Export()
+        local window = UI.share
+        local made = S.Read(window.box:GetText())
+        check(under and page.bars.Text:GetText() == "On its bars, talent spec 1 (3)" and made ~= nil and made.bars ~= nil
+            and made.bars.spec == "g1" and #made.flyouts == 3
+            and window.says.text:find("bars, with their buttons.", 1, true) ~= nil,
+            "its first spec's bars picked, Export makes the code of those, and says so: " .. tostring(window.says.text))
+        window:Hide()
+        UI.Import()
+        window.box:SetText(code)
+        window.box.scripts.OnTextChanged(window.box, true)
+        local says = tostring(window.says.text)
+        check(says:find("On this character 2 of 3 will go on the same buttons.", 1, true) ~= nil
+            and says:find("1 will be left alone, as the button holds something else or is not in view.", 1, true) ~= nil
+            and not says:find("cannot", 1, true) and window.take:IsEnabled(),
+            "pasted into Import, it says before it is taken what will go on this character's bars: " .. says)
+        W.unlearned = { [9811] = true }
+        F.unlearned = {}
+        window.box.scripts.OnTextChanged(window.box, true)
+        says = tostring(window.says.text)
+        W.unlearned = nil
+        F.unlearned = {}
+        check(says:find("1 cannot, as this character does not have the first ability.", 1, true) ~= nil
+            and not says:find("left alone", 1, true),
+            "and how many cannot, for a first ability this character has not got: " .. says)
+        window:Hide()
+        for _, row in ipairs(include.rows) do
+            if row.label == "General" then row.pick() end
+        end
+        include:GenerateMenu()
+        local gone = not page.bars:IsShown() and page.after.point and page.after.point[2] == include
+        window.box:SetText("")
+        UI.Export()
+        local parts = S.Read(window.box:GetText())
+        check(gone and (parts == nil or parts.bars == nil),
+            "another part ticked beside it, the list goes and a code is of the parts again")
+        window:Hide()
+        all()
+        UI.panel:Hide()
+    end
+    -- a code with no bars says nothing of them; one made by hand with slots that are none is read without them
+    local plain = S.Read((S.Export({ general = true, ["class:" .. tostring(a.class)] = true, ["char:" .. me] = true })))
+    check(plain ~= nil and plain.bars == nil and S.Inspect(plain).bars == nil and S.Bars(plain, true) == nil,
+        "a code of parts holds no bars, and puts nothing on them")
+    offBars(F.List())
+    bars = { {}, {} }
+    show()
+    FallensFlyoutsDB.bin = binned
+    C_SpecializationInfo = kept
+    F.Apply()
+    pass()
+end
+
+print("another spec's bars copied in a press: the same flyouts go on the same buttons, and the page says so")
+do
+    local F, P, S, UI = NS.Flyouts, NS.Profiles, NS.Share, NS.LibraryUI
+    local kept, group = C_SpecializationInfo, 1
+    C_SpecializationInfo = { GetActiveSpecGroup = function() return group end }
+    W.placed, W.cursor = W.placed or {}, nil
+    fire("CURSOR_CHANGED")
+    offBars(F.List())
+    local bars = { { [5] = 9801, [6] = 9811, [7] = 9821 }, { [6] = 9899, [7] = 9821 } }
+    local function pass(n) for _ = 1, n or 4 do W.clock = W.clock + 1 flushAll() if W.ticker then W.ticker() end end end
+    local function show()
+        for slot = 5, 8 do W.placed[slot] = bars[group][slot] or false end
+        for slot = 5, 8 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    end
+    local function switch(to)
+        for slot = 5, 8 do
+            local kind, id = GetActionInfo(slot)
+            bars[group][slot] = kind == "spell" and id or nil
+        end
+        group = to
+        fire("ACTIVE_TALENT_GROUP_CHANGED", to)
+        show()
+        pass(6)
+    end
+    local binned = FallensFlyoutsDB.bin
+    FallensFlyoutsDB.bin = {}
+    show()
+    F.Apply()
+    stack("ActionButton5", 9802)
+    stack("ActionButton6", 9812)
+    stack("ActionButton7", 9822)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    pass(6)
+    local a, b, c = F.At("ActionButton5"), F.At("ActionButton6"), F.At("ActionButton7")
+    local me, mine = P.Me().id, nil
+    for _, part in ipairs(S.Parts()) do
+        if part.kind == "char" and part.id == me then mine = part.name or part.id end
+    end
+    switch(2)
+    -- whose bars can be copied: this character's other spec first, the one in use not among them
+    local sources = S.Sources()
+    local own = 0
+    for _, source in ipairs(sources) do
+        if source.mine then own = own + 1 end
+    end
+    check(a and b and c and sources[1] ~= nil and sources[1].mine and sources[1].id == me and sources[1].spec == "g1"
+        and sources[1].count == 3 and own == 1,
+        "in the second spec the first one's bars are offered first, with their three, and the spec in use is not")
+    local seen = S.Copy(me, "g1", false)
+    check(seen ~= nil and seen.total == 3 and seen.placed == 2 and seen.there == 1 and seen.skipped == 1
+        and seen.elsewhere == 0 and seen.cannot == 0 and W.placed[5] == false and F.At("ActionButton5") == nil,
+        "counted: one will go on, one is on its button already, one button holds something else; nothing is done")
+    check(S.Copy(me, "g9", false) == nil and S.Copy("Player-none", "g1", true) == nil,
+        "a spec with no flyouts, or a character not of this account, copies nothing")
+    -- the page: the row under the flyouts, its first choice picked, what a press will do, and the warning in red
+    UI.BuildPage()
+    UI.panel:Show()
+    UI.Refresh()
+    local page = UI.page
+    page.copy:GenerateMenu()
+    local will = "1 of 3 will go on the same buttons. 1 already there. 1 will be left alone, as the button holds "
+        .. "something else or is not in view."
+    check(page.copyName:GetText() == "Copy bars from:" and page.copy.point[2] == page.copyName
+        and page.copy.rows[1].label == mine .. ", talent spec 1 (3)" and page.copy.Text:GetText() == page.copy.rows[1].label
+        and page.copy:IsEnabled() and page.copySays:GetText() == will and page.copyGo:IsEnabled(),
+        "the row has its name in front, this character's other spec picked, and says what a press will do: "
+        .. tostring(page.copy.Text:GetText()) .. " / " .. tostring(page.copySays:GetText()))
+    local r, g, bl = page.copyWarn:GetTextColor()
+    check(page.copyWarn:IsShown() and page.copyWarn:GetText() == UI.TEXT.copyWarn and r == 1 and g < 0.2 and bl < 0.2
+        and page.shareHead.point[2] == page.copyWarn,
+        "under it, in red, that a copied flyout is the same flyout on both bars; the codes hang under that")
+    -- in a fight the press does nothing and says why
+    W.combat = true
+    UI.Copy()
+    W.combat = false
+    check(W.placed[5] == false and F.At("ActionButton5") == nil and W.errors[#W.errors]:find("fight"),
+        "pressed in a fight, nothing goes on a bar and a red line says why")
+    -- pressed: the first ability on the empty button with its flyout; the taken button as it was
+    local listed = #P.Library()
+    UI.Copy()
+    pass(6)
+    check(W.placed[5] == 9801 and F.At("ActionButton5") == a and #F.Full(a) == 2 and W.placed[6] == 9899
+        and F.At("ActionButton6") == nil and F.At("ActionButton7") == c and #P.Library() == listed and W.cursor == nil,
+        "pressed, the empty button holds the first one's ability with that same flyout, whole; the button that "
+        .. "held another ability is as it was; no flyout is made anew and nothing is left on the cursor")
+    local went = "1 of 3 went on the same buttons. 1 already there. 1 will be left alone, as the button holds "
+        .. "something else or is not in view."
+    check(page.copySays:GetText() == went and not page.copyGo:IsEnabled(),
+        "the row says what went on, and Copy is out of use with nothing more to go: "
+        .. tostring(page.copySays:GetText()))
+    page.copy:GenerateMenu()
+    page.copy.rows[1].pick()
+    check(page.copySays:GetText() == "0 of 3 will go on the same buttons. 2 already there. 1 will be left alone, as "
+        .. "the button holds something else or is not in view.",
+        "picked again, it says what a press would do now: " .. tostring(page.copySays:GetText()))
+    UI.Copy()
+    pass(6)
+    check(W.placed[5] == 9801 and F.At("ActionButton5") == a and #P.Library() == listed, "pressed again, it is as it was")
+    -- the warning's words hold: changed here it is changed there, and taken off here it stays there
+    stack("ActionButton5", 9803)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    pass(6)
+    local grown = #F.Full(a)
+    switch(1)
+    check(grown == 3 and F.At("ActionButton5") == a and #F.Full(a) == 3 and F.At("ActionButton6") == b,
+        "an icon added to the copied one in the second spec is in it in the first too: it is one flyout")
+    switch(2)
+    W.cursor = { "spell", 1, "spell", 9801 }
+    W.placed[5] = false
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_SLOT_CHANGED", 5)
+    pass(1)
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    fire("ACTIONBAR_HIDEGRID")
+    pass()
+    local off = F.At("ActionButton5") == nil
+    switch(1)
+    check(off and F.At("ActionButton5") == a and #F.Full(a) == 3,
+        "taken off the second spec's bars by hand, it is still on the first's")
+    -- with no other bars to copy, the row says so and takes no press
+    switch(2)
+    local real = S.Sources
+    S.Sources = function() return {} end
+    UI.Refresh()
+    local bare = page.copySays:GetText() == "No other spec or character has flyouts on its bars."
+        and not page.copy:IsEnabled() and not page.copyGo:IsEnabled()
+    S.Sources = real
+    UI.Refresh()
+    check(bare and page.copy:IsEnabled(), "with no other bars holding flyouts, the row says so and nothing can be pressed")
+    UI.panel:Hide()
+    switch(1)
+    offBars(F.List())
+    bars = { {}, {} }
+    show()
+    FallensFlyoutsDB.bin = binned
+    C_SpecializationInfo = kept
+    F.Apply()
+    pass()
+end
+
+print("a code of one character's bars taken on another character: what that one has goes on the same buttons")
+do
+    local back = NS.Profiles.Me()
+    local kept = C_SpecializationInfo
+    C_SpecializationInfo = { GetActiveSpecGroup = function() return 1 end }
+    local function pass(n) for _ = 1, n or 4 do W.clock = W.clock + 1 flushAll() if W.ticker then W.ticker() end end end
+    local function bar(five, six, seven)
+        local set = { [5] = five, [6] = six, [7] = seven }
+        W.placed = W.placed or {}
+        for slot = 5, 8 do W.placed[slot] = set[slot] or false end
+        for slot = 5, 8 do fire("ACTIONBAR_SLOT_CHANGED", slot) end
+    end
+    login("Player-1-000000SA", "PRIEST")
+    local F, P, S = NS.Flyouts, NS.Profiles, NS.Share
+    W.cursor = nil
+    fire("CURSOR_CHANGED")
+    offBars(F.List())
+    bar(9801, 9811, 9821)
+    F.Apply()
+    stack("ActionButton5", 9802)
+    stack("ActionButton6", 9812)
+    stack("ActionButton7", 9822)
+    W.cursor = nil
+    fire("ACTIONBAR_HIDEGRID")
+    pass(6)
+    local first = P.Me().id
+    local uids = { F.At("ActionButton5").uid, F.At("ActionButton6").uid, F.At("ActionButton7").uid }
+    local code = S.Export({}, { id = first, spec = "g1" })
+    -- another character of another class, its three buttons empty: it has the first and third abilities, not the second
+    login("Player-1-000000SB", "MAGE")
+    F, P, S = NS.Flyouts, NS.Profiles, NS.Share
+    bar()
+    pass(4)
+    W.unlearned = { [9811] = true }
+    F.unlearned = {}
+    local payload = S.Read(code)
+    local before = S.Inspect(payload).bars
+    -- with no code: the other character's bars are among those this one can copy, and count the same
+    local offered, direct
+    for _, source in ipairs(S.Sources()) do
+        if source.id == first and source.spec == "g1" then offered = source end
+    end
+    direct = S.Copy(first, "g1", false)
+    check(offered ~= nil and not offered.mine and offered.count == 3 and direct ~= nil and direct.total == 3
+        and direct.placed == 2 and direct.cannot == 1 and W.placed[5] == false,
+        "the other character's bars are offered to copy, and counted as its code is, with nothing put on a bar")
+    local added, updated, _, went = S.Take(payload)
+    pass(6)
+    W.unlearned = nil
+    F.unlearned = {}
+    local five, six, seven = F.At("ActionButton5"), F.At("ActionButton6"), F.At("ActionButton7")
+    check(P.Me().id ~= first and before.total == 3 and before.placed == 2 and before.cannot == 1 and before.skipped == 0
+        and went.placed == 2 and went.cannot == 1 and added == 0 and updated == 3,
+        ("read on the other character: two of three will go on, one cannot; taken, so it is (%s placed, %s cannot), "
+        .. "and they are the same flyouts, none made anew"):format(tostring(went.placed), tostring(went.cannot)))
+    check(W.placed[5] == 9801 and W.placed[6] == false and W.placed[7] == 9821 and five ~= nil and five.uid == uids[1]
+        and six == nil and seven ~= nil and seven.uid == uids[3] and W.cursor == nil,
+        "its two buttons hold those abilities now with their flyouts; the button of the one it has not got is empty")
+    -- the character the code was made on has its own as they were
+    login(first, "PRIEST")
+    F, P, S = NS.Flyouts, NS.Profiles, NS.Share
+    bar(9801, 9811, 9821)
+    pass(6)
+    five, six, seven = F.At("ActionButton5"), F.At("ActionButton6"), F.At("ActionButton7")
+    check(five and six and seven and five.uid == uids[1] and six.uid == uids[2] and seven.uid == uids[3],
+        "and the character the code was made on has its three as they were")
+    offBars(F.List())
+    bar()
+    pass()
+    C_SpecializationInfo = kept
+    login(back.id, back.classToken)
+    -- (the sections after this one go on with the bars' table of the ones before)
+    W.placed = W.placed or {}
+    NS.Flyouts.Apply()
     pass()
 end
 

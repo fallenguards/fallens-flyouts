@@ -525,6 +525,11 @@ end
 
 P.Adopt = Adopt
 
+-- On this character's bars again by a place written for it (a code of bars taken): the place is kept at the next
+-- save, whatever was let go of before.
+function P.PutBack(uid)
+    if type(uid) == "string" then taken[uid] = nil end
+end
 -- every flyout, those made on the bars since the last look included
 function P.Library()
     if not db then return {} end
