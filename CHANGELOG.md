@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.18.0] - 2026-12-27
+
+### Added
+- New "Chooses the ability shown" choice for "Keybind action" and the click actions. On a flyout that shows the last used ability on its button, it opens the flyout so you can choose the ability the button shows, and the icon you pick is not cast.
+- New "Casts a random icon" choice for "Keybind action" and the click actions. It casts one of the flyout's icons at random without opening the flyout, and never the same icon twice in a row.
+- New "Nested flyouts" setting on the General page. With it on, an icon in a flyout can hold a flyout of its own, which opens sideways from it. Out of combat, drag an ability onto the + beside an icon of an open flyout to make one. This works with the "Standard" flyout style.
+
+### Changed
+- A flyout icon you lack the mana, rage or energy for now takes the same color as your action bar buttons when another addon colors them. Before, it was always the game's own blue.
+
 ## [1.17.0] - 2026-12-25
 
 ### Added
