@@ -9148,6 +9148,17 @@ do
     end
 end
 
+-- The icons of one kind given their pictures again: what one shows can change with no laying out (a pet's bar).
+function F.Repicture(kind)
+    for f = 1, used do
+        local unit = units[f]
+        for _, frame in ipairs(unit.flyout and unit.entries or {}) do
+            if frame.entry and frame.entry.kind == kind then frame.icon:SetTexture(F.Shown(frame.entry)) end
+        end
+    end
+    F.Looks()
+end
+
 -- whether the ranks of one spell are kept in rank order: the profile's, on unless turned off
 function F.Ranked(flyout)
     local own = F.Own(flyout, "ranks")

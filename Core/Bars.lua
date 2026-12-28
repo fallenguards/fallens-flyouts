@@ -2,7 +2,7 @@ local _, ns = ...
 -- luacheck: read globals UIParent GetTime GetBindingAction EnumerateFrames HasAction GetActionInfo GetActionText
 -- luacheck: read globals issecretvalue GetNumMacros GetMacroInfo GetMacroSpell C_Spell C_MountJournal PlayerHasToy
 -- luacheck: read globals C_PetJournal C_ToyBox C_EquipmentSet C_TransmogOutfitInfo C_ActionBar Constants
--- luacheck: read globals C_Item IsConsumableAction PlaceRaidMarker
+-- luacheck: read globals C_Item IsConsumableAction PlaceRaidMarker GetPetActionInfo GetPetActionSlotUsable
 
 -- Action buttons, whoever made them, found by what they are.
 local B = {}
@@ -677,6 +677,37 @@ KINDS.worldmarker = {
         if id == 0 then return "worldmarker", "action", "clear" end
         return "worldmarker", "marker", id
     end,
+    Pickup = function() end,
+}
+
+-- What is on the pet's action bar, by its slot there (1 to 10): the pet's commands, stances and abilities. The game
+-- names a command by a word of its own and its picture by another (GetPetActionInfo; PetActionBar.lua). A click is
+-- the game's own pet action. In the ready-made flyout alone (Core/Auto.lua).
+local PET_SLOTS = 10
+local function PetAction(slot)
+    if type(slot) ~= "number" or slot < 1 or slot > PET_SLOTS or not GetPetActionInfo then return nil end
+    local name, icon, token, _, _, _, spell = GetPetActionInfo(slot)
+    if Secret(name) or type(name) ~= "string" or name == "" then return nil end
+    if not Secret(token) and token then name, icon = _G[name] or name, _G[icon] or icon end
+    if Secret(spell) or type(spell) ~= "number" then spell = nil end
+    return name, icon, spell
+end
+KINDS.pet = {
+    Known = function(slot) return PetAction(slot) ~= nil end,
+    Name = function(slot) return (PetAction(slot)) end,
+    Icon = function(slot) return (select(2, PetAction(slot))) end,
+    Usable = function(slot)
+        if not GetPetActionSlotUsable then return true end
+        local can = GetPetActionSlotUsable(slot)
+        return Secret(can) or can ~= false
+    end,
+    Tip = function(tip, slot)
+        if tip.SetPetAction then return tip:SetPetAction(slot) end
+        tip:SetText(PetAction(slot) or "")
+    end,
+    Casting = function(slot) return "pet", "action", slot end,
+    -- the spell whose sweep its icon shows: an ability's own, none for a command
+    Sweep = function(slot) return (select(3, PetAction(slot))) end,
     Pickup = function() end,
 }
 

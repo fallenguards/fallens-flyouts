@@ -2176,6 +2176,17 @@ for i = 1, 8 do
 end
 end
 REMOVE_WORLD_MARKERS = "Clear All"
+-- The pet's action bar. W.petBar: by slot, { name, picture, whether both are the game's words for a command, its
+-- spell }; none: no pet. W.petLocked: slots that cannot be used now.
+PET_ACTION_ATTACK, PET_ATTACK_TEXTURE = "Attack", "Interface\\Icons\\Ability_GhoulFrenzy"
+PET_ACTION_FOLLOW, PET_FOLLOW_TEXTURE = "Follow", "Interface\\Icons\\Ability_Tracking"
+function GetPetActionInfo(slot)
+    local one = W.petBar and W.petBar[slot]
+    if not one then return nil end
+    return one[1], one[2], one[3] == true, false, false, false, one[4]
+end
+function GetPetActionSlotUsable(slot) return not (W.petLocked and W.petLocked[slot]) end
+function PetHasActionBar() return W.petBar ~= nil and next(W.petBar) ~= nil end
 function PlaceRaidMarker() end
 RAID_CLASS_COLORS = setmetatable({ MAGE = { r = 0.25, g = 0.78, b = 0.92 }, PRIEST = { r = 1, g = 1, b = 1 },
     DRUID = { r = 1, g = 0.49, b = 0.04 }, HUNTER = { r = 0.67, g = 0.83, b = 0.45 } },

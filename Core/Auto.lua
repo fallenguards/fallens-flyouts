@@ -4,7 +4,7 @@ local _, ns = ...
 -- luacheck: read globals CreateMacro GetMacroInfo PickupMacro ClearCursor NUM_TOTAL_EQUIPPED_BAG_SLOTS NUM_BAG_SLOTS
 -- luacheck: read globals DeleteMacro EditMacro GetFlyoutInfo GetFlyoutSlotInfo IsPlayerSpell UnitClass UnitFactionGroup
 -- luacheck: read globals C_QuestLog GetQuestLogSpecialItemInfo GetNumQuestLogEntries
--- luacheck: read globals WOW_PROJECT_ID WOW_PROJECT_BURNING_CRUSADE_CLASSIC
+-- luacheck: read globals WOW_PROJECT_ID WOW_PROJECT_BURNING_CRUSADE_CLASSIC PetHasActionBar
 
 -- Auto flyouts fill from the bags by kind; each sits on the bar as one of the addon's macros.
 -- A custom kind combines several kinds (food and drink, say) in one flyout.
@@ -43,6 +43,7 @@ local QUEST_ICON = WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_BURNI
 -- the client must have). `more`: offered on the settings page, not in the first-install window.
 -- A kind of things listed by number holds those the character has: `spells` (each by its name here, the one of that
 -- name the character knows: a profession's own rank, none that is passive), `items` in the bags, `toys` owned.
+-- The pet's bar (`pets`): what its ten slots hold now, for a class that has a pet or anyone with a pet's bar.
 -- Professions: each with what goes with it (Disenchant, Milling, Prospecting, Smelting, the campfire, Survey).
 -- Hearthstones: the stone, the toys that take its place, and a shaman's Astral Recall.
 local KINDS = {
@@ -60,6 +61,8 @@ local KINDS = {
         more = true },
     { id = "worldmarkers", name = "World Markers", icon = 137006, fixed = "worldmarker",
         list = { 1, 2, 3, 4, 5, 6, 7, 8, 0 }, needs = "PlaceRaidMarker", more = true },
+    { id = "pet", name = "Pet Commands", icon = 132152, fixed = "pet", list = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 },
+        pets = true, more = true },
     { id = "professions", name = "Professions", more = true, spells = { 2259, 2018, 7411, 13262, 4036, 45357, 51005,
         25229, 31252, 2108, 3908, 2575, 2656, 2366, 8613, 2550, 818, 3273, 7620, 78670, 80451 } },
     { id = "hearthstones", name = "Hearthstones", icon = 134414, more = true, items = { 6948 }, spells = { 556 },
@@ -185,9 +188,17 @@ local function EntryIcon(entry)
     return icon
 end
 
--- whether this character has a use for a kind: a mage's are a mage's alone, and some need a call of the client's
+-- whether this character has a use for a kind: a mage's are a mage's alone, some need a call of the client's, and
+-- the pet's bar a pet
+local PET_CLASSES = { HUNTER = true, WARLOCK = true, DEATHKNIGHT = true }
 function A.Fits(kind)
     if kind and kind.needs and _G[kind.needs] == nil then return false end
+    if kind and kind.pets then
+        local _, class = UnitClass("player")
+        if PET_CLASSES[class] then return true end
+        local bar = PetHasActionBar and PetHasActionBar()
+        return not Hidden(bar) and bar == true
+    end
     if not (kind and kind.class) then return kind ~= nil end
     local _, class = UnitClass("player")
     return class == kind.class
@@ -861,7 +872,8 @@ for event in pairs(QUESTS) do pcall(events.RegisterEvent, events, event) end
 -- a spell learned is looked for in the flyouts of spells; a kind's macro is looked for on the bars when a
 -- slot changes, when the macro list does, at the login, and after a fight in which a slot changed
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "ACTIONBAR_SLOT_CHANGED",
-    "UPDATE_MACROS", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "TOYS_UPDATED", "NEW_TOY_ADDED" }) do
+    "UPDATE_MACROS", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "TOYS_UPDATED", "NEW_TOY_ADDED",
+    "PET_BAR_UPDATE", "UNIT_PET" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event, item)
@@ -880,6 +892,11 @@ events:SetScript("OnEvent", function(_, event, item)
     end
     if event == "SPELLS_CHANGED" and not (Holds("flyouts") or Holds("spells")) then return end
     if (event == "TOYS_UPDATED" or event == "NEW_TOY_ADDED") and not Holds("toys") then return end
+    if event == "PET_BAR_UPDATE" or event == "UNIT_PET" then
+        if not Holds("pets") then return end
+        -- (what a slot of the pet's bar shows can change with the slots in use the same)
+        F.Repicture("pet")
+    end
     if QUESTS[event] and not Holds("quest") then return end
     -- word on an item comes for every item anyone asks about: only one this waits for counts
     if event == "GET_ITEM_INFO_RECEIVED" and not owed[item] then return end

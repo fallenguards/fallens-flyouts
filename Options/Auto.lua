@@ -30,6 +30,7 @@ local TEXT = {
     spells = "Portals and Teleports hold the ones you know.",
     -- the kinds whose contents are the game's own, always the same
     fixed = "The marker flyouts always hold all of the game's markers.",
+    petTip = "A flyout of what is on your pet's action bar: its commands, its stances and its abilities.",
     professionsTip = "A flyout of your professions and what goes with them, such as Smelting or Disenchant.",
     hearthstonesTip = "A flyout of your Hearthstone and the toys you own that take its place.",
     markersTip = "A flyout of the eight target markers. Each sets its marker on your target, or takes it off again.",

@@ -21799,6 +21799,87 @@ do
         "taken off the bars, they leave nothing behind on the icons or the buttons")
 end
 
+print("a ready-made flyout of the pet's action bar: its commands and abilities, as the bar has them now")
+do
+    local F, Auto = NS.Flyouts, NS.Auto
+    KEEP_BIND.Start()
+    W.macros = W.macros or {}
+    local function said(list)
+        local out = {}
+        for i, entry in ipairs(list or {}) do out[i] = entry.kind .. " " .. entry.id end
+        return table.concat(out, ", ")
+    end
+    local function offered()
+        for _, kind in ipairs(Auto.Shown()) do
+            if kind.id == "pet" then return kind end
+        end
+    end
+    -- a class with no pet is not offered it; a hunter is, and anyone with a pet's bar now
+    local was = UnitClass
+    UnitClass = function() return "Priest", "PRIEST" end
+    local priest = offered() == nil
+    W.petBar = { { "PET_ACTION_ATTACK", "PET_ATTACK_TEXTURE", true } }
+    local charmed = offered() ~= nil
+    W.petBar = nil
+    UnitClass = function() return "Hunter", "HUNTER" end
+    local hunter = offered()
+    check(priest and charmed and hunter ~= nil and hunter.icon == 132152 and said(Auto.Entries("pet")) == "",
+        "Pet Commands is offered to a class with a pet, and to anyone with a pet's bar; with no pet out it is empty")
+    -- a pet out: its commands under the game's own words and pictures, an ability under its own
+    W.petBar = { { "PET_ACTION_ATTACK", "PET_ATTACK_TEXTURE", true }, { "PET_ACTION_FOLLOW", "PET_FOLLOW_TEXTURE", true },
+        [4] = { "Growl", 132270, false, 2649 } }
+    check(said(Auto.Entries("pet")) == "pet 1, pet 2, pet 4", "it holds what the pet's bar has, by slot: "
+        .. said(Auto.Entries("pet")))
+    W.cursor = nil
+    local picked, name = Auto.Pick("pet")
+    PlaceAction(10)
+    flushAll()
+    local pet, unit = F.At("ActionButton10")
+    local attack, growl = unit and entry(unit.index, 1), unit and entry(unit.index, 3)
+    check(picked == true and name == "Pet Commands" and pet ~= nil and #pet.entries == 3 and attack.attrs.type == "pet"
+        and attack.attrs.action == 1 and attack.icon.texture == "Interface\\Icons\\Ability_GhoulFrenzy"
+        and F.Name(pet.entries[1]) == "Attack" and growl.attrs.action == 4 and growl.icon.texture == 132270
+        and F.Name(pet.entries[3]) == "Growl" and growl.attrs.marker == nil,
+        "on a bar button each icon is the game's own pet action of its slot, named and pictured as the pet's bar has it")
+    -- another pet: the slots in use the same, what one shows another: drawn again at once, in a fight too
+    KEEP_BIND.Fight(true)
+    W.petBar[4] = { "Bite", 132127, false, 17253 }
+    fire("PET_BAR_UPDATE")
+    flushAll()
+    local inFight = growl.icon.texture == 132127 and F.Name(pet.entries[3]) == "Bite"
+    KEEP_BIND.Fight(false)
+    for _ = 1, 4 do flushAll() end
+    -- one more ability on the bar: in the flyout
+    W.petBar[5] = { "Dash", 132120, false, 23099 }
+    fire("PET_BAR_UPDATE")
+    for _ = 1, 4 do flushAll() end
+    pet = F.At("ActionButton10")
+    check(inFight and pet ~= nil and said(pet.entries) == "pet 1, pet 2, pet 4, pet 5",
+        ("a slot that shows another ability is drawn again at once, in a fight too (%s); one more on the pet's bar "
+        .. "joins the flyout: %s"):format(tostring(inFight), said(pet and pet.entries)))
+    -- the pet gone: nothing to show until it is back
+    W.petBar = nil
+    fire("UNIT_PET", "player")
+    for _ = 1, 4 do flushAll() end
+    local gone = F.At("ActionButton10")
+    local empty = gone == nil or #gone.entries == 0
+    W.petBar = { { "PET_ACTION_ATTACK", "PET_ATTACK_TEXTURE", true } }
+    fire("UNIT_PET", "player")
+    for _ = 1, 4 do flushAll() end
+    pet = F.At("ActionButton10")
+    check(empty and pet ~= nil and said(pet.entries) == "pet 1",
+        "with the pet gone the flyout shows nothing; it is back with the pet: " .. said(pet and pet.entries))
+    if pet then F.Forget(pet, "x") end
+    W.placed[10] = nil
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    if W.macros["Pet Commands"] then DeleteMacro("Pet Commands") end
+    W.petBar = nil
+    UnitClass = was
+    for _ = 1, 4 do flushAll() end
+    KEEP_BIND.Start()
+    check(F.At("ActionButton10") == nil, "taken off the bars it is gone from them")
+end
+
 print("ready-made flyouts of professions and of hearthstones: what the character has of each, kept up")
 do
     local F, Auto = NS.Flyouts, NS.Auto
