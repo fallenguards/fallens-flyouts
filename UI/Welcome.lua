@@ -837,6 +837,30 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.19.0", date = "2026-12-28", parts = {
+        { name = "Added", items = {
+            "New \"Flyout's inner abilities\" column under \"Keybind and clicks\" on the General page. It sets " ..
+                "what a key or a click does on an ability inside an open flyout: \"Casts it\", as before, or \"Puts " ..
+                "it on the button\", which shows it on the flyout's button and casts nothing. \"Modifier\" applies " ..
+                "to its clicks too, and each flyout can have its own on its \"Settings (this flyout)\" tab.",
+            "New \"Copy from another spec or character\" section on the Your Flyouts page. Pick another spec or " ..
+                "character in \"Copy bars from\" and press Copy, and its flyouts go on the same buttons of the bars " ..
+                "you are on. A button that holds something else is left as it is.",
+            "New FAQ page in the settings, with answers to common questions and a search box. /ff faq opens " ..
+                "it.",
+            "The first-install window has a new \"Automatic flyouts\" section that lists every automatic " ..
+                "flyout, ready to drag onto a bar.",
+            "A code from \"Export and import\" can now hold one character's bars alone. Tick that character " ..
+                "alone in \"Include\" and pick its bars in the list that appears under it.",
+        } },
+        { name = "Changed", items = {
+            "\"Keybind and clicks\" on the General page is now a table with two columns, \"Flyout button\" and " ..
+                "\"Flyout's inner abilities\". Each choice in its lists has a tooltip that says what it does.",
+            "\"Chooses the ability shown\" is no longer a choice for \"Keybind action\" and the click actions. " ..
+                "\"Puts it on the button\" in the new column replaces it. If you had it set, that keybind or click " ..
+                "now opens the flyout, and \"Puts it on the button\" is set for you in the new column.",
+        } },
+    } },
     { version = "1.18.0", date = "2026-12-27", parts = {
         { name = "Added", items = {
             "New \"Chooses the ability shown\" choice for \"Keybind action\" and the click actions. On a flyout " ..
