@@ -58,7 +58,8 @@ local SIZE_MIN, SIZE_MAX = 0.5, 2
 local TEXT = {
     fight = "Flyouts change only out of a fight.",
     dragIn = "In combat, drag it into the flyout. A click cannot put it there.",
-    choose = "Click to show this on the flyout's button without casting it.",
+    choose = "%s to put this on the flyout button without casting it.",
+    chooseBy = { inKey = "Press its key", inLeft = "Left-click", inRight = "Right-click", inMiddle = "Middle-click" },
     full = "That flyout is full.",
     twice = "That is in the flyout already.",
     nestDeep = "A flyout inside a flyout cannot hold another.",
@@ -336,8 +337,6 @@ local SHUT = [[
             elseif not owner:GetAttribute("up" .. open) then
                 owner:GetFrameRef("menu" .. open):Hide()
             end
-            -- (open for the ability its button shows to be chosen, HOST_WRAP: over with it)
-            if owner:GetAttribute("choosing") == open then owner:SetAttribute("choosing", nil) end
             owner:SetAttribute("open", nil)
             do
                 local t = open
@@ -366,7 +365,6 @@ local SHUT = [[
 F.CLOSE = [[
     owner:SetAttribute("up" .. mine, nil)
     owner:GetFrameRef("menu" .. mine):Hide()
-    if owner:GetAttribute("choosing") == mine then owner:SetAttribute("choosing", nil) end
 ]]
 -- Four frames set round the mouse where it is now, with a gap of a few pixels at the mouse itself: left of it,
 -- right of it, over it and under it, out past every edge of the screen. The mouse moved onto any of them says it
@@ -489,7 +487,12 @@ F.AIM = [[
             if aimed then
                 local by = owner:GetFrameRef("clicker" .. mine)
                 local name = owner:GetAttribute("clickname" .. mine)
-                if by and name then
+                if owner:GetAttribute("inkey" .. mine) and owner:GetAttribute("showslast" .. mine)
+                    and not owner:GetAttribute("inturn" .. mine) then
+                    -- a pick by its key goes on the button uncast (F.Inner): so does the one pointed at
+                    owner:SetAttribute("last" .. mine, aimed:GetName())
+                    aimed, picked = nil, true
+                elseif by and name then
                     local icon = aimed
 ]] .. F.ARM .. F.HAND("ffaim") .. [[
                     -- the one used last, as a pick of it is (ENTRY_WRAP); and the ring shut, unless it is kept open
@@ -543,13 +546,6 @@ F.SPOT = [[
 -- they are never taken: the game's own word of a press shuts the flyout there. Not in the game's Quick Keybind
 -- Mode: a flyout is opened there to have keys set for its icons.
 local SHOW = [[
-    -- Opened for the ability its button shows to be chosen (`choose`, set by the click or key that asked for it:
-    -- HOST_WRAP), or opened as ever: the root says which, for the icons' clicks (ENTRY_WRAP) and the addon's own code.
-    do
-        local now = choose == mine and mine or nil
-        choose = nil
-        if owner:GetAttribute("choosing") ~= now then owner:SetAttribute("choosing", now) end
-    end
     -- One kept open beside others (F.Pin) takes no keys and nothing else closes it: it is on screen (`up`), and not
     -- the `open` one. In the game's Quick Keybind Mode it opens as any other.
     if owner:GetAttribute("pin" .. mine) and not owner:GetAttribute("binding") then
@@ -743,17 +739,6 @@ local OPENER_WRAP = [[
         if aimed then return "ffaim" end
         return false
     end
-    -- Its keybind set to choosing the ability shown clicks by this name. As a click set to it (HOST_WRAP): one
-    -- open already stays open, its next pick the one shown.
-    if button == "pick" then
-        if not owner:GetAttribute("showslast" .. mine) or owner:GetAttribute("inturn" .. mine) then return false end
-        if owner:GetAttribute("choosing") ~= mine
-            and (owner:GetAttribute("open") == mine or owner:GetAttribute("up" .. mine)) then
-            if hovered == mine then hovered = nil end
-            owner:SetAttribute("choosing", mine)
-            return false
-        end
-    end
     -- A nested flyout's own arrow is clicked by its shut keys alone: it shuts, and the flyout it was opened from is the
     -- open one again.
     if owner:GetAttribute("nestof" .. mine) then
@@ -784,11 +769,10 @@ local OPENER_WRAP = [[
     nextup = mine
 ]] .. SHUT .. [[
     if was ~= mine then
-        if button == "pick" then choose = mine end
 ]] .. SHOW .. [[
-        -- (one kept open has nothing to hold its key for; nor is a key held for one open to be chosen from)
+        -- (one kept open has nothing to hold its key for)
         local holds = owner:GetAttribute("open") == mine
-        if button ~= "tap" and button ~= "pick" and holds then held = mine else held = nil end
+        if button ~= "tap" and holds then held = mine else held = nil end
         -- (for the light on the icon pointed at while it is held, F.AimLook)
         owner:SetAttribute("aimheld", held == mine and owner:GetAttribute("aim" .. mine) and mine or nil)
         local at, with = strmatch(button, "^own(%d+)$"), strmatch(button, "^mod(%d+)$")
@@ -841,7 +825,7 @@ local HOST_WRAP = [[
         return
     end
     -- What this click does, by the flyout's settings (F.ClickDoes reads them the same for the window): the left, the
-    -- right and the middle mouse button each have their own, "open", "cast", "pick", "win" or "none".
+    -- right and the middle mouse button each have their own, "open", "cast", "win" or "none".
     -- As shipped the right opens its window (the addon's own code, HostClicked) and the other two the flyout. Any
     -- other click opens the flyout, as a click on the game's own flyout button does.
     local does, which = "open", nil
@@ -906,21 +890,8 @@ local HOST_WRAP = [[
 ]] .. F.HAND("ffcast") .. [[
         return "ffcast", "ffcast"
     end
-    -- "pick": opens for the ability its button shows to be chosen; the next pick is shown, not cast (ENTRY_WRAP).
-    -- Only where the button shows the one used last and no turn or help/harm sets it; else the click does nothing.
-    local pick = does == "pick"
-    if pick and (not owner:GetAttribute("showslast" .. mine) or owner:GetAttribute("inturn" .. mine)) then
-        return false
-    end
-    if does ~= "open" and not pick then return false end
+    if does ~= "open" then return false end
     if down then return false end
-    -- one open already, or kept open beside others, stays open: its next pick is the one shown
-    if pick and owner:GetAttribute("choosing") ~= mine
-        and (owner:GetAttribute("open") == mine or owner:GetAttribute("up" .. mine)) then
-        if hovered == mine then hovered = nil end
-        owner:SetAttribute("choosing", mine)
-        return false
-    end
     -- open by the mouse moved onto the button (F.HOVER): the click keeps it open, as one opened by that click, and it
     -- no longer shuts for the mouse leaving it
     if hovered == mine and owner:GetAttribute("open") == mine then
@@ -936,7 +907,6 @@ local HOST_WRAP = [[
     end
 ]] .. SHUT .. [[
     if was ~= mine then
-        if pick then choose = mine end
 ]] .. SHOW .. [[
     end
 ]] .. BIND .. [[
@@ -2323,9 +2293,20 @@ local ENTRY_WRAP = [[
     end
 ]] .. MOUSECAST .. [[
     local mine = self:GetAttribute("fffly")
-    -- Its flyout open for the ability its button shows to be chosen (HOST_WRAP): this icon is that one from here on,
-    -- and nothing is cast, by a mouse button or by a key.
-    local chosen = mine and owner:GetAttribute("choosing") == mine
+    -- A pick set to put the icon on its flyout's button (F.Inner), by this mouse button or by a key: this icon is the
+    -- one shown from here on and nothing is cast. Only where the button shows the one used last and no turn or help
+    -- or harm sets it; else it casts as ever.
+    local way = (button == "LeftButton" and "inleft") or (button == "RightButton" and "inright")
+        or (button == "MiddleButton" and "inmiddle") or (button == "Key" and "inkey") or nil
+    local shows = mine and way and owner:GetAttribute(way .. mine) and true or false
+    if mine and way and way ~= "inkey" then
+        -- a mouse button with Ctrl, Alt or Shift held, where that has a word of its own: the first held, in that order
+        local over = (IsControlKeyDown() and owner:GetAttribute(way .. "ctrl" .. mine))
+            or (IsAltKeyDown() and owner:GetAttribute(way .. "alt" .. mine))
+            or (IsShiftKeyDown() and owner:GetAttribute(way .. "shift" .. mine))
+        if over then shows = over == "show" end
+    end
+    local chosen = shows and owner:GetAttribute("showslast" .. mine) and not owner:GetAttribute("inturn" .. mine)
     -- an icon that holds a flyout of its own (F.Nest): that one, which a click or its key opens in place of a cast
     local nest = mine and not chosen and owner:GetAttribute("host-" .. self:GetName())
     if button == "LeftButton" or button == "RightButton" then
@@ -2362,9 +2343,10 @@ local ENTRY_WRAP = [[
     if mine then owner:SetAttribute("last" .. mine, self:GetName()) end
     -- A pick has already cast. Releasing the opener must not also cast the icon under the mouse.
     if held == mine then owner:SetAttribute("aimheld", nil) end
+    -- (the icon this pick put on the button, or none: read by F.PickAs alone)
+    put = chosen and self:GetName() or nil
     if chosen then
-        -- chosen, and that is done with: one kept open beside others stays as it is, the open one shuts
-        owner:SetAttribute("choosing", nil)
+        -- put on the button: one kept open beside others stays as it is, the open one shuts
         if owner:GetAttribute("open") ~= mine then return false end
     else
         -- Keep open after casting (F.Keep): the flyout stays open with its keys; its timer restarts (F.BEAT).
@@ -2564,7 +2546,13 @@ local function EntryTip(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     F.FillTip(GameTooltip, entry)
     -- its flyout open for the ability its button shows to be chosen: a click on it is that, and casts nothing
-    if F.Choosing(self.flyoutUnit) then GameTooltip:AddLine(TEXT.choose, 0.1, 1, 0.1, true) end
+    for _, key in ipairs(F.InnerAll()) do
+        if F.InnerShows(self.flyoutUnit and self.flyoutUnit.flyout, key) then
+            local mod, by = F.MOD_OF[key], TEXT.chooseBy[F.MOD_BASE[key] or key]
+            if mod then by = mod .. "-" .. by:lower() end
+            GameTooltip:AddLine(TEXT.choose:format(by), 0.1, 1, 0.1, true)
+        end
+    end
     -- says so beforehand when the flyout would go with it; a hint, so not where hints are turned off. In a fight
     -- too: an icon is moved and taken off in one as out of one.
     if F.HintsOn(self.flyout) then
@@ -5295,9 +5283,8 @@ local function Rebind()
                 local cast = does == "cast" or does == "turn" or does == "random"
                 -- (one of its icons at random: its caster clicked by that name, ANY_PICK)
                 local any = does == "random" and "ffany" or nil
-                -- its window, choosing what its button shows, or nothing: its arrow clicked by that name
-                -- (OPENER_WRAP)
-                local named = (does == "win" or does == "none" or does == "pick") and does or nil
+                -- its window, or nothing: its arrow clicked by that name (OPENER_WRAP)
+                local named = (does == "win" or does == "none") and does or nil
                 root:SetAttribute("kmodcast" .. f .. "_" .. kinds, cast or nil)
                 root:SetAttribute("kmodcbtn" .. f .. "_" .. kinds, any)
                 root:SetAttribute("kmodbtn" .. f .. "_" .. kinds, named)
@@ -5996,8 +5983,6 @@ function F.Apply()
         return false
     end
     pending, F.late = nil, nil
-    -- (none stays open for its button's ability to be chosen across a laying out)
-    if root and root:GetAttribute("choosing") then root:SetAttribute("choosing", nil) end
     -- the macro list is read afresh for every laying out
     Macros.Changed()
     Build()
@@ -7410,7 +7395,8 @@ F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "
     "clickRight", "clickMiddle", "clickLeftCtrl", "clickLeftAlt", "clickLeftShift", "clickRightCtrl", "clickRightAlt",
     "clickRightShift", "clickMiddleCtrl", "clickMiddleAlt", "clickMiddleShift", "keyCtrl", "keyAlt", "keyShift",
     "wheel", "keyShown", "keep", "bind", "style", "ring", "ringShut", "ringMark", "indicator", "hub", "hints",
-    "spread", "fromLeft", "pin", "lock" }
+    "spread", "fromLeft", "pin", "lock", "inKey", "inLeft", "inRight", "inMiddle", "inLeftCtrl", "inLeftAlt",
+    "inLeftShift", "inRightCtrl", "inRightAlt", "inRightShift", "inMiddleCtrl", "inMiddleAlt", "inMiddleShift" }
 -- (keyShown and keyCtrl, keyAlt, keyShift: its keys are bound afresh, to the button that casts or to its arrow; bind:
 -- its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
@@ -7459,6 +7445,15 @@ function F.SetsLay(unit)
         end
     end
     root:SetAttribute("showslast" .. f, F.ShowsLast(flyout) or nil)
+    -- a pick inside that goes on its button uncast, by its key or by a mouse button (F.Inner)
+    for key, told in pairs(F.INNER_TOLD) do
+        root:SetAttribute(told .. f, F.Inner(flyout, key) == "show" or nil)
+        -- with a key held: told only where it is not what the click does alone
+        for _, mod in ipairs(F.MODS) do
+            local does = F.INNER_HELD[key] and F.Inner(flyout, key .. mod) or "same"
+            root:SetAttribute(told .. mod:lower() .. f, does ~= "same" and does or nil)
+        end
+    end
     -- locked: nothing carried onto it is taken in, in a fight as out of one
     root:SetAttribute("locked" .. f, F.Locked(flyout) and F.LockedBy(flyout) or nil)
     root:SetAttribute("autoclose" .. f, wait and wait * 10 or nil)
@@ -8180,12 +8175,67 @@ function F.SetOther(on)
     F.TellSets()
     return true
 end
--- Bar button clicks per mouse button: "open", "cast", "pick", "win" or "none" (defaults in P.CLICK_DOES).
+-- A pick of an icon in an open flyout, by its key or by a mouse button (inKey, inLeft, inRight, inMiddle): "cast"
+-- it, as shipped, or "show": it goes on the flyout's button uncast, where that button shows the one used last and
+-- no turn or help or harm sets it (ENTRY_WRAP). Its own word, else the profile's.
+F.INNER_KEYS = { "inKey", "inLeft", "inRight", "inMiddle" }
+F.INNER_DOES = { cast = true, show = true }
+F.INNER_TOLD = { inKey = "inkey", inLeft = "inleft", inRight = "inright", inMiddle = "inmiddle" }
+-- A pick by a mouse button with Ctrl, Alt or Shift held has its own (inLeftShift, ...): one of those, or "same" for
+-- what the click does alone, as shipped. A key with one of them held is another key to the game, so has none.
+F.INNER_HELD = { inLeft = true, inRight = true, inMiddle = true }
+function F.Inner(flyout, key)
+    local held = F.MOD_OF ~= nil and F.MOD_OF[key] ~= nil
+    local function Fits(value) return F.INNER_DOES[value] or (held and value == "same") end
+    local own = F.Own(flyout, key)
+    if Fits(own) then return own end
+    local data = P.Data()
+    local set = data and data[key]
+    if Fits(set) then return set end
+    return held and "same" or "cast"
+end
+function F.SetInner(key, value)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    local held, base = F.MOD_OF[key] ~= nil, F.MOD_BASE[key] or key
+    if not (data and F.INNER_TOLD[base] and (not held or F.INNER_HELD[base])) then return false end
+    if not (F.INNER_DOES[value] or (held and value == "same")) then return false end
+    local shipped = held and "same" or "cast"
+    data[key] = value ~= shipped and value or nil
+    F.TellSets()
+    return true
+end
+-- every setting of a pick inside: the four, then each mouse button's with each key held
+function F.InnerAll()
+    local out = {}
+    for _, key in ipairs(F.INNER_KEYS) do out[#out + 1] = key end
+    for _, mod in ipairs(F.MODS) do
+        for _, key in ipairs(F.INNER_KEYS) do
+            if F.INNER_HELD[key] then out[#out + 1] = key .. mod end
+        end
+    end
+    return out
+end
+-- whether any pick of this flyout is set to go on its button
+function F.InnerPuts(flyout)
+    for _, one in ipairs(F.InnerAll()) do
+        if F.Inner(flyout, one) == "show" then return true end
+    end
+    return false
+end
+-- whether a pick by that key or button goes on this flyout's button now (`key` nil: by any of them): not on one whose
+-- button shows what a turn or help or harm casts next
+function F.InnerShows(flyout, key)
+    if type(flyout) ~= "table" or (F.KeyCasts and F.KeyCasts(flyout)) then return false end
+    if key then return F.Inner(flyout, key) == "show" end
+    return F.InnerPuts(flyout)
+end
+-- Bar button clicks per mouse button: "open", "cast", "win" or "none" (defaults in P.CLICK_DOES).
 -- Each with Ctrl, Alt or Shift held (F.MODS) has its own (clickLeftShift, ...), or "same"; with several held, the
 -- first in that order.
 F.CLICK_KEYS = P.CLICK_DOES
 F.CLICK_BUTTONS = { LeftButton = "clickLeft", RightButton = "clickRight", MiddleButton = "clickMiddle" }
-F.CLICK_DOES = { open = true, cast = true, pick = true, turn = true, random = true, win = true, none = true }
+F.CLICK_DOES = { open = true, cast = true, turn = true, random = true, win = true, none = true }
 F.MODS = { "Ctrl", "Alt", "Shift" }
 F.MOD_DOWN = { Ctrl = IsControlKeyDown, Alt = IsAltKeyDown, Shift = IsShiftKeyDown }
 -- each setting for a key held: which key, and the setting without it
@@ -8193,6 +8243,7 @@ F.MOD_OF, F.MOD_BASE = {}, {}
 for _, mod in ipairs(F.MODS) do
     for key in pairs(F.CLICK_KEYS) do F.MOD_OF[key .. mod], F.MOD_BASE[key .. mod] = mod, key end
     F.MOD_OF["key" .. mod], F.MOD_BASE["key" .. mod] = mod, "keyShown"
+    for key in pairs(F.INNER_HELD) do F.MOD_OF[key .. mod], F.MOD_BASE[key .. mod] = mod, key end
 end
 -- a row's setting with a key held (nil: none)
 function F.ModKey(key, mod)
@@ -8240,8 +8291,7 @@ end
 -- What a flyout's keybind does with Ctrl, Alt or Shift held: "open" the flyout, "cast" what its button shows (the next
 -- in turn of one that casts so), or "same", as shipped: nothing of the addon's, the combination is whatever it is
 -- bound to. Its own word, else the profile's.
-F.KEY_MOD_DOES = { open = true, cast = true, pick = true, turn = true, random = true, win = true, none = true,
-    same = true }
+F.KEY_MOD_DOES = { open = true, cast = true, turn = true, random = true, win = true, none = true, same = true }
 function F.KeyMod(flyout, mod)
     local own = F.Own(flyout, "key" .. mod)
     if F.KEY_MOD_DOES[own] then return own end
@@ -8567,6 +8617,8 @@ function F.SetShowLast(on)
 end
 -- A flyout's own `showLast` true or false overrides the setting; nil follows it.
 function F.ShowsLast(flyout)
+    -- a pick of it set to go on its button (F.Inner): its button shows the one picked last, whatever else is set
+    if flyout and F.InnerPuts(flyout) then return true end
     if flyout and flyout.showLast ~= nil then return flyout.showLast == true end
     return F.ShowLast()
 end
@@ -8607,10 +8659,9 @@ function F.NoteLast(unit)
     unit.flyout.last = Copy(entry)
     if F.ShowsLast(unit.flyout) then Face(unit) end
 end
--- A flyout open for the ability its button shows to be chosen (a click or its keybind set to that: HOST_WRAP,
--- OPENER_WRAP), by the secure code's word, in a fight too.
+-- A flyout open whose icons a pick puts on its button (F.Inner): the one its button shows now is lit in it.
 function F.Choosing(unit)
-    return root ~= nil and unit ~= nil and root:GetAttribute("choosing") == unit.index and unit.menu:IsShown()
+    return root ~= nil and unit ~= nil and unit.flyout ~= nil and unit.menu:IsShown() and F.InnerShows(unit.flyout)
 end
 -- While it is, the icon its button shows now is lit in it. Drawings only.
 function F.ChoiceLook()
@@ -9896,6 +9947,19 @@ function F.Move(flyout, from, to)
 end
 
 -- by code, out of a fight only: code clicks are refused
+-- For the dev addon's tests, out of a fight: the code a click or a key on icon `i` of an open flyout runs at its
+-- release, run as for `button` ("LeftButton", "RightButton", "MiddleButton", "Key"). No click is made and nothing is
+-- cast. Gives "kept" where that code put the icon on the flyout's button, "cast" where it left the click to the game.
+function F.PickAs(unit, i, button)
+    local icon = unit and unit.entries and unit.entries[i]
+    if InCombatLockdown() or not root or not icon then return nil end
+    local name = icon:GetName()
+    root:Execute(("local owner = self\nlocal self = owner:GetFrameRef(%q)\nlocal button, down = %q, false\n"
+        .. "armed, put = %q, nil\n"):format(name, button, name) .. ENTRY_WRAP)
+    root:Execute("self:SetAttribute(\"fftried\", put or false)")
+    return root:GetAttribute("fftried") == name and "kept" or "cast"
+end
+
 function F.Show(index)
     if InCombatLockdown() or not root or index > used then return false end
     root:Execute(("local owner, mine = self, %d\nnextup = mine\n"):format(index) .. SHUT .. SHOW .. BIND)

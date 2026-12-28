@@ -368,10 +368,13 @@ local function Alone()
 end
 -- whose bars are picked, and the talent spec of them (nil: the flyouts listed under the character, as ever)
 local barsOf, barsSpec
--- A talent spec as the list names it: the game's words for the two of a client with two, this character's own
--- by the game's name for it, else by its number; a loadout by its order among that spec's.
-local function SpecName(key, specs, own)
+-- A talent spec as the list names it. Of a client with two talent groups: the tree most of its points are in, as kept
+-- for that character (`id`; ns.Share.SpecNamed), else the game's words for the first and the second. Else this
+-- character's own by the game's name for it, else by its number; a loadout by its order among that spec's.
+local function SpecName(key, specs, own, id)
     local group = tonumber(key:match("^g(%d+)$"))
+    local kept = group and id and ns.Share.SpecNamed(id, key)
+    if kept then return kept end
     local first, second = _G.TALENT_SPEC_PRIMARY, _G.TALENT_SPEC_SECONDARY
     if group == 1 and type(first) == "string" then return first end
     if group == 2 and type(second) == "string" then return second end
@@ -588,7 +591,7 @@ local function FillBars(_, root)
     local me = P.Me()
     for _, spec in ipairs(specs) do
         local text = spec.key == "" and TEXT.barsOn:format(spec.count)
-            or TEXT.barsOnSpec:format(SpecName(spec.key, specs, me and me.id == one.id), spec.count)
+            or TEXT.barsOnSpec:format(SpecName(spec.key, specs, me and me.id == one.id, one.id), spec.count)
         root:CreateRadio(text, function(key) return barsSpec == key end, function(key) barsSpec = key end, spec.key)
     end
 end
@@ -663,7 +666,7 @@ local copy = {}
 local function CopyName(source)
     local who = source.name or source.id
     if source.spec == "" then return TEXT.copyRowPlain:format(who, source.count) end
-    return TEXT.copyRow:format(who, SpecName(source.spec, source.specs, source.mine), source.count)
+    return TEXT.copyRow:format(who, SpecName(source.spec, source.specs, source.mine, source.id), source.count)
 end
 -- What a count of S.Bars says: how many go (or went) on, then those there already, those that cannot, those left.
 local function CopySays(seen, went)

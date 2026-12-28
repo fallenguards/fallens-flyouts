@@ -751,6 +751,7 @@ function P.Restore(snap, apart)
             copy.host, copy.slot, copy.at, copy.stood, copy.lost = nil, nil, nil, nil, nil
             copy.specs, copy.offs, copy.left = nil, nil, nil
             P.ClicksSplit(copy.sets)
+            P.PicksInner(copy.sets, {})
             db.library[#db.library + 1] = copy
             have[copy.uid], flyouts = copy, flyouts + 1
         end
@@ -953,6 +954,44 @@ function P.ClicksSplit(t)
     return changed
 end
 
+-- Until 1.19.0 a flyout's keybind or a click on its button could be "pick": the flyout opened, and whatever was
+-- picked next went on its button uncast. Since then a pick inside goes by what it is picked with (inKey, inLeft,
+-- inRight, inMiddle: "show"; F.Inner). What a table of settings holds of the old is read into the new, once: that
+-- keybind or click opens the flyout, and the pick that followed it shows: by its key for a keybind; for a click by
+-- the left mouse button, or by that click's own button where a left click opens the flyout to cast from it.
+-- `base`: the profile a flyout's own settings go by.
+function P.PicksInner(t, base)
+    if type(t) ~= "table" then return false end
+    local changed = false
+    local left = t.clickLeft
+    if left == nil and type(base) == "table" then left = base.clickLeft end
+    local leftOpens = (left or P.CLICK_DOES.clickLeft) == "open"
+    local function Shows(key)
+        if t[key] == nil then t[key] = "show" end
+        changed = true
+    end
+    if t.keyShown == "pick" then
+        -- (a flyout's own word for opening is false; a profile's is none)
+        if base ~= nil then t.keyShown = false else t.keyShown = nil end
+        Shows("inKey")
+    end
+    for _, held in ipairs({ "Ctrl", "Alt", "Shift" }) do
+        if t["key" .. held] == "pick" then
+            t["key" .. held] = "open"
+            Shows("inKey")
+        end
+    end
+    for button, inner in pairs({ clickLeft = "inLeft", clickRight = "inRight", clickMiddle = "inMiddle" }) do
+        for _, held in ipairs({ "", "Ctrl", "Alt", "Shift" }) do
+            if t[button .. held] == "pick" then
+                t[button .. held] = "open"
+                Shows(leftOpens and inner or "inLeft")
+            end
+        end
+    end
+    return changed
+end
+
 -- who: id (never repeats), name, realm, class, classToken
 function P.Load(saved, who)
     db, me = saved, who
@@ -1014,6 +1053,12 @@ function P.Load(saved, who)
     for _, flyout in ipairs(db.library) do
         if type(flyout) == "table" then P.ClicksSplit(flyout.sets) end
     end
+    -- a keybind or click set to "pick": read into the picks inside (P.PicksInner), each flyout's own by the
+    -- profile in use, then every profile's
+    for _, flyout in ipairs(db.library) do
+        if type(flyout) == "table" then P.PicksInner(flyout.sets, db.profiles[name]) end
+    end
+    for _, profile in pairs(db.profiles) do P.PicksInner(profile) end
     TidyBin()
     -- Two of one auto kind are both kept: nothing a player has is merged with another.
     Build()

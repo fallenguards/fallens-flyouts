@@ -69,7 +69,7 @@ local function Gather()
         if key == "way" or key == "wayBar" then one.also = "default direction orientation action bar" end
     end
     -- its keybind and clicks
-    local does = Joined(IT, { "doesOpen", "doesCast", "doesPick", "doesTurn", "doesRandom", "doesWin", "doesNone" })
+    local does = Joined(IT, { "doesOpen", "doesCast", "doesTurn", "doesRandom", "doesWin", "doesNone" })
     Adds(IT.modifierName, IT.modifierTip, Joined(IT.mods, F.MODS), function()
         return w.modifier, w.clickLabels.modifier
     end)
@@ -77,6 +77,16 @@ local function Gather()
         Adds(IT[key .. "Name"], function() return table.concat(I.ActionTip(key), " ") end,
             does,
             function() return w.clicks[key], w.clickLabels[key] end).find = I.ActionWords(key)
+    end
+    -- the same for an ability inside an open flyout: the second column of those rows
+    for _, row in ipairs(A.CLICK_ROWS) do
+        local key = A.INNER_OF[row]
+        local one = Adds(IT[key .. "Name"], function() return table.concat(I.ActionTip(key), " ") end,
+            Joined(IT, { "innerCast", "innerShow" }), function()
+                local part = general.clicksPart
+                return part and part.inner.drops[key], part and part.labels[row]
+            end)
+        one.find, one.also = I.ActionWords(key), "choose chosen select inside inner"
     end
     -- the size and the background
     Adds(PT.resetAll, PT.resetAllTip)

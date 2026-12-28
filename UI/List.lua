@@ -1,6 +1,6 @@
 -- The addon's drop downs. In gamepad mode each opens a list of the addon's own in place of the game's menu.
 -- luacheck: read globals CreateFrame UIParent InputUtil MenuUtil MenuInputContext ScrollUtil PlaySound SOUNDKIT
--- luacheck: read globals hooksecurefunc
+-- luacheck: read globals hooksecurefunc GameTooltip
 local _, ns = ...
 local L = {}
 ns.List = L
@@ -61,8 +61,19 @@ local function Row(i)
     button.words:SetJustifyH("LEFT")
     button:SetScript("OnEnter", function(self)
         if self.row and self.row.kind ~= "line" and not self.row.off then self.light:Show() end
+        -- a choice that says what it does (L.Tip)
+        local tip = self.row and L.tips[self.row.text]
+        if tip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.row.text)
+            GameTooltip:AddLine(tip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end
     end)
-    button:SetScript("OnLeave", function(self) self.light:Hide() end)
+    button:SetScript("OnLeave", function(self)
+        self.light:Hide()
+        GameTooltip:Hide()
+    end)
     button:SetScript("OnClick", RowClick)
     panel.rows[i] = button
     return button
@@ -193,6 +204,16 @@ local function RowsOf(drop)
             pick = function() drop:Pick(one, MenuInputContext and MenuInputContext.MouseButton or 2, "LeftButton") end }
     end
     return out
+end
+
+-- A choice of a menu says what it does where the mouse is on it: by the game's own tooltip for a row of its menu,
+-- and in the list of our own by the choice's words. `choice`: what the menu gave for the row; nil text: nothing.
+L.tips = {}
+function L.Tip(choice, title, text)
+    if not (choice and title and text) then return choice end
+    L.tips[title] = text
+    if choice.SetTitleAndTextTooltip then choice:SetTitleAndTextTooltip(title, text) end
+    return choice
 end
 
 -- A drop down's own opening goes to the list in gamepad mode; every other way it is the game's.

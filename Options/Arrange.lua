@@ -34,7 +34,11 @@ local TEXT = {
     keysHead = "Flyout keybindings",
     -- the page they stand on, in the game's list of the addon's pages
     keysPage = "Keybindings",
-    clicksHead = "Keybind and clicks on a flyout's button",
+    clicksHead = "Keybind and clicks",
+    -- its two columns, and each with the key "Modifier" picks held
+    colButton = "Flyout button",
+    colInner = "Flyout's inner abilities",
+    colHeld = "%s, %s held",
     styleHead = "Flyout style",
     percentOf = "%d%%",
     -- a ring opened by its key closes as the key is let go (F.RingShut); every flyout's style a Radial one only
@@ -229,11 +233,15 @@ A.TEXT = TEXT
 -- The drop downs of what a flyout's keybind and each click on its bar button do, in their order (the keybind's, then
 -- the left, the right and the middle mouse button's), their width and the room from one to the next
 local CLICK_ROWS, CLICK_W, CLICK_STEP = { "keyShown", "clickLeft", "clickRight", "clickMiddle" }, 200, 30
+-- the room the two columns' headings take over the first of those rows, and how far over it they stand
+local COLUMN_H, COLUMN_UP = 20, 4
+-- the gap between the columns, and the line down the middle of it: its width, its strength, how far under the last row
+local COLUMN_GAP, DIVIDER_W, DIVIDER_ALPHA, DIVIDER_PAST = 20, 1.5, 0.25, 4
 -- (the first-install window has the same rows: UI/Welcome.lua)
 A.CLICK_ROWS, A.CLICK_W, A.CLICK_STEP = CLICK_ROWS, CLICK_W, CLICK_STEP
 -- Those drop downs and the ones of how a flyout opens and looks are one width: as wide as the longest choice any of
--- them has, so that none is cut short, and CLICK_W at least. DROP_ROOM: its arrow and the room round its words.
-local DROP_ROOM = 46
+-- them has, so that none is cut short, and no wider. DROP_ROOM: its arrow and the room round its words.
+local DROP_ROOM = 40
 local dropW
 function A.DropW()
     if dropW then return dropW end
@@ -249,12 +257,12 @@ function A.DropW()
     for _, list in ipairs({ IT.styles, IT.rings, IT.hubs, IT.indicators, IT.ringMarks }) do
         for _, words in pairs(list) do Take(words) end
     end
-    for _, key in ipairs({ "doesOpen", "doesCast", "doesPick", "doesTurn", "doesRandom", "doesWin", "doesNone",
-        "doesSame", "keySame" }) do
+    for _, key in ipairs({ "doesOpen", "doesCast", "doesTurn", "doesRandom", "doesWin", "doesNone", "doesSame",
+        "keySame", "innerCast", "innerShow" }) do
         Take(IT[key])
     end
     for _, mod in pairs(IT.mods) do Take(IT.modSet:format(mod)) end
-    dropW = math.max(CLICK_W, math.ceil(widest) + DROP_ROOM)
+    dropW = math.ceil(widest) + DROP_ROOM
     return dropW
 end
 -- The key "Modifier" picks over those rows (one of F.MODS; nil for none): what they are for now, here and in the
@@ -262,12 +270,6 @@ end
 local rowMod
 function A.ModKey(key) return F.ModKey(key, rowMod) end
 function A.Mod() return rowMod end
--- those rows' words, for the key picked
-function A.RowWords(labels)
-    for _, key in ipairs(CLICK_ROWS) do
-        if labels[key] then labels[key]:SetText(ns.Icon.RowWords(A.ModKey(key))) end
-    end
-end
 function A.FillMod(_, root)
     for _, choice in ipairs(ns.Icon.ModChoices(nil)) do
         root:CreateRadio(choice[2], function(value) return (rowMod or false) == value end, function(value)
@@ -293,14 +295,84 @@ function A.FillClick(row)
             choices = mod and I.HeldChoices() or I.ClickChoices()
             now, set = function() return F.Click(nil, key) end, function(value) return F.SetClick(key, value) end
         end
+        local says = {}
+        for _, pair in ipairs(I.ActionWords(row)) do says[pair[1]] = pair[2] end
         for _, choice in ipairs(choices) do
-            root:CreateRadio(choice[2], function(value) return now() == value end, function(value)
+            ns.List.Tip(root:CreateRadio(choice[2], function(value) return now() == value end, function(value)
                 local ok, why = set(value)
                 if not ok and why then ns.Warn(why) end
                 A.Refresh()
-            end, choice[1])
+            end, choice[1]), choice[2], says[choice[2]])
         end
     end
+end
+
+-- THE SECOND COLUMN of those rows: the same key or click on an ability inside an open flyout (F.Inner). Each row
+-- of the first by the setting it has there; its width; its choices for the key "Modifier" picks (a key has none
+-- with one held); its tooltip.
+A.INNER_OF = { keyShown = "inKey", clickLeft = "inLeft", clickRight = "inRight", clickMiddle = "inMiddle" }
+-- the first column, and "Modifier" over it: as wide as the longest thing a keybind or click can do, no wider
+local clickW, innerW
+function A.ClickW()
+    if clickW then return clickW end
+    local IT = ns.Icon.TEXT
+    local probe = CreateFrame("Frame"):CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    probe:Hide()
+    local widest = 0
+    local function Take(words)
+        probe:SetText(words)
+        widest = math.max(widest, probe:GetStringWidth() or 0)
+    end
+    for _, key in ipairs({ "doesOpen", "doesCast", "doesTurn", "doesRandom", "doesWin", "doesNone", "doesSame",
+        "keySame" }) do
+        Take(IT[key])
+    end
+    for _, mod in pairs(IT.mods) do Take(IT.modSet:format(mod)) end
+    clickW = math.ceil(widest) + DROP_ROOM
+    return clickW
+end
+function A.InnerW()
+    if innerW then return innerW end
+    local IT = ns.Icon.TEXT
+    local probe = CreateFrame("Frame"):CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    probe:Hide()
+    local widest = 0
+    for _, key in ipairs({ "innerCast", "innerShow", "doesSame", "keySame" }) do
+        probe:SetText(IT[key])
+        widest = math.max(widest, probe:GetStringWidth() or 0)
+    end
+    innerW = math.ceil(widest) + DROP_ROOM
+    return innerW
+end
+function A.InnerKey(row)
+    if not rowMod then return row end
+    return F.INNER_HELD[row] and row .. rowMod or nil
+end
+function A.FillInner(row)
+    return function(_, root)
+        local key = A.InnerKey(row)
+        if not key then return end
+        local I = ns.Icon
+        -- (each choice says what it does where the mouse is on it)
+        local says = {}
+        for _, pair in ipairs(I.ActionWords(row)) do says[pair[1]] = pair[2] end
+        for _, choice in ipairs(rowMod and I.InnerHeldChoices() or I.InnerChoices()) do
+            ns.List.Tip(root:CreateRadio(choice[2], function(value) return F.Inner(nil, key) == value end,
+                function(value)
+                    local ok, why = F.SetInner(key, value)
+                    if not ok and why then ns.Warn(why) end
+                    A.Refresh()
+                end, choice[1]), choice[2], says[choice[2]])
+        end
+    end
+end
+function A.InnerTip(self)
+    local key = A.InnerKey(self.innerRow)
+    local lines = key and ns.Icon.ActionTip(key, nil) or { ns.Icon.TEXT.innerKeyHeld }
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(lines[1], 1, 1, 1, 1, true)
+    for i = 2, #lines do GameTooltip:AddLine(lines[i], 1, 1, 1, true) end
+    GameTooltip:Show()
 end
 
 -- The General page's first line (TEXT.each), naming the click that opens a flyout's window as the settings for every
@@ -325,6 +397,7 @@ local at, held = 1, nil
 function A.ResetWords(row)
     local IT = ns.Icon.TEXT
     if row == "spread" then return TEXT.percentOf:format(100) end
+    if F.INNER_TOLD[row] then return A.Mod() and IT.doesSame or IT.innerCast end
     local key = A.ModKey(row)
     if F.MOD_OF[key] then return row == "keyShown" and IT.keySame or IT.doesSame end
     if row == "keyShown" then return IT.doesOpen end
@@ -334,6 +407,11 @@ function A.ResetWords(row)
 end
 function A.ResetIs(row)
     if row == "spread" then return F.RingSpread() == 1 end
+    if F.INNER_TOLD[row] then
+        -- (a key with one held has no word: nothing to give back)
+        local inner = A.InnerKey(row)
+        return inner == nil or F.Inner(nil, inner) == (A.Mod() and "same" or "cast")
+    end
     local key = A.ModKey(row)
     local mod = F.MOD_OF[key]
     if row == "keyShown" then
@@ -348,6 +426,10 @@ function A.Reset(row)
     local mod = F.MOD_OF[key]
     if row == "spread" then
         ok, why = F.SetRingSpread(1)
+    elseif F.INNER_TOLD[row] then
+        local inner = A.InnerKey(row)
+        if not inner then return end
+        ok, why = F.SetInner(inner, A.Mod() and "same" or "cast")
     elseif row == "keyShown" and mod then
         ok, why = F.SetKeyMod(mod, "same")
     elseif row == "keyShown" then
@@ -1715,9 +1797,19 @@ local clicksPart
 function A.ClicksRefresh()
     local part = clicksPart
     if not part then return end
-    A.RowWords(part.labels)
+    local IT = ns.Icon.TEXT
+    -- the two columns' headings say which key the rows are for
+    local with = rowMod and IT.mods[rowMod]
+    part.colButton:SetText(with and TEXT.colHeld:format(TEXT.colButton, with) or TEXT.colButton)
+    part.colInner:SetText(with and TEXT.colHeld:format(TEXT.colInner, with) or TEXT.colInner)
     part.modifier:GenerateMenu()
     for _, drop in pairs(part.clicks) do drop:GenerateMenu() end
+    local inner = part.inner
+    for row, drop in pairs(inner.drops) do
+        drop:SetEnabled(A.InnerKey(row) ~= nil)
+        drop:GenerateMenu()
+    end
+    A.ResetsOf(inner.resets)
     local warn = ns.Icon.ClicksWarn(nil)
     part.warn:SetText(warn or "")
     part.warn:SetShown(warn ~= nil)
@@ -1728,10 +1820,11 @@ function A.ClicksRefresh()
         part.foot:SetPoint("TOPLEFT", part.head, "BOTTOMLEFT", 0, -part.tall)
     end
 end
--- Top of General: Keybind action and the three click actions, drop downs labeled in one column.
+-- Top of General: the key held ("Modifier"), then a table of four rows (the keybind and the three mouse buttons) in
+-- two columns: what each does on a flyout's button, and on an ability inside an open flyout.
 -- Returns the anchor the next part of the page stands under.
 function A.BuildClicks(page, scrolled, above)
-    if page.clicksPart then return page.clicksPart.foot end
+    if page.clicksPart then return page.clicksPart.inner.foot end
     local on = scrolled or page
     local IT = ns.Icon.TEXT
     -- under the page's first line, or under what stands below it (Flyout style)
@@ -1742,25 +1835,25 @@ function A.BuildClicks(page, scrolled, above)
     head:SetText(TEXT.clicksHead)
     ns.OptionsRule(head)
     local part = { head = head, each = each, clicks = {}, labels = {}, resets = {} }
-    -- the rows: the key held with them, the keybind's, and the three mouse buttons'
+    local inner = { drops = {}, resets = {} }
+    -- each row's words are its own whatever key is held: the columns' headings say which
     local rows = { "modifier" }
     for _, key in ipairs(CLICK_ROWS) do rows[#rows + 1] = key end
     local labelW = 0
     for _, key in ipairs(rows) do
         local label = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        -- as wide as the longest they come to: a row's words with a key held
-        label:SetText(key == "modifier" and IT[key] or ns.Icon.RowWords(F.ModKey(key, "Shift")))
+        label:SetText(IT[key])
         labelW = math.max(labelW, label:GetStringWidth() or 0)
-        if key ~= "modifier" then label:SetText(ns.Icon.RowWords(A.ModKey(key))) end
         part.labels[key] = label
     end
+    -- (room at a drop down's left for the game's step arrow: ns.OptionsSteps)
+    local left = labelW + GAP + ns.OPTIONS_STEP_ROOM
     for i, key in ipairs(rows) do
         local drop = ns.List.Drop(on)
-        drop:SetWidth(A.DropW())
-        -- (room at its left for the game's step arrow: ns.OptionsSteps)
-        drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM,
-            -GAP - (i - 1) * CLICK_STEP)
-        part.labels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP * 2 + ns.OPTIONS_STEP_ROOM), 0)
+        drop:SetWidth(A.ClickW())
+        -- the key held first, then the columns' headings, then the four
+        drop:SetPoint("TOPLEFT", head, "BOTTOMLEFT", left, -GAP - (i - 1) * CLICK_STEP - (i > 1 and COLUMN_H or 0))
+        part.labels[key]:SetPoint("LEFT", drop, "LEFT", -left, 0)
         drop.tipKey, drop.tipRow = key, key ~= "modifier"
         drop:HookScript("OnEnter", ShowTip)
         drop:HookScript("OnLeave", HideTip)
@@ -1773,21 +1866,49 @@ function A.BuildClicks(page, scrolled, above)
             -- after it, the button that gives the row back what the addon ships with
             part.resets[key] = A.ResetButton(on, key)
             part.resets[key]:SetPoint("LEFT", drop.forward or drop, "RIGHT", GAP, 0)
+            -- the second column
+            local within = ns.List.Drop(on)
+            within:SetWidth(A.InnerW())
+            -- (past the line between the two columns, which stands in the middle of this gap)
+            within:SetPoint("LEFT", part.resets[key], "RIGHT", COLUMN_GAP + ns.OPTIONS_STEP_ROOM, 0)
+            within.innerRow = A.INNER_OF[key]
+            within:HookScript("OnEnter", A.InnerTip)
+            within:HookScript("OnLeave", HideTip)
+            -- (out of use it still shows its tip, which says why)
+            if within.SetMotionScriptsWhileDisabled then within:SetMotionScriptsWhileDisabled(true) end
+            if within.SetDefaultText then within:SetDefaultText(IT.keySame) end
+            within:SetupMenu(A.FillInner(A.INNER_OF[key]))
+            ns.OptionsSteps(within)
+            inner.drops[A.INNER_OF[key]] = within
+            inner.resets[A.INNER_OF[key]] = A.ResetButton(on, A.INNER_OF[key])
+            inner.resets[A.INNER_OF[key]]:SetPoint("LEFT", within.forward or within, "RIGHT", GAP, 0)
         end
     end
+    -- a line down between the two columns, from their headings to the last row: each column's resets are its own
+    part.divider = on:CreateTexture(nil, "ARTWORK")
+    part.divider:SetColorTexture(1, 1, 1, DIVIDER_ALPHA)
+    part.divider:SetWidth(DIVIDER_W)
+    part.divider:SetPoint("TOP", part.resets.keyShown, "TOPRIGHT", COLUMN_GAP / 2, COLUMN_H)
+    part.divider:SetPoint("BOTTOM", part.resets.clickMiddle, "BOTTOMRIGHT", COLUMN_GAP / 2, -DIVIDER_PAST)
+    part.colButton = on:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    part.colButton:SetPoint("BOTTOMLEFT", part.clicks.keyShown, "TOPLEFT", 0, COLUMN_UP)
+    part.colInner = on:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    part.colInner:SetPoint("BOTTOMLEFT", inner.drops.inKey, "TOPLEFT", 0, COLUMN_UP)
     ns.Log("general: its rows' reset buttons wear " .. tostring(part.resets.keyShown.shows))
     -- in red under them, what they leave undone (I.ClicksWarn); the next part stands under it while it is there
     part.warn = on:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    part.tall = GAP + #rows * CLICK_STEP
+    part.tall = GAP + #rows * CLICK_STEP + COLUMN_H
     part.warn:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -part.tall)
     part.warn:SetPoint("RIGHT", on, "RIGHT", -EDGE, 0)
     part.warn:SetJustifyH("LEFT")
     part.warn:SetTextColor(WARN_R, WARN_G, WARN_B)
     part.foot = CreateFrame("Frame", nil, on)
     part.foot:SetSize(FOOT, FOOT)
+    inner.foot = part.foot
+    part.inner = inner
     page.clicksPart, clicksPart = part, part
     A.ClicksRefresh()
-    return part.foot
+    return inner.foot
 end
 
 -- On the addon's page, under the size: General, the settings for every flyout; what opens and shuts a flyout, under

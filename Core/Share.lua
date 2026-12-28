@@ -1,5 +1,5 @@
 local _, ns = ...
--- luacheck: read globals time HasAction PlaceAction ClearCursor GetCursorInfo InCombatLockdown
+-- luacheck: read globals time HasAction PlaceAction ClearCursor GetCursorInfo InCombatLockdown C_SpecializationInfo
 
 -- Export codes: the flyouts of the parts picked (General, class, character) and their bar spots, or the flyouts on
 -- the bars of one character in one talent spec with their slots (S.Specs, S.Bars).
@@ -193,6 +193,7 @@ local function Flyout(flyout)
     -- a code made by 1.6.0: its clicks, read into each mouse button's own (Core/Profiles.lua, P.ClicksNew)
     if out.sets and P.ClicksNew(out.sets, {}) and next(out.sets) == nil then out.sets = nil end
     P.ClicksSplit(out.sets)
+    P.PicksInner(out.sets, {})
     return out
 end
 
@@ -525,9 +526,41 @@ function S.BarsOf(id, spec)
         bars = { id = id, spec = spec, name = owner.name, class = owner.class, slots = slots } }
 end
 
+-- A talent group's name where the game has two groups of one class's trees: the tree most of the group's points are
+-- in, as the game names it. This character's are read from the game and kept with its record, for another character
+-- to name them by; a group with no points spent, or a client that says nothing of it, has none.
+function S.NoteSpecs()
+    local db, me = FallensFlyoutsDB, P.Me()
+    local record = me and type(db) == "table" and type(db.chars) == "table" and db.chars[me.id]
+    local info = C_SpecializationInfo
+    if type(record) ~= "table" or type(info) ~= "table" then return end
+    if type(info.GetSpecializationInfo) ~= "function" then return end
+    local names = {}
+    for group = 1, 2 do
+        local best, most = nil, 0
+        for index = 1, 4 do
+            local ok, name, spent = pcall(function()
+                local _, n, _, _, _, _, points = info.GetSpecializationInfo(index, false, false, nil, nil, group)
+                if type(n) == "string" and n ~= "" and type(points) == "number" then return n, points end
+            end)
+            if ok and name and spent > most then best, most = name, spent end
+        end
+        if best then names["g" .. group] = best end
+    end
+    record.specNames = next(names) ~= nil and names or nil
+end
+-- the name kept for a character's talent group ("g1", "g2"), nil with none
+function S.SpecNamed(id, key)
+    local db = FallensFlyoutsDB or {}
+    local record = type(db.chars) == "table" and db.chars[id]
+    local names = type(record) == "table" and record.specNames
+    return type(names) == "table" and type(names[key]) == "string" and names[key] or nil
+end
+
 -- Whose bars this character can copy: each character's each talent spec with flyouts on its bars, this
 -- character's first, its spec in use left out. Each { key, id, spec, name, class, count, specs, mine }.
 function S.Sources()
+    S.NoteSpecs()
     local me, F = P.Me(), ns.Flyouts
     local now = F and F.Spec and F.Spec() or ""
     local mine, others = {}, {}

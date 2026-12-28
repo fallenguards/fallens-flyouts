@@ -975,6 +975,9 @@ do
         Note(F.Twice(), "press a flyout's key again for the last one used: on")
         Note(F.ShowLast(), "show the last used ability on its button: on")
         Note(F.KeyAction() ~= "open", "keybind action: " .. F.KeyAction())
+        for _, key in ipairs(F.InnerAll()) do
+            Note(F.Inner(nil, key) == "show", key .. ": puts it on the button")
+        end
         Note(F.Locked(), "locked (/ff lock)")
         local Ways = ns.Ways
         Note(Ways.Of() ~= Ways.AUTO, "flyouts open: " .. Ways.Of():lower())

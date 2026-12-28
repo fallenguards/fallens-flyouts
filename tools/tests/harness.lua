@@ -345,6 +345,8 @@ function Frame:GenerateMenu()
         local row = { label = label, pick = function() pick(data) end, data = data, radio = true,
             on = function() return isOn(data) == true end }
         function row:SetEnabled(on) self.off = not on end
+        -- (the game's own tooltip for a row of a menu: MenuUtil's SetTitleAndTextTooltip)
+        function row:SetTitleAndTextTooltip(title, text) self.tipTitle, self.tipText = title, text end
         drop.rows[#drop.rows + 1] = row
         if isOn(data) then drop.Text:SetText(label) end
         return row
@@ -2408,7 +2410,7 @@ local function boot(alone)
         IsAltKeyDown = function() return W.keyDown.ALT == true end,
     }
     W.env = setmetatable({}, { __index = function(t, k)
-        if k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt"
+        if k == "put" or k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt"
             or k == "beats" or k == "beatMods" or k == "otherkey" or k == "hovered" or k == "choose" or k == "nextup" then
             return rawget(t, k)
         end

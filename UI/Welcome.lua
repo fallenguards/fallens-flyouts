@@ -24,6 +24,9 @@ local TOGGLE, SET_IN = 22, 26
 local VIEW_H, BAR_ROOM = 250, 24
 -- a reset button's width, after a row's drop down
 local RESET_ROOM = 18
+-- the keybind and click rows' two columns: the room their headings take, how far over the first row those stand, the
+-- gap between the columns, and the line down the middle of it
+local COLUMN_H, COLUMN_UP, COLUMN_GAP, DIVIDER_W, DIVIDER_ALPHA = 20, 4, 20, 1.5, 0.25
 -- the room a slider's value takes at its right, kept inside the window; how far in from its box a slider stands
 local VALUE_ROOM, SLIDER_IN = 80, 30
 -- the width of the drop down that goes with a box
@@ -53,8 +56,8 @@ local TEXT = {
     each = "You can change these for individual flyouts by %s their flyout button and going to the \"%s\" tab.",
     eachListed = "You can change these for individual flyouts by right-clicking them on the Your Flyouts page of "
         .. "the settings and going to the \"%s\" tab.",
-    -- Presets under a heading of their own, apart from the show-last toggle.
-    presets = "Preset flyouts",
+    -- A second heading under it: every ready-made flyout, to look through and pick up.
+    autos = "Automatic flyouts",
     own = "You can also make your own from any mix of kinds on the \"Automatic Flyouts\" page of the settings.",
     buttons = "Flyout buttons",
     last = "Show the last used ability on its button",
@@ -115,12 +118,13 @@ local function Build()
     local cells = ns.AutoUI.Cells(shown, step, frame)
     local row = Art.ICON + GAP * 2 + math.max(0, cells[#cells] - step)
     for i = 2, #shown do row = row + (cells[i - 1] + cells[i]) / 2 end
-    -- (or the widest of the keybind and click rows: its words with a key held, its drop down, its reset button)
+    -- (or the widest of the keybind and click rows: its words, then each of its two columns' drop down and reset)
     local probe = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     probe:Hide()
     for _, key in ipairs(ns.Arrange.CLICK_ROWS) do
-        probe:SetText(ns.Icon.RowWords(ns.Flyouts.ModKey(key, "Shift")))
-        row = math.max(row, (probe:GetStringWidth() or 0) + GAP + ns.Arrange.DropW() + GAP / 2 + RESET_ROOM)
+        probe:SetText(ns.Icon.TEXT[key])
+        row = math.max(row, (probe:GetStringWidth() or 0) + GAP + ns.Arrange.ClickW() + GAP / 2 + RESET_ROOM
+            + COLUMN_GAP + ns.Arrange.InnerW() + GAP / 2 + RESET_ROOM)
     end
     local wide = row + SET_IN + BAR_ROOM
     frame.wide = wide
@@ -139,7 +143,7 @@ local function Build()
     frame.turn = Line("GameFontHighlight", frame.make, GAP)
     frame.icon = Line("GameFontHighlight", frame.turn, GAP)
     -- "Optional setup": a heading with the toggle the game's settings list opens its groups with, shut at
-    -- first, so that what comes before it reads as all there is to do; opened, the presets and the one setting
+    -- first, so that what comes before it reads as all there is to do; opened, the settings most would look at
     local setup = CreateFrame("Button", nil, frame)
     setup:SetPoint("TOPLEFT", frame.icon, "BOTTOMLEFT", 0, -GAP)
     setup:SetSize(wide, TOGGLE)
@@ -167,7 +171,7 @@ local function Build()
     frame.each:SetPoint("TOPLEFT", optional, "TOPLEFT")
     frame.each:SetWidth(row)
     frame.each:SetJustifyH("LEFT")
-    -- Each part under its own heading: opening and closing, flyout buttons, then presets.
+    -- Each part under its own heading: opening and closing, then flyout buttons.
     local words, F = ns.Arrange.TEXT, ns.Flyouts
     local function Tip(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -220,23 +224,25 @@ local function Build()
     frame.clicksHead:SetPoint("TOPLEFT", frame.styleHead, "BOTTOMLEFT", 0, -frame.styleTall)
     frame.clicksHead:SetText(words.clicksHead)
     frame.clicks, frame.clickLabels, frame.resets = {}, {}, {}
+    frame.inner, frame.innerResets = {}, {}
     local clickRows, labelW = { "modifier" }, frame.styleLabel:GetStringWidth() or 0
     for _, key in ipairs(A.CLICK_ROWS) do clickRows[#clickRows + 1] = key end
     for _, key in ipairs(clickRows) do
         local label = optional:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-        -- (as wide as a row's words with a key held)
-        label:SetText(key == "modifier" and IT[key] or ns.Icon.RowWords(F.ModKey(key, "Shift")))
+        -- (each row's words are its own whatever key is held: the columns' headings say which)
+        label:SetText(IT[key])
         labelW = math.max(labelW, label:GetStringWidth() or 0)
         frame.clickLabels[key] = label
     end
-    A.RowWords(frame.clickLabels)
     -- (in the same column as the rows under it)
     frame.style:SetPoint("TOPLEFT", frame.styleHead, "BOTTOMLEFT", labelW + GAP, -GAP / 2)
     frame.styleLabel:SetPoint("LEFT", frame.style, "LEFT", -(labelW + GAP), 0)
     for i, key in ipairs(clickRows) do
         local drop = ns.List.Drop(optional)
-        drop:SetWidth(A.DropW())
-        drop:SetPoint("TOPLEFT", frame.clicksHead, "BOTTOMLEFT", labelW + GAP, -GAP / 2 - (i - 1) * A.CLICK_STEP)
+        drop:SetWidth(A.ClickW())
+        -- the key held first, then the two columns' headings, then the four
+        drop:SetPoint("TOPLEFT", frame.clicksHead, "BOTTOMLEFT", labelW + GAP,
+            -GAP / 2 - (i - 1) * A.CLICK_STEP - (i > 1 and COLUMN_H or 0))
         frame.clickLabels[key]:SetPoint("LEFT", drop, "LEFT", -(labelW + GAP), 0)
         drop.title = IT[key .. "Name"]
         drop.tipKey, drop.tipRow = key, key ~= "modifier"
@@ -247,9 +253,33 @@ local function Build()
         if key ~= "modifier" then
             frame.resets[key] = A.ResetButton(optional, key)
             frame.resets[key]:SetPoint("LEFT", drop, "RIGHT", GAP / 2, 0)
+            -- the second column: the same key or click on an ability inside an open flyout, with its own reset
+            local inner = A.INNER_OF[key]
+            local within = ns.List.Drop(optional)
+            within:SetWidth(A.InnerW())
+            within:SetPoint("LEFT", frame.resets[key], "RIGHT", COLUMN_GAP, 0)
+            within.innerRow = inner
+            within:HookScript("OnEnter", A.InnerTip)
+            within:HookScript("OnLeave", NoTip)
+            if within.SetMotionScriptsWhileDisabled then within:SetMotionScriptsWhileDisabled(true) end
+            if within.SetDefaultText then within:SetDefaultText(IT.keySame) end
+            within:SetupMenu(A.FillInner(inner))
+            frame.inner[inner] = within
+            frame.innerResets[inner] = A.ResetButton(optional, inner)
+            frame.innerResets[inner]:SetPoint("LEFT", within, "RIGHT", GAP / 2, 0)
         end
     end
-    frame.clicksTall = GAP / 2 + #clickRows * A.CLICK_STEP + GAP / 2
+    frame.colButton = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    frame.colButton:SetPoint("BOTTOMLEFT", frame.clicks.keyShown, "TOPLEFT", 0, COLUMN_UP)
+    frame.colInner = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    frame.colInner:SetPoint("BOTTOMLEFT", frame.inner.inKey, "TOPLEFT", 0, COLUMN_UP)
+    -- a line down between the two columns, from their headings to the last row
+    frame.divider = optional:CreateTexture(nil, "ARTWORK")
+    frame.divider:SetColorTexture(1, 1, 1, DIVIDER_ALPHA)
+    frame.divider:SetWidth(DIVIDER_W)
+    frame.divider:SetPoint("TOP", frame.resets.keyShown, "TOPRIGHT", COLUMN_GAP / 2, COLUMN_H)
+    frame.divider:SetPoint("BOTTOM", frame.resets.clickMiddle, "BOTTOMRIGHT", COLUMN_GAP / 2, -4)
+    frame.clicksTall = GAP / 2 + #clickRows * A.CLICK_STEP + COLUMN_H + GAP / 2
     -- Opening and closing: the settings page's boxes and slider, with its text and tips (Options/Arrange.lua).
     frame.closingHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
     frame.closingHead:SetPoint("TOPLEFT", frame.clicksHead, "BOTTOMLEFT", 0, -frame.clicksTall)
@@ -313,29 +343,61 @@ local function Build()
     frame.buttonsHead:SetText(TEXT.buttons)
     frame.last = Box(TEXT.last, TEXT.lastTip, F.SetShowLast)
     frame.last:SetPoint("TOPLEFT", frame.buttonsHead, "BOTTOMLEFT", -4, -GAP / 4)
-    -- the presets
-    frame.presetsHead = optional:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    frame.presetsHead:SetPoint("TOPLEFT", frame.last, "BOTTOMLEFT", 4, -GAP)
-    frame.presetsHead:SetText(TEXT.presets)
-    frame.auto = optional:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    frame.auto:SetPoint("TOPLEFT", frame.presetsHead, "BOTTOMLEFT", 0, -GAP / 2)
+    -- "Automatic flyouts": a second heading of the same kind under the first, shut at first; opened, every
+    -- ready-made flyout this character is offered, as on their settings page: picked up by a drag or a click
+    local autos = CreateFrame("Button", nil, frame)
+    autos:SetSize(wide, TOGGLE)
+    autos.toggle = CreateFrame("Button", nil, autos)
+    autos.toggle:SetSize(TOGGLE, TOGGLE)
+    autos.toggle:SetPoint("LEFT")
+    autos.toggle:SetHighlightTexture("Interface\\Buttons\\UI-PlusButton-Hilight", "ADD")
+    autos.label = autos:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    autos.label:SetPoint("LEFT", autos.toggle, "RIGHT", 4, 0)
+    autos.label:SetText(TEXT.autos)
+    local function FlipAutos() W.Autos(not frame.autosOpen) end
+    autos:SetScript("OnClick", FlipAutos)
+    autos.toggle:SetScript("OnClick", FlipAutos)
+    frame.autos = autos
+    local held = CreateFrame("Frame", nil, frame)
+    held:SetPoint("TOPLEFT", autos, "BOTTOMLEFT", SET_IN, -GAP)
+    held:SetSize(row, 1)
+    held:Hide()
+    frame.autosHeld = held
+    frame.auto = held:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    frame.auto:SetPoint("TOPLEFT", held, "TOPLEFT")
     frame.auto:SetWidth(row)
     frame.auto:SetJustifyH("LEFT")
     frame.auto:SetText(TEXT.auto)
-    -- the flyouts that fill themselves, as on their settings page: picked up by a drag or a click
-    frame.icons = {}
-    for i, kind in ipairs(shown) do
-        local button = ns.AutoUI.Icon(kind, optional)
-        if i == 1 then
-            button:SetPoint("TOPLEFT", frame.auto, "BOTTOMLEFT", GAP, -GAP)
-        else
-            button:SetPoint("LEFT", frame.icons[i - 1], "LEFT", (cells[i - 1] + cells[i]) / 2, 0)
+    -- All of them, in lines no wider than the window and in columns: every place one width, as wide as the longest
+    -- word of a name asks and the icons' step at least. A name of more words than fit takes two lines.
+    local all = Auto.Shown()
+    local small = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    small:Hide()
+    local place = step
+    for _, kind in ipairs(all) do
+        for word in kind.name:gmatch("%S+") do
+            small:SetText(word)
+            place = math.max(place, (small:GetStringWidth() or 0) + GAP)
         end
+    end
+    local across = math.max(1, math.floor(row / place))
+    local lineTall = Art.ICON + NAME_H * 2 + GAP
+    frame.icons = {}
+    for i, kind in ipairs(all) do
+        local column, line = (i - 1) % across, math.floor((i - 1) / across)
+        local button = ns.AutoUI.Icon(kind, held)
+        button:SetPoint("TOPLEFT", frame.auto, "BOTTOMLEFT", column * place + (place - Art.ICON) / 2,
+            -GAP - line * lineTall)
+        button.label:SetWidth(place)
+        button.label:SetJustifyH("CENTER")
+        if button.label.SetWordWrap then button.label:SetWordWrap(true) end
+        if button.label.SetMaxLines then button.label:SetMaxLines(2) end
         frame.icons[i] = button
     end
-    -- under the row, that one's own can be made in the settings (the Your Flyouts page, Make Your Own)
-    frame.own = optional:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    frame.own:SetPoint("TOPLEFT", frame.icons[1], "BOTTOMLEFT", -GAP, -(NAME_H + GAP / 2))
+    frame.autoLines, frame.autoLineTall, frame.autoAcross = math.ceil(#all / across), lineTall, across
+    -- under them, that one's own can be made in the settings (the Automatic Flyouts page, Make Your Own)
+    frame.own = held:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    frame.own:SetPoint("TOPLEFT", frame.auto, "BOTTOMLEFT", 0, -GAP - frame.autoLines * lineTall)
     frame.own:SetWidth(row)
     frame.own:SetJustifyH("LEFT")
     frame.own:SetText(TEXT.own)
@@ -348,7 +410,7 @@ local function Build()
     -- at the end of what it opens: these and more can be changed any time, and the way to the settings, in the
     -- game's own words
     frame.more = optional:CreateFontString(nil, "ARTWORK", "GameFontDisable")
-    frame.more:SetPoint("TOPLEFT", frame.own, "BOTTOMLEFT", 0, -GAP)
+    frame.more:SetPoint("TOPLEFT", frame.last, "BOTTOMLEFT", 4, -GAP)
     frame.more:SetWidth(row)
     frame.more:SetJustifyH("LEFT")
     frame.more:SetText(TEXT.more:format(GAMEMENU_OPTIONS or "Options", ADDONS or "AddOns"))
@@ -370,13 +432,16 @@ local function Fit()
         + (frame.other:GetHeight() or 0) + (frame.keep:GetHeight() or 0) + (frame.waitOn:GetHeight() or 0)
         + (frame.wait:IsShown() and frame.wait:GetHeight() or 0)
         + GAP + Tall(frame.buttonsHead) + GAP / 4 + (frame.last:GetHeight() or 0)
-        + GAP + Tall(frame.presetsHead) + GAP / 2 + Tall(frame.auto) + GAP + Art.ICON + NAME_H
-        + GAP / 2 + Tall(frame.own)
         + GAP + Tall(frame.more)
     frame.optional:SetHeight(holds)
     local scroll = frame.view.scroll
     if scroll and scroll.UpdateScrollChildRect then scroll:UpdateScrollChildRect() end
     if frame.setupOpen then height = height + GAP + VIEW_H end
+    -- the second heading under it, and its flyouts while it is open
+    local autosTall = Tall(frame.auto) + GAP + frame.autoLines * frame.autoLineTall + Tall(frame.own)
+    frame.autosHeld:SetHeight(autosTall)
+    height = height + GAP + TOGGLE
+    if frame.autosOpen then height = height + GAP + autosTall end
     height = height + GAP + OKAY_H + FOOT
     frame:SetSize(frame.wide + EDGE * 2, height)
 end
@@ -385,12 +450,9 @@ W.TOGGLE_ART = { open = "common-button-dropdown-open", closed = "common-button-d
     openDown = "common-button-dropdown-openpressed", closedDown = "common-button-dropdown-closedpressed" }
 W.TOGGLE_FILE = { open = "Interface\\Buttons\\UI-MinusButton-Up", closed = "Interface\\Buttons\\UI-PlusButton-Up",
     openDown = "Interface\\Buttons\\UI-MinusButton-Down", closedDown = "Interface\\Buttons\\UI-PlusButton-Down" }
--- "Optional setup" opened or shut: its toggle as the game's settings list draws its own, and the window refit
-function W.Setup(open)
-    if not frame then return end
-    frame.setupOpen = open and true or false
-    local toggle = frame.setup.toggle
-    -- The settings list's toggle art; clients without it (TBC Anniversary) get the template's plus and minus.
+-- A heading's toggle, open or shut, as the game's settings list draws its own; clients without that art (TBC
+-- Anniversary) get the template's plus and minus.
+local function Toggled(toggle, open)
     if Art.Known(W.TOGGLE_ART.closed) then
         toggle:SetNormalTexture(open and W.TOGGLE_ART.open or W.TOGGLE_ART.closed)
         toggle:SetPushedTexture(open and W.TOGGLE_ART.openDown or W.TOGGLE_ART.closedDown)
@@ -398,8 +460,34 @@ function W.Setup(open)
         toggle:SetNormalTexture(open and W.TOGGLE_FILE.open or W.TOGGLE_FILE.closed)
         toggle:SetPushedTexture(open and W.TOGGLE_FILE.openDown or W.TOGGLE_FILE.closedDown)
     end
+end
+-- The two headings as they are: one open at a time, the second under what the first opens, and the window refit.
+local function Headings()
+    Toggled(frame.setup.toggle, frame.setupOpen)
+    Toggled(frame.autos.toggle, frame.autosOpen)
     frame.view:SetShown(frame.setupOpen)
+    frame.autosHeld:SetShown(frame.autosOpen)
+    frame.autos:ClearAllPoints()
+    if frame.setupOpen then
+        frame.autos:SetPoint("TOPLEFT", frame.view, "BOTTOMLEFT", -SET_IN, -GAP)
+    else
+        frame.autos:SetPoint("TOPLEFT", frame.setup, "BOTTOMLEFT", 0, -GAP)
+    end
     Fit()
+end
+-- "Optional setup" opened or shut
+function W.Setup(open)
+    if not frame then return end
+    frame.setupOpen = open and true or false
+    if frame.setupOpen then frame.autosOpen = false end
+    Headings()
+end
+-- "Automatic flyouts" opened or shut
+function W.Autos(open)
+    if not frame then return end
+    frame.autosOpen = open and true or false
+    if frame.autosOpen then frame.setupOpen = false end
+    Headings()
 end
 
 function W.Owed() return FallensFlyoutsDB ~= nil and FallensFlyoutsDB.welcome == OWED end
@@ -424,11 +512,20 @@ function W.Sync()
     local icon, each = WindowWords()
     frame.icon:SetText(icon)
     frame.each:SetText(each)
-    -- what its keybind and each click do: each drop down as the setting is now, and its reset button
-    ns.Arrange.RowWords(frame.clickLabels)
+    -- What its keybind and each click do, on a flyout's button and on an ability inside one: each drop down as the
+    -- setting is now, and its reset button; the two columns' headings say which key the rows are for.
+    local A, AT = ns.Arrange, ns.Arrange.TEXT
+    local with = A.Mod() and ns.Icon.TEXT.mods[A.Mod()]
+    frame.colButton:SetText(with and AT.colHeld:format(AT.colButton, with) or AT.colButton)
+    frame.colInner:SetText(with and AT.colHeld:format(AT.colInner, with) or AT.colInner)
     frame.style:GenerateMenu()
     for _, drop in pairs(frame.clicks) do drop:GenerateMenu() end
-    ns.Arrange.ResetsOf(frame.resets)
+    for inner, drop in pairs(frame.inner) do
+        drop:SetEnabled(A.InnerKey(inner) ~= nil)
+        drop:GenerateMenu()
+    end
+    A.ResetsOf(frame.resets)
+    A.ResetsOf(frame.innerResets)
     frame.last:SetChecked(F.ShowLast())
     frame.hover:SetChecked(F.Hover() and true or false)
     frame.away:SetChecked(F.Away())
@@ -467,6 +564,7 @@ function W.Show()
     if not frame:IsShown() then
         frame:ClearAllPoints()
         frame:SetPoint("TOP", UIParent, "TOP", 0, -FROM_TOP)
+        frame.autosOpen = false
         W.Setup(false)
     else
         Fit()
