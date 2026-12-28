@@ -2150,6 +2150,22 @@ C_AddOns = {
 }
 function GetBuildInfo() return "12.0.0", "70009", "Nov 1 2026", 16001 end
 function UnitClass() return char.class, char.class end
+RAID_CLASS_COLORS = setmetatable({ MAGE = { r = 0.25, g = 0.78, b = 0.92 }, PRIEST = { r = 1, g = 1, b = 1 },
+    DRUID = { r = 1, g = 0.49, b = 0.04 }, HUNTER = { r = 0.67, g = 0.83, b = 0.45 } },
+    { __index = function() return { r = 0.78, g = 0.61, b = 0.43 } end })
+-- The game's color window: what it was last opened with (`info`), how often (`shows`), and the color and opacity a
+-- test sets on it before it runs a callback. Opened, it sends the color before its opacity is set, as the client's
+-- does; W.overPicker: the mouse is on it.
+ColorPickerFrame = { Content = {}, shows = 0, a = 1 }
+function ColorPickerFrame:SetupColorPickerAndShow(info)
+    self.info, self.shown, self.shows = info, true, self.shows + 1
+    self.r, self.g, self.b = info.r, info.g, info.b
+    if info.swatchFunc then info.swatchFunc() end
+    self.a = info.opacity
+end
+function ColorPickerFrame:GetColorRGB() return self.r, self.g, self.b end
+function ColorPickerFrame:GetColorAlpha() return self.a end
+function ColorPickerFrame:IsMouseOver() return W.overPicker == true end
 -- W.side: the player's side; W.gameFlyouts: the game's own flyouts of spells, id to { name, spells };
 -- W.knownSpells: the spells this character knows
 function UnitFactionGroup() return W.side or "Alliance", W.side or "Alliance" end

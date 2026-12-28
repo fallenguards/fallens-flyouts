@@ -5983,6 +5983,7 @@ function F.Apply()
         return false
     end
     pending, F.late = nil, nil
+    F.RingTell()
     -- the macro list is read afresh for every laying out
     Macros.Changed()
     Build()
@@ -7729,10 +7730,11 @@ function F.SetStyle(style)
     F.Apply()
     return true
 end
--- Ring look (a radial flyout, or one around its button in gamepad mode): "forever" round plate, "gamepad" the
--- game's gamepad wheel, "classic" bar frames on a gold-rimmed plate, "none" icons alone. "Round background behind
--- it" turned off (padBare) reads as "none".
-F.RINGS = { "forever", "gamepad", "classic", "none" }
+-- Ring look (a radial flyout, or one around its button in gamepad mode): "forever" round plate, "flyout" the
+-- colors of a flyout that opens in a row, "dark" a black plate, "class" a rim in the class color, "gamepad" the
+-- game's gamepad wheel, "classic" bar frames on a gold-rimmed plate, "custom" the player's colors (F.RingColor),
+-- "none" icons alone. "Round background behind it" turned off (padBare) reads as "none".
+F.RINGS = { "forever", "flyout", "dark", "class", "gamepad", "classic", "custom", "none" }
 function F.Ring(flyout)
     local own = F.Own(flyout, "ring")
     if own ~= nil then return own end
@@ -7964,6 +7966,40 @@ function F.SetBackAlpha(alpha)
 end
 -- the size at which a flyout's icons are as large as its bar button's own icon
 function F.BarSize() return Art.BUTTON / Art.ICON end
+-- The custom look's colors, fill and rim (`part`), each r, g, b and opacity: the profile's `ringColors`, begun
+-- as the look that "custom" was picked over.
+function F.RingColor(part)
+    local data = P.Data()
+    local kept = data and data.ringColors and data.ringColors[part]
+    local color = kept or Art.PLATES.forever[part]
+    return color[1], color[2], color[3], color[4]
+end
+-- the custom colors told to the art, with the rim's width of the look they began as
+function F.RingTell()
+    for _, part in ipairs({ "fill", "rim" }) do Art.SetCustom(part, F.RingColor(part)) end
+    local data = P.Data()
+    Art.PLATES.custom.w = data and data.ringColors and data.ringColors.w or Art.RIM_W
+end
+-- every plate in the custom look drawn again as it stands
+function F.RingPaint()
+    F.RingTell()
+    for f = 1, used do
+        local unit = units[f]
+        if unit.flyout and unit.plate and unit.look == "custom" then Art.Relook(unit.plate) end
+    end
+end
+function F.SetRingColor(part, r, g, b, alpha)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data or not Art.PLATES.custom[part] then return false end
+    local function Within(value, fallback) return math.max(0, math.min(1, tonumber(value) or fallback)) end
+    local colors = data.ringColors or { w = Art.RIM_W }
+    for _, each in ipairs({ "fill", "rim" }) do colors[each] = colors[each] or { F.RingColor(each) } end
+    colors[part] = { Within(r, 0), Within(g, 0), Within(b, 0), Within(alpha, 1) }
+    data.ringColors = colors
+    F.RingPaint()
+    return true
+end
 function F.SetRing(ring)
     if InCombatLockdown() then return false, TEXT.fight end
     local data = P.Data()
@@ -7971,6 +8007,11 @@ function F.SetRing(ring)
     -- (taken away, the look it had is kept for F.SetPlate to give back)
     local had = F.Ring()
     if ring ~= "none" then data.ringWas = nil elseif had ~= "none" then data.ringWas = had end
+    if ring == "custom" and not data.ringColors then
+        local from = Art.Plate(had)
+        data.ringColors = { fill = { from.fill[1], from.fill[2], from.fill[3], from.fill[4] },
+            rim = { from.rim[1], from.rim[2], from.rim[3], from.rim[4] }, w = from.w }
+    end
     data.ring = ring ~= "forever" and ring or nil
     data.padBare = nil
     local was = open

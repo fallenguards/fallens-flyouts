@@ -1,6 +1,7 @@
 local _, ns = ...
 -- luacheck: read globals CreateFrame GameTooltip GetBindingText Settings C_Timer StaticPopup_Show InCombatLockdown
--- luacheck: read globals CANCEL ALT_KEY CTRL_KEY SHIFT_KEY NONE_KEY NONE
+-- luacheck: read globals CANCEL ALT_KEY CTRL_KEY SHIFT_KEY NONE_KEY NONE ColorPickerFrame OpacitySliderFrame
+-- luacheck: read globals IsMouseButtonDown
 -- luacheck: globals StaticPopupDialogs
 
 -- Flyout settings: General and Flyout keybindings on the addon's page; controller-only ones on Controller.
@@ -41,6 +42,10 @@ local TEXT = {
     colHeld = "%s, %s held",
     styleHead = "Flyout style",
     percentOf = "%d%%",
+    -- the Custom ring style's colors as a list, where the game's color window is not opened (gamepad mode)
+    colors = { "Black", "Dark gray", "Gray", "White", "Gold", "Bronze", "Red", "Orange", "Green", "Teal", "Blue",
+        "Purple" },
+    opacityOf = "Opacity %d%%",
     -- a ring opened by its key closes as the key is let go (F.RingShut); every flyout's style a Radial one only
     ringShut = "Close a ring when its key is let go",
     ringShutNot = "Only while \"Keybind action\" is \"Opens the flyout\".",
@@ -1374,7 +1379,7 @@ end
 -- how one looks (LOOK_ROWS): a ring's look, radius, center icon and mark, or the arrow of one opening in a row, by
 -- every flyout's style alone (a flyout's own Radial style has its rows in its window). Each row only where it has a
 -- use; the style's heading not with its row away. One live picture stands right of the look rows.
-local STYLE_ROWS, LOOK_ROWS = { "style" }, { "ring", "spread", "hub", "indicator", "ringMark" }
+local STYLE_ROWS, LOOK_ROWS = { "style" }, { "ring", "ringColors", "spread", "hub", "indicator", "ringMark" }
 local stylePage
 -- the picture: a sample bar button; always the bag icon, so only the settings change in it
 local SAMPLE_ICON = "Interface\\Icons\\INV_Misc_Bag_10"
@@ -1619,6 +1624,108 @@ local function SpreadMoved(part, value)
         if mine == spreadAsked and not InCombatLockdown() then F.Apply() end
     end)
 end
+-- The Custom ring style's colors (F.RingColor): a swatch each for the background and the border. A click opens the
+-- game's color window; in gamepad mode a list of the addon's own, as that window opened by an addon there takes the
+-- controller's keys the way the game's menus do (ColorPickerFrame.lua, OnShow).
+local SWATCH, SWATCH_EDGE = 16, 1
+local COLORS = { { 0, 0, 0 }, { 0.2, 0.2, 0.2 }, { 0.5, 0.5, 0.5 }, { 1, 1, 1 }, { 1, 0.82, 0 }, { 0.43, 0.36, 0.28 },
+    { 0.8, 0.1, 0.1 }, { 1, 0.5, 0 }, { 0.1, 0.7, 0.2 }, { 0, 0.6, 0.6 }, { 0.1, 0.4, 0.9 }, { 0.6, 0.2, 0.8 } }
+local OPACITIES = { 1, 0.75, 0.5, 0.25, 0 }
+function A.SwatchesSync(pair)
+    for _, part in ipairs({ "fill", "rim" }) do
+        local r, g, b = F.RingColor(part)
+        pair[part].color:SetColorTexture(r, g, b)
+    end
+end
+local colorWarned
+local function SetColor(part, r, g, b, alpha)
+    local ok, why = F.SetRingColor(part, r, g, b, alpha)
+    -- (the color window sends every step of a drag: said once)
+    if not ok and why and colorWarned ~= why then ns.Warn(why) end
+    colorWarned = not ok and why or nil
+    local row = stylePage and stylePage.styleRows and stylePage.styleRows.ringColors
+    if row then A.SwatchesSync(row.drop) end
+    return ok
+end
+local function ColorRows(part)
+    local function Near(a, b) return math.abs(a - b) < 0.01 end
+    local r, g, b, alpha = F.RingColor(part)
+    local rows = {}
+    for i, color in ipairs(COLORS) do
+        rows[#rows + 1] = { text = TEXT.colors[i], kind = "radio",
+            on = Near(r, color[1]) and Near(g, color[2]) and Near(b, color[3]),
+            pick = function()
+                local _, _, _, now = F.RingColor(part)
+                SetColor(part, color[1], color[2], color[3], now)
+            end }
+    end
+    rows[#rows + 1] = { kind = "line" }
+    for _, share in ipairs(OPACITIES) do
+        rows[#rows + 1] = { text = TEXT.opacityOf:format(share * 100), kind = "radio", on = Near(alpha, share),
+            pick = function()
+                local nr, ng, nb = F.RingColor(part)
+                SetColor(part, nr, ng, nb, share)
+            end }
+    end
+    return rows
+end
+function A.PickColor(part, owner)
+    if ns.List.Pad() then return ns.List.Open(owner, function() return ColorRows(part) end) end
+    local picker = ColorPickerFrame
+    if not (picker and picker.SetupColorPickerAndShow) then return end
+    local r, g, b, alpha = F.RingColor(part)
+    -- (the Classic clients' window has a slider of how see-through, the others' of how opaque)
+    local inverse = picker.Content == nil and OpacitySliderFrame ~= nil
+    local ready = false
+    local function Take()
+        -- (the window sends the color while it is set up, before its opacity is)
+        if not ready then return end
+        local nr, ng, nb = picker:GetColorRGB()
+        local now = picker:GetColorAlpha()
+        if inverse then now = 1 - now end
+        SetColor(part, nr, ng, nb, now)
+    end
+    picker:SetupColorPickerAndShow({
+        r = r, g = g, b = b, hasOpacity = true, opacity = inverse and 1 - alpha or alpha,
+        swatchFunc = Take, opacityFunc = Take,
+        -- (the window takes any click outside it for a cancel: that click keeps the pick)
+        cancelFunc = function()
+            if IsMouseButtonDown() and not picker:IsMouseOver() then return end
+            SetColor(part, r, g, b, alpha)
+        end,
+    })
+    ready = true
+end
+local function Swatch(pair, part)
+    local IT = ns.Icon.TEXT
+    local button = CreateFrame("Button", nil, pair)
+    button.part = part
+    button.edge = button:CreateTexture(nil, "BACKGROUND")
+    button.edge:SetSize(SWATCH, SWATCH)
+    button.edge:SetPoint("LEFT")
+    button.edge:SetColorTexture(1, 1, 1)
+    button.color = button:CreateTexture(nil, "ARTWORK")
+    button.color:SetPoint("TOPLEFT", button.edge, "TOPLEFT", SWATCH_EDGE, -SWATCH_EDGE)
+    button.color:SetPoint("BOTTOMRIGHT", button.edge, "BOTTOMRIGHT", -SWATCH_EDGE, SWATCH_EDGE)
+    button.words = button:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    button.words:SetPoint("LEFT", button.edge, "RIGHT", GAP / 2, 0)
+    button.words:SetText(IT.ringParts[part])
+    button:SetSize(SWATCH + GAP / 2 + (button.words:GetStringWidth() or 0), LINE)
+    button:SetScript("OnClick", function(self) A.PickColor(self.part, self) end)
+    button.tipKey, button.tipTitle = "ringColors", IT.ringColorsName
+    button:SetScript("OnEnter", ShowTip)
+    button:SetScript("OnLeave", HideTip)
+    return button
+end
+function A.Swatches(on)
+    local pair = CreateFrame("Frame", nil, on)
+    pair:SetSize(A.DropW(), LINE)
+    pair.fill = Swatch(pair, "fill")
+    pair.fill:SetPoint("LEFT")
+    pair.rim = Swatch(pair, "rim")
+    pair.rim:SetPoint("LEFT", pair.fill, "RIGHT", GAP * 2, 0)
+    return pair
+end
 -- the rows of a part (its keys), each its words, its drop down (or slider) and the words' own tip, into `rows`
 local function MakeRows(part, on, keys, rows)
     local IT = ns.Icon.TEXT
@@ -1636,6 +1743,8 @@ local function MakeRows(part, on, keys, rows)
             drop:SetWidth(A.DropW())
             drop.reset = A.ResetButton(on, "spread")
             drop.reset:SetPoint("LEFT", drop.RightText or drop, "RIGHT", GAP, 0)
+        elseif key == "ringColors" then
+            drop = A.Swatches(on)
         else
             drop = ns.List.Drop(on)
             drop:SetWidth(A.DropW())
@@ -1736,6 +1845,8 @@ local function LayPart(part, shows)
                 row.drop:SetValue(F.RingSpread() * 100)
                 part.syncing = nil
                 A.ResetsOf({ spread = row.drop.reset })
+            elseif key == "ringColors" then
+                A.SwatchesSync(row.drop)
             else
                 row.drop:GenerateMenu()
             end
@@ -1758,6 +1869,13 @@ local function LayPart(part, shows)
 end
 -- the bars of gamepad mode are the ones in use
 function A.PadBars() return ns.Welcome ~= nil and ns.Welcome.PadMode ~= nil and ns.Welcome.PadMode() == true end
+-- some flyout on the bars has the Custom ring style as its own
+local function OwnCustom()
+    for _, flyout in ipairs(Flyouts()) do
+        if F.Own(flyout, "ring") == "custom" then return true end
+    end
+    return false
+end
 function A.StyleRefresh()
     A.WaysRefresh()
     local page = stylePage
@@ -1767,6 +1885,8 @@ function A.StyleRefresh()
     local shows = {
         style = not pad,
         ring = radial,
+        -- (its colors are also those of a flyout whose own ring style is Custom)
+        ringColors = F.Back() and ((radial and F.Ring() == "custom") or OwnCustom()),
         spread = not pad and F.Style() ~= "standard",
         -- (not where a ring's middle is its bar button: around it with nothing over it)
         hub = not pad and F.Style() ~= "standard" and not F.HubIsButton(),

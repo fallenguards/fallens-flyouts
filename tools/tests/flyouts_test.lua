@@ -21675,10 +21675,15 @@ do
         .. "button's icon over the plate at its middle, the ring's look offered, nothing moved in a fight"):format(at(1)))
     -- the ring's looks
     local ring = part.rows.ring.drop
-    ring.rows[4].pick()
-    flyout, unit = F.At("ActionButton9")
+    local function look(name)
+        for i, key in ipairs(F.RINGS) do
+            if key == name then ring.rows[i].pick() end
+        end
+        flyout, unit = F.At("ActionButton9")
+    end
+    look("none")
     local none = F.Ring() == "none" and not unit.plate.rim.shown and not unit.plate.fill.shown and not unit.hub.shown
-    ring.rows[2].pick()
+    look("gamepad")
     flyout, unit = F.At("ActionButton9")
     local one = entry(unit.index, 1)
     -- A ring's gamepad wheel has a section for each icon: a spoke between each two, the rim round them, the plate seen
@@ -21708,17 +21713,193 @@ do
     for _, line in ipairs(unit.plate.lines) do wheel = wheel and not (line.band.shown and gold(line)) end
     check(wheel, ("a ring of %d in the gamepad look: a wheel of as many sections, a spoke between each two icons (%d), "
         .. "the rim round them, the section of the icon the mouse is on lit gold and no other"):format(count, #spokes))
-    ring.rows[3].pick()
-    flyout, unit = F.At("ActionButton9")
+    look("classic")
     local classic = F.Ring() == "classic" and unit.plate.rim.shown and one:GetNormalTexture().texture
         == "Interface\\Buttons\\UI-Quickslot2" and one.classicLook == true
-    ring.rows[1].pick()
-    flyout, unit = F.At("ActionButton9")
+    look("forever")
     local back = F.Ring() == "forever" and one.classicLook == false and one:GetNormalTexture().atlas == Art.NAMES.frame
     check(none and wheel and classic and back, ("Ring style: No background shows the icons alone; Gamepad the game's "
         .. "own wheel, lit behind the icon the mouse is on; Classic the classic bar's frames on a gold-rimmed plate; "
         .. "Forever the round plate and the flyout's own frames again (%s %s %s %s)"):format(tostring(none),
         tostring(wheel), tostring(classic), tostring(back)))
+    -- The looks in the colors of other parts of the game: a flyout that opens in a row, a black plate, the class.
+    -- (in a function of their own: the chunk has no locals to spare)
+    ;(function()
+    local function near(a, b) return math.abs((a or -1) - b) < 0.001 end
+    local function colored(texture, color)
+        return near(texture.color[1], color[1]) and near(texture.color[2], color[2]) and near(texture.color[3], color[3])
+    end
+    -- (a rim drawn as a line: every piece of it the soft line, in the rim's color; `shaded`: the dark band inside)
+    local function lined(color, shaded)
+        local pieces, bands = 0, 0
+        for _, line in ipairs(unit.plate.lines) do
+            if line.core.shown and line.core.texture == Art.LINE_FILE and colored(line.core, color) then
+                pieces = pieces + 1
+            end
+            if line.band.shown then bands = bands + 1 end
+        end
+        -- (the dark band inside it is one soft ring, never pieces)
+        local ring = unit.plate.shade
+        local shade = (shaded and ring.shown and ring.texture == Art.SHADE_FILE) or (not shaded and not ring.shown)
+        return pieces == 72 and bands == 0 and shade and not unit.plate.rim.shown
+    end
+    local function whole(look)
+        local plate = Art.PLATES[look]
+        local wide = unit.plate.rim.w - unit.plate.fill.w
+        return unit.plate.rim.shown and unit.plate.fill.shown and colored(unit.plate.rim, plate.rim)
+            and colored(unit.plate.fill, plate.fill) and near(wide, 2 * plate.w) and near(unit.plate.fill.alpha, 1)
+    end
+    look("flyout")
+    local strip = Art.PLATES.flyout
+    local asStrip = F.Ring() == "flyout" and ring.Text.text == "Standard flyout" and lined(strip.rim, true)
+        and unit.plate.fill.shown and colored(unit.plate.fill, { 0, 0, 0 }) and near(unit.plate.fill.alpha, strip.fill[4])
+        and strip.fill[4] < 1 and near(strip.rim[1], 0.34)
+    -- (the flyout background's opacity is over the look's own)
+    F.SetBackAlpha(0.5)
+    local faded = near(unit.plate.fill.alpha, strip.fill[4] * 0.5) and near(unit.plate.lines[1].core.alpha, 0.5)
+        and near(unit.plate.shade.alpha, strip.shade * 0.5)
+    F.SetBackAlpha(1)
+    faded = faded and near(unit.plate.fill.alpha, strip.fill[4]) and near(unit.plate.lines[1].core.alpha, 1)
+    look("dark")
+    local dark = F.Ring() == "dark" and whole("dark") and near(Art.PLATES.dark.w, 1.5)
+    look("class")
+    local mine = RAID_CLASS_COLORS[select(2, UnitClass("player"))]
+    local class = F.Ring() == "class" and whole("class") and colored(unit.plate.rim, { mine.r, mine.g, mine.b })
+        and not near(mine.r, mine.g)
+    check(asStrip and faded and dark and class and not part.rows.ringColors.drop:IsShown(),
+        ("Ring style: Standard flyout is the see-through black and thin gray border of a flyout that opens in a row, "
+        .. "its rim a smooth line; Dark a black plate with that border; Class color a rim in the character's class "
+        .. "color; the background's opacity is over each (%s %s %s %s)"):format(tostring(asStrip), tostring(faded),
+        tostring(dark), tostring(class)))
+    -- Custom: begun as the look it was picked over, its two colors each a swatch that opens the game's color window
+    look("dark")
+    look("custom")
+    local colors = part.rows.ringColors.drop
+    local data = NS.Profiles.Data()
+    local begun = F.Ring() == "custom" and colors:IsShown() and whole("dark") and data.ringColors ~= nil
+        and near(data.ringColors.rim[1], 0.34) and colors.fill.words.text == "Background"
+        and colors.rim.words.text == "Border" and near(colors.rim.color.colorTexture[1], 0.34)
+    local picker, shows, laid = ColorPickerFrame, ColorPickerFrame.shows, unit
+    colors.rim.scripts.OnClick(colors.rim)
+    local opened = picker.shows == shows + 1 and near(picker.info.r, 0.34) and picker.info.hasOpacity == true
+        and near(picker.info.opacity, 1) and whole("dark")
+    -- (a color picked in it is on the plate as it stands, with no laying out)
+    picker.r, picker.g, picker.b, picker.a = 0.9, 0.1, 0.2, 1
+    picker.info.swatchFunc()
+    flyout, unit = F.At("ActionButton9")
+    local live = unit == laid and colored(unit.plate.rim, { 0.9, 0.1, 0.2 }) and near(colors.rim.color.colorTexture[1], 0.9)
+        and near(data.ringColors.rim[2], 0.1) and near(select(1, F.RingColor("rim")), 0.9)
+    -- (Cancel puts back what it had; a click outside the window, which the window takes for a cancel, keeps the pick)
+    picker.info.cancelFunc()
+    local undone = colored(unit.plate.rim, { 0.34, 0.34, 0.33 })
+    picker.info.swatchFunc()
+    W.mouseDown, W.overPicker = true, false
+    picker.info.cancelFunc()
+    W.mouseDown = nil
+    local kept = colored(unit.plate.rim, { 0.9, 0.1, 0.2 })
+    -- (a background seen through has its rim as a line; whole again, the disc under it)
+    colors.fill.scripts.OnClick(colors.fill)
+    picker.r, picker.g, picker.b, picker.a = 0.1, 0.2, 0.3, 0.4
+    picker.info.opacityFunc()
+    local through = lined({ 0.9, 0.1, 0.2 }, false) and colored(unit.plate.fill, { 0.1, 0.2, 0.3 })
+        and near(unit.plate.fill.alpha, 0.4)
+    -- (opened again, the window sends the color before its opacity is set: that word changes nothing)
+    picker.a = 1
+    colors.fill.scripts.OnClick(colors.fill)
+    through = through and near(unit.plate.fill.alpha, 0.4) and near(picker.info.opacity, 0.4)
+    picker.a = 1
+    picker.info.opacityFunc()
+    local solid = unit.plate.rim.shown and near(unit.plate.fill.alpha, 1) and not unit.plate.lines[1].core.shown
+    -- (a fight: nothing changes)
+    W.combat = true
+    picker.r = 0.7
+    picker.info.swatchFunc()
+    W.combat = false
+    local held = near(select(1, F.RingColor("fill")), 0.1)
+    check(begun and opened and live and undone and kept and through and solid and held,
+        ("Ring style: Custom begins as the look before it and shows Ring colors, a swatch for the background and one "
+        .. "for the border; a swatch opens the game's color window on its color and opacity, and a pick there is on "
+        .. "the open ring at once; Cancel undoes it and a click outside keeps it; a see-through background has its rim "
+        .. "as a line; none of it in a fight (%s %s %s %s %s %s %s %s)"):format(tostring(begun), tostring(opened),
+        tostring(live), tostring(undone), tostring(kept), tostring(through), tostring(solid), tostring(held)))
+    -- In gamepad mode the game's color window is never opened: a list of the addon's own, of colors and opacities.
+    W.padUI = true
+    shows = picker.shows
+    colors.rim.scripts.OnClick(colors.rim)
+    local list = NS.List.Owner() == colors.rim and picker.shows == shows
+    local named, gold
+    for i = 1, 20 do
+        local row = NS.List.Row(i)
+        if row and row.row and row.row.text == "Gold" then gold = row end
+        if row and row.row and row.row.text == "Opacity 50%" then named = row end
+    end
+    if gold then gold.scripts.OnClick(gold) end
+    local picked = colored(unit.plate.rim, { 1, 0.82, 0 }) and near(select(4, F.RingColor("rim")), 1)
+    colors.rim.scripts.OnClick(colors.rim)
+    for i = 1, 20 do
+        local row = NS.List.Row(i)
+        if row and row.row and row.row.text == "Opacity 50%" then named = row end
+    end
+    if named then named.scripts.OnClick(named) end
+    local half = near(select(4, F.RingColor("rim")), 0.5) and near(select(1, F.RingColor("rim")), 1)
+        and near(unit.plate.rim.alpha, 0.5)
+    NS.List.Close()
+    W.padUI = nil
+    check(list and gold ~= nil and picked and named ~= nil and half,
+        ("in gamepad mode a swatch opens the addon's own list of colors and opacities, never the game's color window "
+        .. "(%s %s %s)"):format(tostring(list), tostring(picked), tostring(half)))
+    -- (another look, and Custom again: its colors as they were left; a flyout's own Custom has them too)
+    look("forever")
+    local back = whole("forever")
+    look("custom")
+    local again = colored(unit.plate.rim, { 1, 0.82, 0 }) and colored(unit.plate.fill, { 0.1, 0.2, 0.3 })
+    look("forever")
+    local away = whole("forever") and not part.rows.ringColors.drop:IsShown()
+    -- (one flyout's own Custom: the profile's colors on it, and Ring colors there for them)
+    flyout.sets = { ring = "custom" }
+    F.Apply()
+    NS.Arrange.Refresh()
+    flyout, unit = F.At("ActionButton9")
+    local own = F.Ring() == "forever" and F.Ring(flyout) == "custom" and colored(unit.plate.rim, { 1, 0.82, 0 })
+        and part.rows.ringColors.drop:IsShown()
+    flyout.sets = nil
+    data.ringColors = nil
+    F.Apply()
+    NS.Arrange.Refresh()
+    flyout, unit = F.At("ActionButton9")
+    check(back and again and away and own and whole("forever") and not part.rows.ringColors.drop:IsShown(),
+        ("another look and back to Custom: its colors are as they were left; Forever again, Ring colors is put away; a "
+        .. "flyout whose own ring style is Custom has those colors, and Ring colors is there for them (%s %s %s %s)")
+        :format(tostring(back), tostring(again), tostring(away), tostring(own)))
+    -- the rim's line is a file of the addon's own: there, and whole
+    local file = io.open("media/line.tga", "rb")
+    local bytes = file and file:read("*a")
+    if file then file:close() end
+    check(bytes ~= nil and #bytes == 82 and Art.LINE_FILE == "Interface\\AddOns\\FallensFlyouts\\media\\line",
+        "the soft line a rim is drawn with is a file in the addon's media folder")
+    -- the dark band inside such a rim is one soft ring, a file too: no piece of a band is drawn, so none overlaps
+    do
+        local ring = io.open("media/ringshade.tga", "rb")
+        local size = ring and ring:seek("end")
+        if ring then ring:close() end
+        local host = CreateFrame("Frame")
+        local disc = Art.Disc(host)
+        Art.LayDisc(disc, host, 80, "flyout")
+        local shade, bands = disc.shade, 0
+        for _, line in ipairs(disc.lines) do
+            if line.band:IsShown() then bands = bands + 1 end
+        end
+        local drawn = shade:IsShown() and shade.texture == Art.SHADE_FILE and shade.w == shade.h
+            and math.abs(shade.w - 2 * (80 - Art.Plate("flyout").w) * 64 / 62) < 0.01 and bands == 0
+        Art.Fade({ first = host, last = host, upright = host, level = host }, disc, 0.5)
+        local faded = math.abs(shade.alpha - 0.5 * Art.Plate("flyout").shade) < 0.001
+        Art.LayDisc(disc, host, 80, "dark")
+        check(size == 18 + 128 * 128 * 4 and Art.SHADE_FILE == "Interface\\AddOns\\FallensFlyouts\\media\\ringshade"
+            and drawn and faded and not shade:IsShown(),
+            "the dark band inside a see-through ring's rim is one soft ring from the media folder, sized to the rim, "
+            .. "faded with the ring, and gone on a ring that is not seen through")
+    end
+    end)()
     -- in the middle of the screen: pinned there, the mouse given longer to come to it from its button
     part.rows.style.drop.rows[4].pick()
     flyout, unit = F.At("ActionButton9")

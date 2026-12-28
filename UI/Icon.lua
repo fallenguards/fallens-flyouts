@@ -219,14 +219,26 @@ local TEXT = {
     indicatorTip = "What marks a bar button that has a flyout: the arrow of one that opens in a row, the four dots "
         .. "of a ring.",
     indicatorAt = "\"Flyout indicator\"",
-    rings = { forever = "Forever", gamepad = "Gamepad", classic = "Classic", none = "No background" },
+    rings = { forever = "Forever", flyout = "Standard flyout", dark = "Dark", class = "Class color",
+        gamepad = "Gamepad", classic = "Classic", custom = "Custom", none = "No background" },
     ringTips = {
         forever = "A ring of icons stands on a dark round plate with a light rim.",
+        flyout = "A ring of icons stands on the see-through dark background and thin gray border of a Standard "
+            .. "flyout.",
+        dark = "A ring of icons stands on a black round plate with a thin gray border.",
+        class = "A ring of icons stands on a black round plate with a rim in your class color.",
+        custom = "A ring of icons stands on a round plate in the colors set beside \"Ring colors\" on the General "
+            .. "page.",
         gamepad = "A ring of icons stands on the game's own gamepad wheel, which lights the icon the mouse is "
             .. "on.",
         classic = "A ring of icons wears the classic action bar's frames, on a dark plate with a gold rim.",
         none = "A ring of icons stands on its own, with nothing behind it.",
     },
+    -- the custom ring style's two colors (F.RingColor), each a swatch that opens the color window
+    ringColors = "Ring colors:",
+    ringColorsName = "Ring colors",
+    ringColorsTip = "The background and border of a ring in the Custom ring style. Each has its own opacity.",
+    ringParts = { fill = "Background", rim = "Border" },
     styleAt = "\"Flyout style\"",
     ringAt = "\"Ring style\"",
     -- Click names for I.WinClick: as an order ("Right-click to...") and as a doing ("by right-clicking...").
@@ -1096,6 +1108,7 @@ function I.ActionTip(key, flyout)
     end
     if key == "style" then return { TEXT.styleTips[F.Style(flyout)] } end
     if key == "ring" then return { TEXT.ringFor, TEXT.ringTips[F.Ring(flyout)] } end
+    if key == "ringColors" then return { TEXT.ringColorsTip } end
     if key == "ringShut" then return { TEXT.ringShutTips[F.RingShut(flyout)] } end
     if key == "ringMark" then return { TEXT.ringMarkTip } end
     if key == "hub" then return { TEXT.hubTip } end

@@ -1,5 +1,5 @@
 local _, ns = ...
--- luacheck: read globals C_Texture SpellFlyout unpack CreateFrame issecretvalue
+-- luacheck: read globals C_Texture SpellFlyout unpack CreateFrame issecretvalue UnitClass RAID_CLASS_COLORS
 
 -- The game's own flyout art: names, sizes and turns.
 local A = {}
@@ -184,16 +184,46 @@ function A.Stretch(strip, frame, way, by)
 end
 
 -- A round plate with a rim, behind icons that stand around a button: two of the game's discs, the
--- rim's a little the larger. Its colors are those of the game's own gamepad bar plate.
-local RIM, PLATE = { 0.62, 0.6, 0.55 }, { 0.09, 0.07, 0.06 }
+-- rim's a little the larger. Each look's rim and fill are a color and how opaque; `w` is the rim's width, `shade`
+-- how dark the band inside the rim is. "forever" has the colors of the game's own gamepad bar plate, "flyout" those
+-- of the game's flyout strip (its border's gray as the strip is tinted, black behind it), "class" the player's
+-- class color on its rim, "custom" the player's own (A.SetCustom).
 A.RIM_W = 2
+A.PLATES = {
+    forever = { rim = { 0.62, 0.6, 0.55, 1 }, fill = { 0.09, 0.07, 0.06, 1 }, w = A.RIM_W },
+    classic = { rim = { 1, 0.82, 0, 1 }, fill = { 0.03, 0.03, 0.03, 1 }, w = A.RIM_W },
+    flyout = { rim = { 0.34, 0.34, 0.33, 1 }, fill = { 0, 0, 0, 0.45 }, w = 1.5, shade = 0.35 },
+    dark = { rim = { 0.34, 0.34, 0.33, 1 }, fill = { 0.03, 0.03, 0.03, 1 }, w = 1.5 },
+    class = { rim = { 1, 1, 1, 1 }, fill = { 0.03, 0.03, 0.03, 1 }, w = A.RIM_W },
+    custom = { rim = { 0.62, 0.6, 0.55, 1 }, fill = { 0.09, 0.07, 0.06, 1 }, w = A.RIM_W },
+}
+local PLATE = A.PLATES.forever.fill
+function A.Plate(look)
+    local plate = A.PLATES[look] or A.PLATES.forever
+    if look == "class" and not plate.read then
+        local _, class = UnitClass("player")
+        local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+        if color then plate.rim[1], plate.rim[2], plate.rim[3], plate.read = color.r, color.g, color.b, true end
+    end
+    return plate
+end
+-- the custom look's fill or rim (`part`)
+function A.SetCustom(part, r, g, b, alpha)
+    local color = A.PLATES.custom[part]
+    color[1], color[2], color[3], color[4] = r, g, b, alpha
+end
+-- a white line with soft edges, half its height: turned, it has no steps
+A.LINE_FILE = "Interface\\AddOns\\FallensFlyouts\\media\\line"
+-- The dark band inside such a rim: one soft ring (media/ringshade.tga: clear in the middle, opaque at its edge, which
+-- stands SHADE_EDGE of the way out to the picture's side). Pieces of a band would darken where they overlap.
+A.SHADE_FILE = "Interface\\AddOns\\FallensFlyouts\\media\\ringshade"
+local SHADE_EDGE = 62 / 64
 -- THE LOOKS OF A RING (F.Ring): each a plate behind the icons, in the colors of a part of the game's own UI.
 -- "forever": the plate above. "classic": a darker plate with the gold rim of the classic UI's frames (its icons wear
 -- the classic bar's own frame, A.EntryLook). "gamepad": the game's own gamepad wheel, the art of its radial menu at the
 -- size that puts its places where the icons stand (the game's wheel has its icons 150 from its middle at the art's own
 -- size, as Regular UI Gamepad lays it), and its lit place behind the icon the mouse is on (A.LitSpot); where the client
 -- has no such art, a dark disc and a gold spot.
-local CLASSIC_RIM, CLASSIC_PLATE = { 1, 0.82, 0 }, { 0.03, 0.03, 0.03 }
 A.WHEEL, A.WHEEL_LIT, A.WHEEL_REACH = "gamepad-radial-menu-wheelbg", "gamepad-radial-menu-selected", 150
 local WHEEL_DARK, LIT_GOLD, LIT_ALPHA, LIT_SIZE = 0.75, { 1, 0.82, 0 }, 0.35, 1.8
 -- A gamepad-look ring has one section per icon, each icon in the middle of its own. The game's wheel art has eight
@@ -210,15 +240,15 @@ function A.Disc(owner)
         fill = owner:CreateTexture(nil, "BACKGROUND", nil, -7),
         wheel = owner:CreateTexture(nil, "BACKGROUND", nil, -6),
         lit = owner:CreateTexture(nil, "BACKGROUND", nil, -5),
+        shade = owner:CreateTexture(nil, "BACKGROUND", nil, -6),
     }
     A.Round(disc.rim)
     A.Round(disc.fill)
-    disc.rim:SetVertexColor(RIM[1], RIM[2], RIM[3])
-    disc.fill:SetVertexColor(PLATE[1], PLATE[2], PLATE[3])
     disc.rim:Hide()
     disc.fill:Hide()
     disc.wheel:Hide()
     disc.lit:Hide()
+    disc.shade:Hide()
     return disc
 end
 -- one line of a drawn wheel: its band and the dark line down its middle
@@ -241,6 +271,8 @@ local function LayLine(disc, n, frame, angle, out, along, radial)
         piece:SetPoint("CENTER", frame, "CENTER", x, y)
         if radial then piece:SetSize(wide, along) else piece:SetSize(along, wide) end
         piece:SetRotation(-angle)
+        piece:SetVertexColor(1, 1, 1)
+        piece.base = nil
         piece:SetAlpha(disc.fade or 1)
         piece:Show()
     end
@@ -271,25 +303,79 @@ local function LayWheel(disc, frame, radius, count, hub)
     end
     disc.segments = count
 end
+-- one soft piece `along` long and `wide` across, its middle `out` from the middle of `frame` at `angle`
+local function Soft(disc, piece, frame, angle, out, along, wide, color, alpha)
+    piece:SetTexture(A.LINE_FILE)
+    piece:SetVertexColor(color[1], color[2], color[3])
+    piece:ClearAllPoints()
+    piece:SetPoint("CENTER", frame, "CENTER", out * math.sin(angle), out * math.cos(angle))
+    piece:SetSize(along, wide * 2)
+    piece:SetRotation(-angle)
+    piece.base = alpha
+    piece:SetAlpha(alpha * (disc.fade or 1))
+    piece:Show()
+end
+-- A plate's rim as a line round it, for a fill that is seen through (a disc under it would show): short pieces
+-- (each line's core), and inside them the look's dark band (one soft ring under the rim)
+local function LayRim(disc, frame, radius, plate)
+    local turn, wide = 2 * math.pi, plate.w
+    local along = 2 * radius * math.sin(math.pi / WHEEL_PIECES) + 1
+    for k = 1, WHEEL_PIECES do
+        local line = Line(disc, k)
+        local angle = turn * (k - 0.5) / WHEEL_PIECES
+        Soft(disc, line.core, frame, angle, radius - wide / 2, along, wide, plate.rim, plate.rim[4])
+        line.band:Hide()
+        line.angle, line.spoke = nil, nil
+    end
+    local shade = disc.shade
+    if plate.shade then
+        -- (its edge at the rim's inner side)
+        local size = 2 * (radius - wide) / SHADE_EDGE
+        shade:SetTexture(A.SHADE_FILE)
+        shade:SetVertexColor(0, 0, 0)
+        shade:ClearAllPoints()
+        shade:SetPoint("CENTER", frame, "CENTER")
+        shade:SetSize(size, size)
+        shade.base = plate.shade
+        shade:SetAlpha(plate.shade * (disc.fade or 1))
+        shade:Show()
+    else
+        shade:Hide()
+    end
+    for k = WHEEL_PIECES + 1, #disc.lines do
+        disc.lines[k].band:Hide()
+        disc.lines[k].core:Hide()
+    end
+end
 -- The plate that far out from the frame's middle, in its look (F.Ring; "forever" if none is said); no radius: none.
 -- `reach`: how far from the middle the icons stand, which the gamepad wheel is sized by. `count`: for a ring of that
 -- many icons in a circle, a gamepad wheel of as many sections; `hub`: how far out the icon at its middle reaches.
 function A.LayDisc(disc, frame, radius, look, reach, count, hub)
     look = look or "forever"
+    local asked = disc.asked or {}
+    asked.frame, asked.radius, asked.look, asked.reach, asked.count, asked.hub = frame, radius, look, reach, count, hub
+    disc.asked = asked
     disc.look = radius ~= nil and look or nil
     local drawn = look == "gamepad" and radius ~= nil and count ~= nil and count > 0
+    local wheel = look == "gamepad" and radius ~= nil and not drawn and A.Known(A.WHEEL)
+    local round = radius ~= nil and not wheel
+    local plate = A.Plate(look)
+    -- (a fill seen through: its rim a line of its own)
+    local lined = round and look ~= "gamepad" and plate.fill[4] < 1
     disc.segments = nil
     if drawn then
         LayWheel(disc, frame, radius, count, hub)
+    elseif lined then
+        LayRim(disc, frame, radius, plate)
     else
         for _, line in ipairs(disc.lines) do
             line.band:Hide()
             line.core:Hide()
         end
     end
-    local wheel = look == "gamepad" and radius ~= nil and not drawn and A.Known(A.WHEEL)
-    local round = radius ~= nil and not wheel
-    disc.rim:SetShown(round and look ~= "gamepad")
+    if not lined then disc.shade:Hide() end
+    disc.lined = lined or nil
+    disc.rim:SetShown(round and look ~= "gamepad" and not lined)
     -- (a drawn wheel's plate: inside its rim)
     if drawn then radius = radius - WHEEL_BAND + A.RIM_W end
     disc.fill:SetShown(round)
@@ -313,18 +399,28 @@ function A.LayDisc(disc, frame, radius, look, reach, count, hub)
         return
     end
     if not round then return end
-    local rim, fill = RIM, PLATE
-    if look == "classic" then rim, fill = CLASSIC_RIM, CLASSIC_PLATE end
+    local rim, fill, inset = plate.rim, plate.fill, plate.w
+    -- (the gamepad look with no wheel art: the dark disc alone, as the game's own wheel has no rim)
+    if look == "gamepad" then fill, inset = PLATE, A.RIM_W end
+    -- (under a rim that is a line, the fill reaches the line's middle)
+    if lined then inset = plate.w / 2 end
     disc.rim:SetVertexColor(rim[1], rim[2], rim[3])
     disc.fill:SetVertexColor(fill[1], fill[2], fill[3])
-    -- (the gamepad look with no wheel art: the dark disc alone, as the game's own wheel has no rim)
-    disc.fillBase = look == "gamepad" and WHEEL_DARK or 1
+    disc.rimBase = rim[4]
+    disc.fillBase = look == "gamepad" and WHEEL_DARK or fill[4]
+    disc.rim:SetAlpha(disc.rimBase * (disc.fade or 1))
     disc.fill:SetAlpha(disc.fillBase * (disc.fade or 1))
-    for piece, r in pairs({ [disc.rim] = radius, [disc.fill] = radius - A.RIM_W }) do
+    for piece, r in pairs({ [disc.rim] = radius, [disc.fill] = radius - inset }) do
         piece:ClearAllPoints()
         piece:SetPoint("CENTER", frame, "CENTER")
         piece:SetSize(2 * r, 2 * r)
     end
+end
+-- a laid plate drawn again as it was asked for, its look's colors having changed
+function A.Relook(disc)
+    local asked = disc.asked
+    if not asked then return end
+    A.LayDisc(disc, asked.frame, asked.radius, asked.look, asked.reach, asked.count, asked.hub)
 end
 -- The gamepad look's lit place behind `icon` (the icon the mouse is on), or put away: the game's own art at the wheel's
 -- scale, else a gold spot
@@ -494,14 +590,16 @@ end
 -- the background behind a flyout's icons, the strip and the plate, this opaque
 function A.Fade(strip, disc, alpha)
     disc.fade = alpha
-    for _, piece in ipairs({ strip.first, strip.last, strip.upright, strip.level, disc.rim, disc.wheel }) do
+    for _, piece in ipairs({ strip.first, strip.last, strip.upright, strip.level, disc.wheel }) do
         piece:SetAlpha(alpha)
     end
+    disc.rim:SetAlpha(alpha * (disc.rimBase or 1))
     disc.fill:SetAlpha(alpha * (disc.fillBase or 1))
     for _, line in ipairs(disc.lines or {}) do
-        line.band:SetAlpha(alpha)
-        line.core:SetAlpha(alpha)
+        line.band:SetAlpha(alpha * (line.band.base or 1))
+        line.core:SetAlpha(alpha * (line.core.base or 1))
     end
+    disc.shade:SetAlpha(alpha * (disc.shade.base or 1))
 end
 
 -- an icon cut to the game's bar button shape
