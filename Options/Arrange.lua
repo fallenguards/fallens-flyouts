@@ -48,6 +48,9 @@ local TEXT = {
     opacityOf = "Opacity %d%%",
     -- a ring opened by its key closes as the key is let go (F.RingShut); every flyout's style a Radial one only
     ringShut = "Close a ring when its key is let go",
+    ringRim = "Show a ring's border",
+    ringRimTip = "The \"Gamepad\" ring style's wheel is one drawing and stays whole.",
+    ringRimNot = "Not for the \"Gamepad\" and \"No background\" ring styles.",
     ringShutNot = "Only while \"Keybind action\" is \"Opens the flyout\".",
     ringNeeds = "Needs \"Show the flyout background\".",
     ringShutTip = "A ring opened by holding its key closes as the key is let go, casting the icon the mouse points "
@@ -767,6 +770,7 @@ function A.Boxes()
     w.pin:SetChecked(F.Pin())
     w.hover:SetChecked(F.Hover() and true or false)
     w.ringShut:SetChecked(F.RingShut())
+    if w.ringRim then w.ringRim:SetChecked(F.RingRim()) end
     -- (nothing to a key that casts rather than opens)
     w.ringShut:SetEnabled(opens)
     w.ringShut.warn = not opens and TEXT.ringShutNot or nil
@@ -1197,6 +1201,11 @@ end
 
 -- the mouse moved onto a flyout's bar button opens the flyout, or only a click and its key do
 -- a ring opened by its key closes as the key is let go, or stays open
+function A.RingRim(on)
+    local ok, why = F.SetRingRim(on and true or false)
+    if not ok and why then ns.Warn(why) end
+    A.Boxes()
+end
 function A.RingShut(on)
     local ok, why = F.SetRingShut(on and true or false)
     if not ok and why then ns.Warn(why) end
@@ -1818,6 +1827,13 @@ function A.BuildLooks(page, scrolled, above)
     page.styleRows = page.styleRows or {}
     local part = { above = above, rows = page.styleRows, labelW = 0, keys = LOOK_ROWS, down = GAP }
     MakeRows(part, on, LOOK_ROWS, part.rows)
+    -- right of "Ring style": whether a ring's background has its border
+    local ringDrop = part.rows.ring.drop
+    W.ringRim = Check(on, TEXT.ringRim, TEXT.ringRimTip, A.RingRim, ringDrop.forward or ringDrop)
+    W.ringRim.words:SetPoint("RIGHT", on, "RIGHT", -EDGE, 0)
+    W.ringRim.words:SetJustifyH("LEFT")
+    -- (out of use it still shows its tip, which says why)
+    if W.ringRim.SetMotionScriptsWhileDisabled then W.ringRim:SetMotionScriptsWhileDisabled(true) end
     part.sample = A.SampleBuild(on)
     page.lookPart, stylePage = part, page
     A.StyleRefresh()
@@ -1908,6 +1924,15 @@ function A.StyleRefresh()
     local part = page.lookPart
     if not part then return end
     local first = LayPart(part, shows)
+    -- the border's box with its row, and of use on a look that has a border of its own
+    local look = F.Ring()
+    W.ringRim:SetShown(part.rows.ring.drop:IsShown())
+    W.ringRim:SetChecked(F.RingRim())
+    local edged = look ~= "gamepad" and look ~= "none"
+    W.ringRim:SetEnabled(edged)
+    W.ringRim.warn = not edged and TEXT.ringRimNot or nil
+    local shade = edged and 1 or 0.5
+    W.ringRim.words:SetTextColor(shade, shade, shade)
     -- the sample button in the indicator's row, at the page's right edge
     A.SampleLay(part.sample, radial, first and part.rows.indicator.drop or nil, nil, nil, part.sample:GetParent())
 end

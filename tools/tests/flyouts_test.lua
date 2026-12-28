@@ -19817,7 +19817,7 @@ do
         .. "Items I have none of: | Spell ranks: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
-        .. "Mouse wheel action: | Flyout style: | Ring style: | "
+        .. "Mouse wheel action: | Flyout style: | Ring style: | Ring border: | "
         .. "On key release: | Ring radius: | Center icon: | Indicator position: | Flyout indicator: | Hints: | Numbered: | "
         .. "Another flyout opens: | Lock:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
@@ -21771,6 +21771,58 @@ do
         .. "its rim a smooth line; Dark a black plate with that border; Class color a rim in the character's class "
         .. "color; the background's opacity is over each (%s %s %s %s)"):format(tostring(asStrip), tostring(faded),
         tostring(dark), tostring(class)))
+    -- "Show a ring's border", right of "Ring style": unticked, a look is its background alone, seen through or not;
+    -- one flyout's own word stands over it; the Gamepad wheel and no background have no use for it; ticked, as before
+    do
+        local box = NS.ProfileUI.panel.arrange.ringRim
+        local function bare()
+            local pieces = 0
+            for _, line in ipairs(unit.plate.lines) do
+                if line.core.shown then pieces = pieces + 1 end
+            end
+            return pieces == 0 and not unit.plate.rim.shown and not unit.plate.shade.shown and unit.plate.fill.shown
+        end
+        look("flyout")
+        local drop = part.rows.ring.drop
+        local stands = box:IsShown() and box:GetChecked() and box:IsEnabled() and box.words.text == "Show a ring's border"
+            and box.point[1] == "LEFT" and box.point[2] == (drop.forward or drop) and box.point[3] == "RIGHT"
+            and F.RingRim() and lined(strip.rim, true)
+        box.checked = false
+        box.scripts.OnClick(box)
+        flyout, unit = F.At("ActionButton9")
+        local through = not F.RingRim() and NS.Profiles.Data().ringBare == true and bare()
+            and near(unit.plate.fill.alpha, strip.fill[4])
+        look("dark")
+        local solid = bare() and near(unit.plate.fill.alpha, 1)
+        F.SetSets(flyout, { ringRim = true })
+        flyout, unit = F.At("ActionButton9")
+        local own = F.RingRim(flyout) and not F.RingRim() and whole("dark")
+        F.SetSets(flyout, { ringRim = F.DEFAULT })
+        flyout, unit = F.At("ActionButton9")
+        own = own and bare()
+        look("gamepad")
+        local rim = 0
+        for _, line in ipairs(unit.plate.lines) do
+            if line.band.shown and not line.spoke then rim = rim + 1 end
+        end
+        local why = NS.Arrange.TEXT.ringRimNot
+        local wheel = not box:IsEnabled() and rim == 72 and box.warn == why
+        look("none")
+        wheel = wheel and not box:IsEnabled() and not unit.plate.fill.shown and box.warn == why
+        look("dark")
+        box.checked = true
+        box.scripts.OnClick(box)
+        flyout, unit = F.At("ActionButton9")
+        local again = box:IsEnabled() and box.warn == nil and F.RingRim() and NS.Profiles.Data().ringBare == nil
+            and whole("dark")
+        look("class")
+        check(stands and through and solid and own and wheel and again,
+            ("\"Show a ring's border\" stands right of \"Ring style\", ticked as shipped; unticked, a ring is its "
+            .. "background alone, seen through or not; one flyout's own \"Ring border\" stands over it; it is out of "
+            .. "use for the Gamepad wheel and no background and says so; ticked again, the border is back (%s %s %s %s %s %s)")
+            :format(tostring(stands), tostring(through), tostring(solid), tostring(own), tostring(wheel),
+            tostring(again)))
+    end
     -- Custom: begun as the look it was picked over, its two colors each a swatch that opens the game's color window
     look("dark")
     look("custom")
@@ -21877,6 +21929,40 @@ do
     if file then file:close() end
     check(bytes ~= nil and #bytes == 82 and Art.LINE_FILE == "Interface\\AddOns\\FallensFlyouts\\media\\line",
         "the soft line a rim is drawn with is a file in the addon's media folder")
+    -- A ring's background without its border: the fill alone, in a look that is seen through and in one that is
+    -- not; with it again, as before. Set for every flyout by its box, or for one flyout in its window.
+    do
+        local host = CreateFrame("Frame")
+        local disc = Art.Disc(host)
+        local function pieces()
+            local n = 0
+            for _, line in ipairs(disc.lines) do
+                if line.core:IsShown() then n = n + 1 end
+            end
+            return n
+        end
+        disc.bare = true
+        Art.LayDisc(disc, host, 80, "flyout")
+        local through = pieces() == 0 and not disc.shade:IsShown() and not disc.rim:IsShown() and disc.fill:IsShown()
+        Art.LayDisc(disc, host, 80, "dark")
+        local solid = not disc.rim:IsShown() and disc.fill:IsShown() and pieces() == 0
+        disc.bare = nil
+        Art.LayDisc(disc, host, 80, "dark")
+        local again = disc.rim:IsShown() and disc.fill:IsShown()
+        Art.LayDisc(disc, host, 80, "flyout")
+        again = again and pieces() == 72 and disc.shade:IsShown()
+        local F9 = NS.Flyouts
+        local was = F9.RingRim()
+        local set = F9.SetRingRim(false) and not F9.RingRim() and F9.RingRim({ sets = { ringRim = true } })
+        W.combat = true
+        local refused = F9.SetRingRim(true) == false and not F9.RingRim()
+        W.combat = false
+        F9.SetRingRim(true)
+        check(through and solid and again and was == true and set and refused and F9.RingRim(),
+            "a ring's background without its border is its fill alone, seen through or not, and with it again is as "
+            .. "before; the border is shown as shipped, hidden for every flyout by a setting that one flyout's own "
+            .. "word stands over, and not changed in a fight")
+    end
     -- the dark band inside such a rim is one soft ring, a file too: no piece of a band is drawn, so none overlaps
     do
         local ring = io.open("media/ringshade.tga", "rb")

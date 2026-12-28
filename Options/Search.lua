@@ -100,7 +100,7 @@ local function Gather()
     end)
     -- the boxes, and the choices under two of them
     for _, key in ipairs({ "hide", "twice", "last", "hints", "wheel", "lock", "nests", "hover",
-        "ringShut", "away", "other", "closeOn", "keep", "pin" }) do
+        "ringShut", "ringRim", "away", "other", "closeOn", "keep", "pin" }) do
         local check = w[key]
         Adds(check.words:GetText(), check.tip, key == "pin" and "several multiple at once stay" or nil, function()
             if check:IsShown() then return check, check.words end

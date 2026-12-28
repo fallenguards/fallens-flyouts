@@ -296,6 +296,7 @@ local function Picture(where, flyout, lead, entries, marked, button, look)
     local plate = F.Plate()
     if look and look.plate ~= nil then plate = look.plate end
     -- in the ring's look, as the flyout itself has it (F.Ring)
+    v.plate.bare = not F.RingRim(flyout) or nil
     Art.LayDisc(v.plate, v, plate and radius or nil, F.Ring(flyout), reach)
     local faces
     if look and look.faces ~= nil then

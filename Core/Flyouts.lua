@@ -4980,6 +4980,7 @@ local function Lay(unit)
         -- a plate that would else hide the button, and at the middle of a ring away from its button
         -- (a ring in a circle: in the gamepad look, a wheel of as many sections as it has icons, its spokes from the
         -- button's icon at its middle)
+        unit.plate.bare = not F.RingRim(flyout) or nil
         Art.LayDisc(unit.plate, menu, unit.look ~= "none" and plate or nil, unit.look, unit.reach,
             unit.circle and #flyout.entries or nil, unit.circle and F.HubReach(flyout) or nil)
         -- the center icon of a ring of its style as set (F.Hub); a gamepad bar's dial keeps the button's size
@@ -7397,12 +7398,14 @@ F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "
     "clickRightShift", "clickMiddleCtrl", "clickMiddleAlt", "clickMiddleShift", "keyCtrl", "keyAlt", "keyShift",
     "wheel", "keyShown", "keep", "bind", "style", "ring", "ringShut", "ringMark", "indicator", "hub", "hints",
     "spread", "fromLeft", "pin", "lock", "inKey", "inLeft", "inRight", "inMiddle", "inLeftCtrl", "inLeftAlt",
-    "inLeftShift", "inRightCtrl", "inRightAlt", "inRightShift", "inMiddleCtrl", "inMiddleAlt", "inMiddleShift" }
+    "inLeftShift", "inRightCtrl", "inRightAlt", "inRightShift", "inMiddleCtrl", "inMiddleAlt", "inMiddleShift",
+    "ringRim" }
 -- (keyShown and keyCtrl, keyAlt, keyShift: its keys are bound afresh, to the button that casts or to its arrow; bind:
 -- its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
     keyCtrl = true, keyAlt = true, keyShift = true,
-    ring = true, ringMark = true, indicator = true, hub = true, spread = true, fromLeft = true, pin = true }
+    ring = true, ringRim = true, ringMark = true, indicator = true, hub = true, spread = true, fromLeft = true,
+    pin = true }
 -- what a choice of "Default" is given as, in F.SetSets
 F.DEFAULT = "default"
 -- this flyout's own word on a setting, or nil
@@ -7756,6 +7759,22 @@ function F.SetRingShut(on)
     if not data then return false end
     if on then data.ringOpen = nil else data.ringOpen = true end
     F.TellSets()
+    return true
+end
+-- Whether a ring's background has its border (its rim, and the dark band inside one that is seen through): its own
+-- word, else the profile's; shown as shipped. The gamepad look's wheel is drawn whole either way.
+function F.RingRim(flyout)
+    local own = F.Own(flyout, "ringRim")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return not (data and data.ringBare == true)
+end
+function F.SetRingRim(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    if on then data.ringBare = nil else data.ringBare = true end
+    F.Apply()
     return true
 end
 -- Whether a flyout's tooltips have their gray hint lines: its own word, else "Show hints in tooltips"

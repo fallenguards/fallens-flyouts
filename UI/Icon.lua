@@ -241,6 +241,10 @@ local TEXT = {
     ringParts = { fill = "Background", rim = "Border" },
     styleAt = "\"Flyout style\"",
     ringAt = "\"Ring style\"",
+    ringRim = "Ring border:",
+    ringRimName = "Ring border",
+    ringRimTip = "The \"Gamepad\" ring style's wheel is one drawing and stays whole.",
+    ringRimAt = "\"Show a ring's border\"",
     -- Click names for I.WinClick: as an order ("Right-click to...") and as a doing ("by right-clicking...").
     clickNames = { clickLeft = "Left-click", clickRight = "Right-click", clickMiddle = "Middle-click" },
     clickDoing = { clickLeft = "left-clicking", clickRight = "right-clicking", clickMiddle = "middle-clicking" },
@@ -1208,6 +1212,9 @@ local SET_SPECS = {
         choices = OfList(F.STYLES, TEXT.styles), every = function() return F.Style() end },
     { key = "ring", part = 3, row = 10, words = TEXT.ring, name = TEXT.ringName, action = true, at = TEXT.ringAt,
         choices = OfList(F.RINGS, TEXT.rings), every = function() return F.Ring() end },
+    { key = "ringRim", part = 3, row = 10, words = TEXT.ringRim, name = TEXT.ringRimName, tip = TEXT.ringRimTip,
+        at = TEXT.ringRimAt, choices = { { true, TEXT.shown }, { false, TEXT.hidden } },
+        every = function() return F.RingRim() end },
     { key = "ringShut", part = 3, row = 11, words = TEXT.ringShut, name = TEXT.ringShutName, action = true,
         at = TEXT.ringShutAt, choices = OfList({ true, false }, TEXT.ringShuts),
         every = function() return F.RingShut() end },
@@ -2204,6 +2211,7 @@ local function BuildParts(content)
     Set("size")
     Set("back")
     Set("ring", function() return target ~= nil and not target.kindId and Ringed() end)
+    Set("ringRim", function() return target ~= nil and not target.kindId and Ringed() end)
     -- how far out its icons stand: a ring of its style
     Set("spread", function()
         if target == nil or target.kindId then return false end

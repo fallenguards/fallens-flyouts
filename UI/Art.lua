@@ -365,7 +365,7 @@ function A.LayDisc(disc, frame, radius, look, reach, count, hub)
     disc.segments = nil
     if drawn then
         LayWheel(disc, frame, radius, count, hub)
-    elseif lined then
+    elseif lined and not disc.bare then
         LayRim(disc, frame, radius, plate)
     else
         for _, line in ipairs(disc.lines) do
@@ -373,9 +373,10 @@ function A.LayDisc(disc, frame, radius, look, reach, count, hub)
             line.core:Hide()
         end
     end
-    if not lined then disc.shade:Hide() end
+    -- (`bare`: a plate with no border, its fill alone)
+    if not lined or disc.bare then disc.shade:Hide() end
     disc.lined = lined or nil
-    disc.rim:SetShown(round and look ~= "gamepad" and not lined)
+    disc.rim:SetShown(round and look ~= "gamepad" and not lined and not disc.bare)
     -- (a drawn wheel's plate: inside its rim)
     if drawn then radius = radius - WHEEL_BAND + A.RIM_W end
     disc.fill:SetShown(round)
