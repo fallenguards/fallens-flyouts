@@ -2,7 +2,7 @@ local _, ns = ...
 -- luacheck: read globals UIParent GetTime GetBindingAction EnumerateFrames HasAction GetActionInfo GetActionText
 -- luacheck: read globals issecretvalue GetNumMacros GetMacroInfo GetMacroSpell C_Spell C_MountJournal PlayerHasToy
 -- luacheck: read globals C_PetJournal C_ToyBox C_EquipmentSet C_TransmogOutfitInfo C_ActionBar Constants
--- luacheck: read globals C_Item IsConsumableAction
+-- luacheck: read globals C_Item IsConsumableAction PlaceRaidMarker
 
 -- Action buttons, whoever made them, found by what they are.
 local B = {}
@@ -635,6 +635,49 @@ KINDS.battlepet = {
     Pickup = function(guid)
         if C_PetJournal and C_PetJournal.PickupPet then C_PetJournal.PickupPet(guid) end
     end,
+}
+
+-- Target markers (the game's eight raid icons) and world markers (the eight set on the ground), each by its number in
+-- the game. A click sets one, or takes it off again, by the game's own secure actions; world marker 0 clears them
+-- all. Nothing picks one up: they are in the ready-made flyouts alone (Core/Auto.lua).
+local MARKS, MARK_ICON, CLEAR_ICON = 8, 137000, "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
+-- world marker n wears raid icon GROUND[n], where the game's words for it name no picture
+local GROUND = { 6, 4, 3, 7, 1, 2, 5, 8 }
+local function TargetMark(id)
+    if type(id) ~= "number" or id < 1 or id > MARKS then return nil end
+    local name = _G["RAID_TARGET_" .. id]
+    return type(name) == "string" and name or nil
+end
+-- a world marker's name and picture, from the game's words for it (a picture, then its name in a color)
+local function GroundMark(id)
+    if not PlaceRaidMarker or type(id) ~= "number" then return nil end
+    if id == 0 then return _G.REMOVE_WORLD_MARKERS or "Clear World Markers", CLEAR_ICON end
+    local words = id >= 1 and id <= MARKS and _G["WORLD_MARKER" .. id]
+    if type(words) ~= "string" then return nil end
+    local icon = words:match("|T([^:|]+)")
+    local name = words:gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%s+", "")
+    return name, icon or (MARK_ICON + GROUND[id])
+end
+KINDS.marker = {
+    Known = function(id) return TargetMark(id) ~= nil end,
+    Name = TargetMark,
+    Icon = function(id) return TargetMark(id) and MARK_ICON + id or nil end,
+    Usable = function(id) return TargetMark(id) ~= nil end,
+    Tip = function(tip, id) tip:SetText(TargetMark(id) or "") end,
+    Casting = function(id) return "raidtarget", "marker", id end,
+    Pickup = function() end,
+}
+KINDS.worldmarker = {
+    Known = function(id) return GroundMark(id) ~= nil end,
+    Name = function(id) return (GroundMark(id)) end,
+    Icon = function(id) return (select(2, GroundMark(id))) end,
+    Usable = function(id) return GroundMark(id) ~= nil end,
+    Tip = function(tip, id) tip:SetText(GroundMark(id) or "") end,
+    Casting = function(id)
+        if id == 0 then return "worldmarker", "action", "clear" end
+        return "worldmarker", "marker", id
+    end,
+    Pickup = function() end,
 }
 
 -- Equipment manager sets, by name; a click puts one on as /equipset does.

@@ -386,6 +386,10 @@ F.ARM = [[
             by:SetAttribute("macrotext", icon:GetAttribute("macrotext"))
             by:SetAttribute("outfit-index", icon:GetAttribute("outfit-index"))
             by:SetAttribute("action", icon:GetAttribute("action"))
+            by:SetAttribute("marker", icon:GetAttribute("marker"))
+            if icon:GetAttribute("type") == "raidtarget" and not UnitExists("target") then
+                by:SetAttribute("unit", "player")
+            end
 ]]
 -- One of the icons of flyout `mine` at random (`icon`): another than the one so picked last, where it has more.
 F.ANY = [[
@@ -411,6 +415,9 @@ F.ARM_ANY = [[
             by:SetAttribute("*macrotext-ffany", icon:GetAttribute("macrotext"))
             by:SetAttribute("*outfit-index-ffany", icon:GetAttribute("outfit-index"))
             by:SetAttribute("*action-ffany", icon:GetAttribute("action"))
+            by:SetAttribute("*marker-ffany", icon:GetAttribute("marker"))
+            by:SetAttribute("*unit-ffany", icon:GetAttribute("type") == "raidtarget" and not UnitExists("target")
+                and "player" or nil)
 ]]
 -- What a click (`self`) handed on as `how` ("ffcast", "ffaim") runs for the clicker (`by`, by its `name`): a macro it
 -- runs itself, by name or by text, as the clicker would; anything else by the game's /click of the clicker. A macro
@@ -1870,6 +1877,7 @@ F.ADD_TAIL = [[
     icon:SetAttribute("macrotext", nil)
     icon:SetAttribute("outfit-index", nil)
     icon:SetAttribute("action", nil)
+    icon:SetAttribute("marker", nil)
     icon:SetAttribute(how, casts)
     icon:SetAttribute("ffmark", mark)
     icon:SetAttribute("fhelp", help or nil)
@@ -1993,6 +2001,7 @@ F.CREATE = [[
         licon:SetAttribute("macrotext", nil)
         licon:SetAttribute("outfit-index", nil)
         licon:SetAttribute("action", nil)
+        licon:SetAttribute("marker", nil)
         licon:SetAttribute(lhow, lcasts)
         licon:SetAttribute("ffmark", lmark)
         licon:SetAttribute("fhelp", lhelp or nil)
@@ -2054,6 +2063,7 @@ local SWAP = CARRIED .. [[
     self:SetAttribute("macrotext", nil)
     self:SetAttribute("outfit-index", nil)
     self:SetAttribute("action", nil)
+    self:SetAttribute("marker", nil)
     self:SetAttribute(how, casts)
     self:SetAttribute("ffmark", mark)
     self:SetAttribute("fhelp", help or nil)
@@ -2263,6 +2273,8 @@ local MOUSECAST = [[
             unit = "mouseover"
         end
     end
+    -- a target marker with no target goes on the player, as the game's own menu sets one
+    if self:GetAttribute("type") == "raidtarget" and not UnitExists("target") then unit = "player" end
     self:SetAttribute("unit", unit)
 ]]
 
@@ -5035,6 +5047,7 @@ local function Lay(unit)
             frame:SetAttribute("macrotext", nil)
             frame:SetAttribute("outfit-index", nil)
             frame:SetAttribute("action", nil)
+            frame:SetAttribute("marker", nil)
             if entry then
                 frame:SetAttribute(attribute, casts)
                 if attribute == "spell" then frame:SetAttribute("*spell*", F.SpellWord(casts)) end

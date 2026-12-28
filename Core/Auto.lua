@@ -39,6 +39,8 @@ local QUEST_ICON = WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_BURNI
 -- Each kind: bar name, icon, the game's item subtype; `drink` marks the two that share one.
 -- Quest items (`quest`) go by the game's word on each item, not by a subtype, and only those that can be used.
 -- Mage portals and teleports are spells read from the game's own flyouts (`flyouts`), one per faction.
+-- Markers are the game's own, always all of them (`fixed`: their icon kind, `list`: their numbers; `needs`: a call
+-- the client must have). `more`: offered on the settings page, not in the first-install window.
 local KINDS = {
     { id = "food", name = "Food", icon = 133952, sub = "Fooddrink", drink = false },
     { id = "drink", name = "Drink", icon = 132793, sub = "Fooddrink", drink = true },
@@ -50,6 +52,10 @@ local KINDS = {
     { id = "quest", name = "Quest Items", icon = QUEST_ICON, quest = true, usable = true },
     { id = "portals", name = "Portals", flyouts = { Alliance = 248, Horde = 249 }, class = "MAGE" },
     { id = "teleports", name = "Teleports", flyouts = { Alliance = 250, Horde = 251 }, class = "MAGE" },
+    { id = "markers", name = "Target Markers", icon = 137008, fixed = "marker", list = { 1, 2, 3, 4, 5, 6, 7, 8 },
+        more = true },
+    { id = "worldmarkers", name = "World Markers", icon = 137006, fixed = "worldmarker",
+        list = { 1, 2, 3, 4, 5, 6, 7, 8, 0 }, needs = "PlaceRaidMarker", more = true },
 }
 local TEXT = {
     fight = "Flyouts change only out of a fight.",
@@ -131,8 +137,9 @@ local function EntryIcon(entry)
     return icon
 end
 
--- whether this character has a use for a kind: a mage's are a mage's alone
+-- whether this character has a use for a kind: a mage's are a mage's alone, and some need a call of the client's
 function A.Fits(kind)
+    if kind and kind.needs and _G[kind.needs] == nil then return false end
     if not (kind and kind.class) then return kind ~= nil end
     local _, class = UnitClass("player")
     return class == kind.class
@@ -155,7 +162,8 @@ function A.Parts()
     parts, partOf = {}, {}
     local taken, last = {}, SUB_LAST
     for _, kind in ipairs(KINDS) do
-        parts[#parts + 1] = kind
+        -- (the game's own sets are whole as they are: no part of a flyout of the player's own)
+        if not kind.fixed then parts[#parts + 1] = kind end
         taken[Sub(kind.sub) or -1] = true
     end
     for _, n in pairs(Enum and Enum.ItemConsumableSubclass or {}) do
@@ -174,12 +182,12 @@ function A.Parts()
     return parts
 end
 
--- the shipped kinds offered to this character, each with its icon
-function A.Shown()
+-- the shipped kinds offered to this character, each with its icon; `brief`: those of the first-install window
+function A.Shown(brief)
     A.Parts()
     local out = {}
     for _, kind in ipairs(KINDS) do
-        if A.Fits(kind) then
+        if A.Fits(kind) and not (brief and kind.more) then
             Dress(kind)
             out[#out + 1] = kind
         end
@@ -347,6 +355,13 @@ end
 -- The items of one part among `bags` that a character of level `mine` can use, the best first.
 -- Second: the game owes word on one of them.
 local function Found(part, bags, mine, quests)
+    if part.fixed then
+        local all, own = {}, ns.Bars.Kinds[part.fixed]
+        for _, id in ipairs(part.list) do
+            if own and own.Known(id) then all[#all + 1] = { kind = part.fixed, id = id } end
+        end
+        return all, false
+    end
     if part.flyouts then
         local spells = {}
         for _, spell in ipairs(Spells(part, true)) do spells[#spells + 1] = { kind = "spell", id = spell } end

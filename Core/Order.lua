@@ -13,7 +13,7 @@ local CASTER = "FallensFlyoutsCaster"
 -- how long after a press of its key the game's word that a stronger buff stands is taken as that press's
 local BOUNCE_WAIT = 0.5
 -- what a caster may have been told to cast, cleared before each new one (as Lay clears an icon's)
-local ATTRS = { "spell", "*spell*", "item", "macro", "toy", "macrotext", "outfit-index", "action", "unit" }
+local ATTRS = { "spell", "*spell*", "item", "macro", "toy", "macrotext", "outfit-index", "action", "marker", "unit" }
 -- the game's own picks of a unit on a button of the kind: its Self Cast and Focus Cast keys and its Mouseover Cast
 local CHECKS = { "checkselfcast", "checkfocuscast", "checkmouseovercast" }
 -- Help/harm caster per press: choice read as /cast does (SecureCmdOptionParse, CastSpellByName).
@@ -50,6 +50,7 @@ local SHOWN_PICK = [[
         self:SetAttribute("toy", icon and icon:GetAttribute("toy") or nil)
         self:SetAttribute("macrotext", icon and icon:GetAttribute("macrotext") or nil)
         self:SetAttribute("outfit-index", icon and icon:GetAttribute("outfit-index") or nil)
+        self:SetAttribute("marker", icon and icon:GetAttribute("marker") or nil)
         if icon then
             self:SetAttribute("action", icon:GetAttribute("action"))
         else

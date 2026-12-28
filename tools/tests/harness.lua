@@ -2150,6 +2150,20 @@ C_AddOns = {
 }
 function GetBuildInfo() return "12.0.0", "70009", "Nov 1 2026", 16001 end
 function UnitClass() return char.class, char.class end
+-- The game's markers: its words for the eight target markers, and for the eight world markers a picture and a name
+-- in a color. A client with no world markers has no PlaceRaidMarker (a test takes it away).
+do
+local MARK_NAMES = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
+local GROUND_NAMES = { "Blue", "Green", "Purple", "Red", "Yellow", "Orange", "Silver", "White" }
+local GROUND_ICONS = { 6, 4, 3, 7, 1, 2, 5, 8 }
+for i = 1, 8 do
+    _G["RAID_TARGET_" .. i] = MARK_NAMES[i]
+    _G["WORLD_MARKER" .. i] = ("|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_%d:14:14|t |cff0070dd%s|r World Marker")
+        :format(GROUND_ICONS[i], GROUND_NAMES[i])
+end
+end
+REMOVE_WORLD_MARKERS = "Clear All"
+function PlaceRaidMarker() end
 RAID_CLASS_COLORS = setmetatable({ MAGE = { r = 0.25, g = 0.78, b = 0.92 }, PRIEST = { r = 1, g = 1, b = 1 },
     DRUID = { r = 1, g = 0.49, b = 0.04 }, HUNTER = { r = 0.67, g = 0.83, b = 0.45 } },
     { __index = function() return { r = 0.78, g = 0.61, b = 0.43 } end })
@@ -2371,7 +2385,7 @@ local function boot(alone)
     -- "other"), whether the player can help or attack it, and whether a modified click's key is held
     local asks = {
         -- the game's own answer, the same one addon code gets (none under the mouse while a button is held)
-        UnitExists = function(unit) return unit == "mouseover" and UnitExists("mouseover") end,
+        UnitExists = function(unit) return UnitExists(unit) end,
         PlayerCanAssist = function(unit) return unit == "mouseover" and W.mouseover == "friend" end,
         PlayerCanAttack = function(unit) return unit == "mouseover" and W.mouseover == "foe" end,
         IsModifiedClick = function(what) return IsModifiedClick(what) end,

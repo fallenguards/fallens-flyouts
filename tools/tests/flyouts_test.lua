@@ -21642,6 +21642,117 @@ do
         .. "there to be found all the same, and usable again when they open the flyout")
 end
 
+print("ready-made flyouts of the game's markers: the eight target markers, and the world markers where the client has them")
+do
+    local F, Auto = NS.Flyouts, NS.Auto
+    KEEP_BIND.Start()
+    W.macros = W.macros or {}
+    local function offered(brief)
+        local out = {}
+        for _, kind in ipairs(Auto.Shown(brief)) do out[kind.id] = kind end
+        return out
+    end
+    local function said(list)
+        local out = {}
+        for i, entry in ipairs(list or {}) do out[i] = entry.kind .. " " .. entry.id end
+        return table.concat(out, ", ")
+    end
+    local all, first = offered(), offered(true)
+    check(all.markers ~= nil and all.worldmarkers ~= nil and all.markers.icon == 137008 and all.worldmarkers.icon == 137006
+        and first.markers == nil and first.worldmarkers == nil and first.food ~= nil,
+        "both are offered on the settings page, each with a marker for its icon; the first-install window keeps to "
+        .. "its own row")
+    check(said(Auto.Entries("markers")) == "marker 1, marker 2, marker 3, marker 4, marker 5, marker 6, marker 7, marker 8"
+        and said(Auto.Entries("worldmarkers")) == "worldmarker 1, worldmarker 2, worldmarker 3, worldmarker 4, "
+        .. "worldmarker 5, worldmarker 6, worldmarker 7, worldmarker 8, worldmarker 0",
+        "Target Markers holds the eight in the game's order; World Markers its eight and the one that clears them")
+    -- on a bar: each icon sets its marker by the game's own secure action
+    W.cursor = nil
+    local picked, name = Auto.Pick("markers")
+    PlaceAction(10)
+    flushAll()
+    local marks, unit = F.At("ActionButton10")
+    local set, drawn, named = marks ~= nil, marks ~= nil, marks ~= nil
+    for i = 1, 8 do
+        local icon = unit and entry(unit.index, i)
+        set = set and icon ~= nil and icon.attrs.type == "raidtarget" and icon.attrs.marker == i
+            and icon.attrs.action == nil and icon.attrs.spell == nil
+        drawn = drawn and icon ~= nil and icon.icon.texture == 137000 + i
+    end
+    named = named and F.Name(marks.entries[1]) == "Star" and F.Name(marks.entries[8]) == "Skull"
+    check(picked == true and name == "Target Markers" and W.macros["Target Markers"] ~= nil
+        and W.macros["Target Markers"][1] == 137008 and marks ~= nil and marks.auto == "markers" and #marks.entries == 8
+        and set and drawn and named,
+        ("Target Markers on a bar button: eight icons, each the game's own action for its marker, with the marker's "
+        .. "picture and name (%s %s %s)"):format(tostring(set), tostring(drawn), tostring(named)))
+    W.cursor = nil
+    Auto.Pick("worldmarkers")
+    PlaceAction(11)
+    flushAll()
+    local ground, groundUnit = F.At("ActionButton11")
+    local blue, clear = groundUnit and entry(groundUnit.index, 1), groundUnit and entry(groundUnit.index, 9)
+    check(ground ~= nil and #ground.entries == 9 and blue.attrs.type == "worldmarker" and blue.attrs.marker == 1
+        and blue.icon.texture == "Interface\\TargetingFrame\\UI-RaidTargetingIcon_6"
+        and F.Name(ground.entries[1]) == "Blue World Marker" and clear.attrs.type == "worldmarker"
+        and clear.attrs.action == "clear" and clear.attrs.marker == nil and F.Name(ground.entries[9]) == "Clear All",
+        "World Markers on a bar button: each icon the game's action for its marker, named and pictured by the game's "
+        .. "own words, and a ninth that clears them all: " .. tostring(ground and F.Name(ground.entries[1])))
+    -- with no target a marker goes on the player; with one, on the target as the game's action has it
+    do
+        local star = entry(unit.index, 1)
+        W.target = nil
+        F.Show(unit.index)
+        click(star, true, "LeftButton")
+        click(star, false, "LeftButton")
+        local alone = star.attrs.unit
+        W.target = "Target"
+        F.Show(unit.index)
+        click(star, true, "LeftButton")
+        click(star, false, "LeftButton")
+        local aimed = star.attrs.unit
+        W.target = nil
+        F.Shut()
+        check(alone == "player" and aimed == nil,
+            "a target marker picked with no target goes on the player, and with a target on the target: "
+            .. tostring(alone) .. ", " .. tostring(aimed))
+        check(F.ARM:find('by:SetAttribute("unit", "player")', 1, true) ~= nil
+            and F.ARM_ANY:find('"*unit-ffany"', 1, true) ~= nil,
+            "and so by the buttons that cast an icon for its flyout")
+    end
+    -- (a click or key that casts one of its icons for it carries the marker too)
+    check(F.ARM:find('by:SetAttribute("marker", icon:GetAttribute("marker"))', 1, true) ~= nil
+        and F.ARM_ANY:find('"*marker-ffany"', 1, true) ~= nil,
+        "the buttons that cast an icon for its flyout are told its marker with the rest of what it casts")
+    -- a flyout of one's own does not take them: they are whole as they are
+    local ticks = {}
+    NS.AutoUI.Fill(nil, { CreateCheckbox = function(_, words) ticks[words] = true end })
+    check(ticks["Food"] == true and ticks["Target Markers"] == nil and ticks["World Markers"] == nil,
+        "the list of kinds for a flyout of your own leaves the marker flyouts out")
+    -- a client with no world markers offers Target Markers alone
+    local place = PlaceRaidMarker
+    PlaceRaidMarker = nil
+    local without = offered()
+    PlaceRaidMarker = place
+    check(without.markers ~= nil and without.worldmarkers == nil and Auto.Pick ~= nil,
+        "a client with no world markers offers Target Markers alone")
+    -- put away again: the icons keep no marker for what they hold next
+    for _, flyout in ipairs({ marks, ground }) do
+        if flyout then F.Forget(flyout, "x") end
+    end
+    W.placed[10], W.placed[11] = nil, nil
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    for _, macro in ipairs({ "Target Markers", "World Markers" }) do
+        if W.macros[macro] then DeleteMacro(macro) end
+    end
+    for _ = 1, 4 do flushAll() end
+    local flyout, kept = KEEP_BIND.Start()
+    local clean = flyout ~= nil
+    for i = 1, #flyout.entries do clean = clean and entry(kept.index, i).attrs.marker == nil end
+    check(clean and F.At("ActionButton10") == nil and F.At("ActionButton11") == nil,
+        "taken off the bars, they leave nothing behind on the icons or the buttons")
+end
+
 print("spells not learned: grayed as shipped; with Hide spells I have not learned on, left out and taken back")
 do
     local F = NS.Flyouts

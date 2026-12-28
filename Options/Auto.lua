@@ -27,6 +27,11 @@ local TEXT = {
     questTip = "A flyout of the quest items in your bags that you can use.",
     spellTip = "A flyout of the %s you know.",
     spells = "Portals and Teleports hold the ones you know.",
+    -- the kinds whose contents are the game's own, always the same
+    fixed = "The marker flyouts always hold all of the game's markers.",
+    markersTip = "A flyout of the eight target markers. Each sets its marker on your target, or takes it off again.",
+    worldmarkersTip = "A flyout of the eight world markers, and one that clears them all. Each sets its marker on the "
+        .. "ground, or takes it off again.",
     macro = "It sits on your bar as a macro named %s.",
     ownHead = "Make Your Own",
     ownIntro = "Tick the kinds one flyout should hold, then press Create. Yours appear in the row below.",
@@ -67,6 +72,7 @@ end
 
 -- what a preset's tooltip says of it
 local function Words(kind)
+    if kind.fixed then return TEXT[kind.id .. "Tip"] end
     if kind.quest then return TEXT.questTip end
     return kind.flyouts and TEXT.spellTip or TEXT.tip
 end
@@ -268,9 +274,15 @@ function UI.Build()
     end
     local head = ns.OptionsRule(Line(TEXT.title, "GameFontNormalLarge"))
     panel.top = head
-    local shown, spells = Auto.Shown(), false
-    for _, kind in ipairs(shown) do spells = spells or kind.flyouts ~= nil end
-    local intro = Line(spells and (TEXT.intro .. " " .. TEXT.spells) or TEXT.intro, "GameFontHighlight", head, GAP)
+    local shown, spells, fixed = Auto.Shown(), false, false
+    for _, kind in ipairs(shown) do
+        spells = spells or kind.flyouts ~= nil
+        fixed = fixed or kind.fixed ~= nil
+    end
+    local words = TEXT.intro
+    if spells then words = words .. " " .. TEXT.spells end
+    if fixed then words = words .. " " .. TEXT.fixed end
+    local intro = Line(words, "GameFontHighlight", head, GAP)
     local how = Line(TEXT.how, "GameFontHighlight", intro, GAP)
     panel.icons = {}
     -- a row too long for the page wraps

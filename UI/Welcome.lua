@@ -113,7 +113,7 @@ local function Build()
     frame.close:SetScript("OnClick", Dismiss)
 
     local step = Art.ICON * APART
-    local shown = Auto.Shown()
+    local shown = Auto.Shown(true)
     -- the row of presets sets the width; what the heading opens stands in from the rest by SET_IN
     local cells = ns.AutoUI.Cells(shown, step, frame)
     local row = Art.ICON + GAP * 2 + math.max(0, cells[#cells] - step)
