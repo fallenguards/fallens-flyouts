@@ -349,8 +349,8 @@ end)
 UI.panel = panel
 
 -- The pages under the addon's, after General: Your Flyouts (Options/Library.lua), this one, Keybindings and the
--- Controller page (Options/Arrange.lua), then Profiles (Options/Profiles.lua), Backups (Options/Backups.lua) and
--- Feedback (Options/Profiles.lua)
+-- Controller page (Options/Arrange.lua), then Profiles (Options/Profiles.lua), Backups (Options/Backups.lua), the
+-- FAQ (Options/FAQ.lua) and Feedback (Options/Profiles.lua)
 if ns.LibraryUI and ns.LibraryUI.Register then ns.LibraryUI.Register() end
 if Settings and Settings.RegisterCanvasLayoutSubcategory and ns.OptionsCategory then
     UI.category = Settings.RegisterCanvasLayoutSubcategory(ns.OptionsCategory, panel, TEXT.title)
@@ -359,6 +359,7 @@ if ns.KeysUI then ns.KeysUI.Register() end
 if ns.ControllerUI then ns.ControllerUI.Register() end
 if ns.ProfileUI and ns.ProfileUI.RegisterProfiles then ns.ProfileUI.RegisterProfiles() end
 if ns.BackupsUI then ns.BackupsUI.Register() end
+if ns.FAQUI then ns.FAQUI.Register() end
 if ns.FeedbackUI then ns.FeedbackUI.Register() end
 
 -- /ff food and the like: the kind's macro on the cursor; anything else is the settings as before

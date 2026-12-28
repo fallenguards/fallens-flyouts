@@ -2798,7 +2798,7 @@ do
     end
     -- Keybindings and Automatic Flyouts have their own pages; Backups comes after Profiles.
     check(table.concat(names, ", ") == "General, Your Flyouts, Automatic Flyouts, Keybindings, Controller, Profiles, "
-        .. "Backups, Feedback" and profilesAt == 6, "the pages in order: " .. table.concat(names, ", "))
+        .. "Backups, |cff40e040FAQ|r, Feedback" and profilesAt == 6, "the pages in order: " .. table.concat(names, ", "))
     -- Pages are listed shut, as any addon's. With a controller, D-pad left from the addon's row goes onto the small
     -- button that opens them, and after a press of it the cursor is on the new row's. The home line fills its %s.
     do
@@ -22969,6 +22969,86 @@ do
     F.SetName(flyout, nil)
     StaticPopup_Show = shownPopup
     settled()
+end
+
+print("the FAQ page: what players ask and how each is done, found by a word typed, every setting named as its page shows it")
+do
+    local Q = NS.FAQUI
+    local list = Q.TEXT.list
+    local whole = #list >= 15
+    for _, entry in ipairs(list) do
+        whole = whole and type(entry.q) == "string" and entry.q:find("%?$") ~= nil and type(entry.a) == "string"
+            and #entry.a > 20 and entry.q:find("How do I ", 1, true) ~= nil and entry.a:find("^Yes") == nil
+    end
+    check(whole, "each of its questions asks how and has its answer, which begins with the doing: " .. #list)
+    -- listed between Backups and Feedback, its name green
+    local at = {}
+    for i, sub in ipairs(W.subcategories or {}) do
+        if sub.frame == NS.BackupsUI.page then at.backups = i end
+        if sub.frame == Q.page then at.faq, at.name = i, sub.name end
+        if sub.frame == NS.FeedbackUI.page then at.feedback = i end
+    end
+    check(at.faq ~= nil and at.backups ~= nil and at.faq == at.backups + 1 and at.feedback == at.faq + 1
+        and at.name == "|cff40e040FAQ|r",
+        "it is listed after Backups and before Feedback, its name in green: " .. tostring(at.name))
+    -- every setting an answer names in quotes is word for word one the addon shows
+    local shown = {}
+    local function take(words, depth)
+        for _, value in pairs(words) do
+            if type(value) == "string" then
+                shown[value], shown[(value:gsub(":$", ""))] = true, true
+            elseif type(value) == "table" and (depth or 0) < 3 then
+                take(value, (depth or 0) + 1)
+            end
+        end
+    end
+    for _, words in ipairs({ NS.Arrange.TEXT, NS.Icon.TEXT, NS.LibraryUI.TEXT, NS.BackupsUI.TEXT }) do take(words) end
+    local stray = {}
+    for _, entry in ipairs(list) do
+        for named in entry.a:gmatch('"([^"]+)"') do
+            if #named > 2 and not shown[named] then stray[#stray + 1] = named end
+        end
+    end
+    check(#stray == 0, "every setting an answer names in quotes is one the addon shows, word for word: "
+        .. table.concat(stray, " | "))
+    -- an answer that sends a player to a setting for every flyout says how to set it for one flyout too
+    local bare = {}
+    for _, entry in ipairs(list) do
+        local every = entry.a:find("General page", 1, true) or entry.a:find("Keybindings page", 1, true)
+        if every and not entry.a:find("Settings (this flyout)", 1, true) then bare[#bare + 1] = entry.q end
+    end
+    check(#bare == 0, "each answer that names a setting for every flyout says how to set it for one flyout too: "
+        .. table.concat(bare, " | "))
+    -- the page: a box over the questions; a word typed leaves those that hold it, in their answers and other words too
+    Q.Build()
+    Q.page:Show()
+    local page = Q.page
+    local function left()
+        local out = {}
+        for i, row in ipairs(page.rows) do
+            if row.q:IsShown() then out[#out + 1] = i end
+        end
+        return out
+    end
+    local function typed(text)
+        page.box:SetText(text)
+        Q.Refresh()
+        return left()
+    end
+    local all = left()
+    local spec, none, back = typed("dual spec"), typed("zzzz"), nil
+    local gone = page.none:IsShown()
+    back = typed("")
+    check(#all == #list and #spec == 1 and list[spec[1]].a:find("Copy bars from", 1, true) ~= nil and #none == 0 and gone
+        and #back == #list and not page.none:IsShown() and page.rows[1].q.text == list[1].q
+        and page.rows[1].a.text == list[1].a,
+        "all of them at first; \"dual spec\" leaves the one on copying bars, by words its answer does not hold; a word "
+        .. "none has leaves a line saying so; the box emptied, all are back")
+    local caps = typed("LOCK")
+    check(#caps >= 1 and list[caps[1]].a:find("Lock flyouts", 1, true) ~= nil and #Q.Find("lock flyouts") >= 1,
+        "capitals or not, and several words at once")
+    typed("")
+    Q.page:Hide()
 end
 
 print("the search box over each settings page finds a setting and goes to it")

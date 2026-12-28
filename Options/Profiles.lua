@@ -882,6 +882,7 @@ SlashCmdList.FALLENSFLYOUTS = function(msg)
     local word = type(msg) == "string" and msg:lower():match("^%s*(%a+)%s*$")
     if word == "status" and ns.FeedbackUI then return ns.FeedbackUI.ShowStatus() end
     if word == "feedback" and ns.FeedbackUI then return ns.FeedbackUI.Open() end
+    if word == "faq" and ns.FAQUI then return ns.FAQUI.Open() end
     if word == "backups" and ns.BackupsUI then return ns.BackupsUI.Open() end
     if word == "lock" or word == "unlock" then
         local ok, why = ns.Flyouts.SetLocked(word == "lock")
