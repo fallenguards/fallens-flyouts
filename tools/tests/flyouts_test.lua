@@ -12615,7 +12615,8 @@ do
         and y(w.lock) < y(w.hints),
         "each row a pair: ranks and items, then the two of the last one used, then the hints, then the lock")
     -- Opening and closing under one heading, mouseover first.
-    check(w.closing ~= nil and w.closing.text == "Opening and closing a flyout" and w.closing.point[2] == w.lock
+    check(w.closing ~= nil and w.closing.text == "Opening and closing a flyout" and w.closing.point[2] == w.hideSpells
+        and y(w.hideSpells) < y(w.lock) and x(w.hideSpells) == 0
         and w.closing.point[4] == 0 and w.hover.point[2] == w.closing and w.ranks.point[2] ~= w.closing,
         "what opens and shuts a flyout has a heading of its own, under General's last box and at the same edge: "
         .. tostring(w.closing and w.closing.text))
@@ -19814,7 +19815,7 @@ do
         and adv.labels.keyCtrl.text == "Ctrl + Keybind action:", "and one for each of them with each key held")
     check(table.concat(labels, " | ") == "On mouseover: | Its key again: | Click elsewhere: | Another ability's key: | "
         .. "Left open: | Casting from it: | Size: | Background: | Automatic keybinds: | Keys on icons: | "
-        .. "Items I have none of: | Spell ranks: | "
+        .. "Items I have none of: | Spells not learned: | Spell ranks: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
         .. "Mouse wheel action: | Flyout style: | Ring style: | Ring border: | "
@@ -21639,6 +21640,82 @@ do
     NS.Arrange.Refresh()
     check(grayed and usable, "Press a flyout's key again: grayed, saying why, while keybinds cast the ability shown; "
         .. "there to be found all the same, and usable again when they open the flyout")
+end
+
+print("spells not learned: grayed as shipped; with Hide spells I have not learned on, left out and taken back")
+do
+    local F = NS.Flyouts
+    local flyout, unit = KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    local w = NS.ProfileUI.panel.arrange
+    local function shown()
+        local out = {}
+        for _, one in ipairs(flyout.entries) do out[#out + 1] = tostring(one.id) end
+        return table.concat(out, " ")
+    end
+    local function learn(without)
+        W.unlearned = without
+        fire("SPELLS_CHANGED")
+        for _ = 1, 4 do flushAll() end
+        flyout, unit = F.At("ActionButton9")
+    end
+    -- as shipped: off, and a spell not learned stays in its flyout
+    learn({ [9802] = true })
+    check(not F.HidingSpells() and w.hideSpells ~= nil and w.hideSpells.words.text == "Hide spells I have not learned"
+        and not w.hideSpells:GetChecked() and shown() == "9801 9802 9803" and flyout.all == nil,
+        "as shipped the box is off and a spell the character has not learned stays in its flyout: " .. shown())
+    -- on: left out, the whole kept beside what shows
+    w.hideSpells:SetChecked(true)
+    w.hideSpells.scripts.OnClick(w.hideSpells)
+    flyout, unit = F.At("ActionButton9")
+    check(F.HidingSpells() and NS.Profiles.Data().hideUnlearned == true and shown() == "9801 9803"
+        and #F.Full(flyout) == 3 and not F.Hiding(),
+        "the box on: the spell not learned is left out, the flyout still holding all three: " .. shown())
+    -- learned: back in its place; another one gone and that one back at once: the ones that show change
+    learn(nil)
+    local back = shown() == "9801 9802 9803"
+    learn({ [9803] = true })
+    local other = shown() == "9801 9802"
+    learn({ [9802] = true })
+    check(back and other and shown() == "9801 9803",
+        ("learned again it is back in its place; one learned as another is lost, the flyout shows the right ones "
+        .. "(%s %s): %s"):format(tostring(back), tostring(other), shown()))
+    -- in a fight nothing is laid: at its end
+    KEEP_BIND.Fight(true)
+    W.unlearned = nil
+    fire("SPELLS_CHANGED")
+    local waits = shown() == "9801 9803"
+    KEEP_BIND.Fight(false)
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    check(waits and shown() == "9801 9802 9803", "learned in a fight, it is back in the flyout at the fight's end")
+    -- its window open: the hidden one shows, to be edited; shut, it is left out again
+    learn({ [9802] = true })
+    F.SetBare("window", flyout)
+    flyout, unit = F.At("ActionButton9")
+    local bared = shown() == "9801 9802 9803"
+    F.SetBare("window", nil)
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    check(bared and shown() == "9801 9803", "while the flyout's window is open the hidden spell shows; shut, it is out")
+    -- one flyout's own word: Grayed for it, while the box for every flyout is on
+    flyout.sets = { hideSpells = false }
+    F.Apply()
+    flyout, unit = F.At("ActionButton9")
+    local own = shown() == "9801 9802 9803" and not F.HidingSpells(flyout) and F.HidingSpells()
+    flyout.sets = nil
+    -- items of none are another box's: a spell is not hidden by it
+    w.hideSpells:SetChecked(false)
+    w.hideSpells.scripts.OnClick(w.hideSpells)
+    F.SetHiding(true)
+    flyout, unit = F.At("ActionButton9")
+    local items = shown() == "9801 9802 9803" and F.Hiding() and not F.HidingSpells()
+    F.SetHiding(false)
+    learn(nil)
+    check(own and items and shown() == "9801 9802 9803" and NS.Profiles.Data().hideUnlearned == nil,
+        ("a flyout's own Grayed keeps it in while every other flyout hides; Hide items I have none of hides no spell "
+        .. "(%s %s)"):format(tostring(own), tostring(items)))
 end
 
 print("a radial flyout: its icons in a ring around its button, at the mouse as it opens, or in the middle of the screen, "

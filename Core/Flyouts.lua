@@ -5516,8 +5516,11 @@ function F.Held(flyout)
     local out = {}
     -- (an icon that holds a flyout of its own stays, whatever is left of its first one)
     local nests = F.Nests()
+    -- (items of none and spells not learned, each where its setting is on)
+    local items, spells = F.Hiding(flyout), F.HidingSpells(flyout)
     for _, entry in ipairs(Full(flyout)) do
-        if (nests and entry.nest) or not Lacks(entry) then out[#out + 1] = entry end
+        local away = (items and Lacks(entry)) or (spells and entry.kind == "spell" and F.Unlearned(entry.id))
+        if (nests and entry.nest) or not away then out[#out + 1] = entry end
     end
     return out
 end
@@ -7391,18 +7394,19 @@ function F.PadInUse() return PadInUse(), witness end
 function F.Wrapped(name) return wrapped[name] == true end
 
 -- Per-flyout settings (`sets`), from the icon window's Advanced side; none set means the profile's.
--- On or off: hover, twice, away, other, keys, hide, ranks, keep, pin, bind, fromLeft.
+-- On or off: hover, twice, away, other, keys, hide, hideSpells, ranks, keep, pin, bind, fromLeft.
 -- Others: close seconds (0 never), size, back.
-F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "ranks", "clickLeft",
-    "clickRight", "clickMiddle", "clickLeftCtrl", "clickLeftAlt", "clickLeftShift", "clickRightCtrl", "clickRightAlt",
-    "clickRightShift", "clickMiddleCtrl", "clickMiddleAlt", "clickMiddleShift", "keyCtrl", "keyAlt", "keyShift",
-    "wheel", "keyShown", "keep", "bind", "style", "ring", "ringShut", "ringMark", "indicator", "hub", "hints",
-    "spread", "fromLeft", "pin", "lock", "inKey", "inLeft", "inRight", "inMiddle", "inLeftCtrl", "inLeftAlt",
-    "inLeftShift", "inRightCtrl", "inRightAlt", "inRightShift", "inMiddleCtrl", "inMiddleAlt", "inMiddleShift",
-    "ringRim" }
+F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "hideSpells", "ranks",
+    "clickLeft", "clickRight", "clickMiddle", "clickLeftCtrl", "clickLeftAlt", "clickLeftShift", "clickRightCtrl",
+    "clickRightAlt", "clickRightShift", "clickMiddleCtrl", "clickMiddleAlt", "clickMiddleShift", "keyCtrl", "keyAlt",
+    "keyShift", "wheel", "keyShown", "keep", "bind", "style", "ring", "ringShut", "ringMark", "indicator", "hub",
+    "hints", "spread", "fromLeft", "pin", "lock", "inKey", "inLeft", "inRight", "inMiddle", "inLeftCtrl",
+    "inLeftAlt", "inLeftShift", "inRightCtrl", "inRightAlt", "inRightShift", "inMiddleCtrl", "inMiddleAlt",
+    "inMiddleShift", "ringRim" }
 -- (keyShown and keyCtrl, keyAlt, keyShift: its keys are bound afresh, to the button that casts or to its arrow; bind:
 -- its icons' keys)
-F.SETS_LAID = { size = true, back = true, hide = true, ranks = true, keyShown = true, bind = true, style = true,
+F.SETS_LAID = { size = true, back = true, hide = true, hideSpells = true, ranks = true, keyShown = true, bind = true,
+    style = true,
     keyCtrl = true, keyAlt = true, keyShift = true,
     ring = true, ringRim = true, ringMark = true, indicator = true, hub = true, spread = true, fromLeft = true,
     pin = true }
@@ -7672,13 +7676,42 @@ function F.SetHiding(on)
     return true
 end
 
+-- Hide spells the character has not learned (profile setting, off by default); off, they stay grayed.
+function F.HidingSpells(flyout)
+    local own = F.Own(flyout, "hideSpells")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return data ~= nil and data.hideUnlearned == true
+end
+function F.SetHidingSpells(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.hideUnlearned = on and true or nil
+    F.Apply()
+    return true
+end
+-- a flyout set to leave something out: items of none, or spells not learned
+function F.Leaves(flyout) return F.Hiding(flyout) or F.HidingSpells(flyout) end
+-- The spells learned changed: flyouts that leave out the ones not learned are laid again where they would show others.
+function F.Relearned()
+    for _, flyout in ipairs(list or {}) do
+        if not flyout.auto and F.HidingSpells(flyout) and F.Hides(flyout) then
+            local held = F.Held(flyout)
+            local same = #held == #flyout.entries
+            for i = 1, #held do same = same and held[i] == flyout.entries[i] end
+            if not same then return F.ApplyLater() end
+        end
+    end
+end
+
 -- While a flyout is edited its hidden items show too, grayed: with its own window open ("window"), in the pad's Edit
 -- Flyout ("edit"), and every flyout's while something to drop in one is carried ("carry").
 F.bared = {}
 function F.Hides(flyout)
     local by = F.bared
     if by.carry or (flyout ~= nil and (by.window == flyout or by.edit == flyout)) then return false end
-    return F.Hiding(flyout)
+    return F.Leaves(flyout)
 end
 -- `what`: the flyout being edited so (for "carry", true), or nil once over. Laid anew only where an item is hidden: at
 -- once as it begins, an open flyout staying open; as it ends, once none is open.
@@ -7687,7 +7720,7 @@ function F.SetBare(how, what)
     F.bared[how] = what
     local off = false
     for _, flyout in ipairs(list or {}) do
-        if not flyout.auto and F.Hiding(flyout) then
+        if not flyout.auto and F.Leaves(flyout) then
             local want = F.Hides(flyout) and #F.Held(flyout) or #Full(flyout)
             off = off or want ~= #flyout.entries
         end
@@ -9217,7 +9250,7 @@ end
 -- A flyout that shows icons is left as it is: its own icon taken off by hand stays off.
 -- (Told by what it shows when not edited: F.SetBare.)
 function F.Bare(flyout)
-    local shows = not flyout.auto and F.Hiding(flyout) and F.Held(flyout) or flyout.entries
+    local shows = not flyout.auto and F.Leaves(flyout) and F.Held(flyout) or flyout.entries
     if not flyout.main or #shows > 0 then return false end
     return not Has(flyout, flyout.main)
 end
@@ -10314,6 +10347,7 @@ events:SetScript("OnEvent", function(_, event, on)
         if next(F.unlearned) then F.unlearned = {} end
         F.Respell()
         F.Looks()
+        F.Relearned()
     elseif STATE_EVENTS[event] or event == "UNIT_AURA" or event == "UPDATE_SHAPESHIFT_FORM" then
         -- only the open one can be seen; and the bar buttons showing the last one used: once for every such
         -- word of this frame, and only what the words of the frame can have changed (F.Looks)

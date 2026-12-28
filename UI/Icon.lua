@@ -290,6 +290,7 @@ local TEXT = {
     shown = "Shown",
     hidden = "Hidden",
     hide = "Items I have none of:",
+    hideSpells = "Spells not learned:",
     grayed = "Grayed",
     ranks = "Spell ranks:",
     inOrder = "In rank order",
@@ -1191,6 +1192,8 @@ local SET_SPECS = {
         page = "keysShow", keysPage = true, every = function() return F.ShowKeys() end },
     { key = "hide", part = 3, row = 7, words = TEXT.hide, page = "hide",
         choices = { { false, TEXT.grayed }, { true, TEXT.hidden } }, every = function() return F.Hiding() end },
+    { key = "hideSpells", part = 3, row = 7, words = TEXT.hideSpells, page = "hideSpells",
+        choices = { { false, TEXT.grayed }, { true, TEXT.hidden } }, every = function() return F.HidingSpells() end },
     { key = "ranks", part = 3, row = 8, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
         page = "ranks", every = function() return F.Ranked() end },
     { key = "keyShown", part = 4, row = 1, words = TEXT.keyShown, name = TEXT.keyShownName, action = true,
@@ -2237,6 +2240,7 @@ local function BuildParts(content)
     -- (only where the client's spells have ranks)
     Set("ranks", function() return ByHand() and F.HasRanks() end)
     Set("hide", ByHand)
+    Set("hideSpells", ByHand)
     Set("lock", ByHand)
     Set("bind")
     Set("keys", Keyed)
