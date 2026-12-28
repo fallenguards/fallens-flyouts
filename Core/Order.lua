@@ -262,7 +262,7 @@ function F.HelpHarmText(flyout)
     -- Each is cast as its icon in the flyout casts it (F.Casting): by the spell's own number, so the rank that was put
     -- in and no other. By its name the game casts the highest rank known.
     local function Casts(entry)
-        local how, attribute, casts = F.Casting(entry)
+        local how, attribute, casts = F.Casting(entry, flyout)
         if how == "spell" and attribute == "spell" then return casts end
         return Called(entry)
     end
@@ -363,8 +363,8 @@ end
 local function Has(unit, name) return Aura(unit, name) ~= nil end
 
 -- one that can be cast at all: no item the player has none of, no spell not learned
-local function Able(entry)
-    return entry ~= nil and not F.Lacks(entry) and not (entry.kind == "spell" and F.Unlearned(entry.id))
+local function Able(entry, flyout)
+    return entry ~= nil and not F.Lacks(entry, flyout) and not (entry.kind == "spell" and F.Unlearned(entry.id))
 end
 
 -- the icon its key is to cast now, out of a fight: from its place on, the first not passed over
@@ -379,7 +379,7 @@ local function Pick(flyout, past)
     local again
     for step = 0, n - 1 do
         local i = (from - 1 + step) % n + 1
-        if Able(entries[i]) then
+        if Able(entries[i], flyout) then
             if not (i == past or turn.had[i] or Has(on, BuffName(entries[i]))) then return i end
             again = again or i
         end
@@ -390,7 +390,8 @@ local function Pick(flyout, past)
     if F.Soonest(flyout) then
         local best, least
         for i = 1, n do
-            local aura = i ~= past and not turn.had[i] and Able(entries[i]) and Aura(on, BuffName(entries[i])) or nil
+            local aura = i ~= past and not turn.had[i] and Able(entries[i], flyout)
+                and Aura(on, BuffName(entries[i])) or nil
             local ends = aura and aura.expirationTime
             if issecretvalue and issecretvalue(ends) then ends = nil end
             if type(ends) == "number" and ends > 0 and (not least or ends < least) then best, least = i, ends end
@@ -402,9 +403,9 @@ end
 
 -- the caster cast this icon (none: nothing), as an icon of the flyout casts it (Lay), the game's keys and Mouseover
 -- Cast picking its unit as on a bar button
-local function Arm(caster, entry)
+local function Arm(caster, entry, flyout)
     local how, attribute, casts
-    if entry then how, attribute, casts = F.Casting(entry) end
+    if entry then how, attribute, casts = F.Casting(entry, flyout) end
     caster:SetAttribute("type", how)
     for _, name in ipairs(ATTRS) do caster:SetAttribute(name, nil) end
     caster:SetAttribute("ffhh", nil)
@@ -413,8 +414,8 @@ local function Arm(caster, entry)
 end
 -- the caster and the button its bar button's click is handed to (Caster), each set the same
 local function ArmBoth(unit, entry)
-    Arm(unit.caster, entry)
-    if unit.clicker then Arm(unit.clicker, entry) end
+    Arm(unit.caster, entry, unit.flyout)
+    if unit.clicker then Arm(unit.clicker, entry, unit.flyout) end
 end
 
 -- What the key casts, worked out again out of a fight and set where it changed; `fresh`: set whatever it was.
@@ -522,7 +523,7 @@ local function Fight(unit)
     local names, list = {}, {}
     for step = 0, n - 1 do
         local i = (from - 1 + step) % n + 1
-        local name = Able(entries[i]) and Named(entries[i])
+        local name = Able(entries[i], flyout) and Named(entries[i])
         if name then
             names[#names + 1] = name
             list[#list + 1] = i

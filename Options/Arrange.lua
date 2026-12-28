@@ -140,6 +140,11 @@ local TEXT = {
     hideSpellsTip = "A flyout can hold spells this character does not have, such as a talent from your other spec or "
         .. "a spell an alt has not trained yet. On, they are left out until the character has them. Off, they show "
         .. "grayed. They always show while the flyout's window is open.",
+    conjure = "Remake conjured items",
+    conjureTip = "When you run out of a conjured item in a flyout you made by hand, such as a Mana Gem, a "
+        .. "Healthstone or conjured food or water, a press of its icon casts the spell that makes it, if this "
+        .. "character knows that spell. Once you have the item again, the icon uses it. If you run out in a fight, "
+        .. "the icon changes when the fight ends.",
     around = "Open around the button in gamepad mode",
     aroundTip = "On the bars of gamepad mode a flyout opens around its button, each icon on the side its pad "
         .. "button is: up, right, down, left. Off, it opens as a strip.",
@@ -747,6 +752,7 @@ function A.Boxes()
     w.ranks:SetChecked(F.Ranked())
     w.hide:SetChecked(F.Hiding())
     w.hideSpells:SetChecked(F.HidingSpells())
+    w.conjure:SetChecked(F.Conjures())
     if w.nests then w.nests:SetChecked(F.Nests()) end
     w.twice:SetChecked(F.Twice())
     -- Its key pressed again is nothing where no flyout's key opens it: grayed, saying why in red where it says what it
@@ -1103,6 +1109,13 @@ end
 -- its twin for spells: those the character has not learned
 function A.HideSpells(on)
     local ok, why = F.SetHidingSpells(on)
+    if not ok and why then ns.Warn(why) end
+    A.Refresh()
+end
+
+-- a conjured item of none: its icon makes it
+function A.Conjure(on)
+    local ok, why = F.SetConjures(on)
     if not ok and why then ns.Warn(why) end
     A.Refresh()
 end
@@ -2097,7 +2110,8 @@ function A.Build(page, above, scrolled)
             -- (under the box for the last one used, which it goes with)
             { { "hints", TEXT.hints, TEXT.hintsTip, A.Hints }, { "wheel", TEXT.wheel, TEXT.wheelTip, A.Wheel } },
             { { "lock", TEXT.lock, TEXT.lockTip, A.Lock }, { "nests", TEXT.nests, TEXT.nestsTip, A.Nests } },
-            { { "hideSpells", TEXT.hideSpells, TEXT.hideSpellsTip, A.HideSpells } },
+            { { "hideSpells", TEXT.hideSpells, TEXT.hideSpellsTip, A.HideSpells },
+                { "conjure", TEXT.conjure, TEXT.conjureTip, A.Conjure } },
         } },
         { text = TEXT.closing, rows = {
             -- what opens a flyout first, then what shuts it (a ring's closing as its key is let go stands by

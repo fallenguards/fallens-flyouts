@@ -14,6 +14,7 @@
 Core\Profiles.lua
 Core\Core.lua
 Core\Bars.lua
+Core\Made.lua
 UI\Art.lua
 UI\List.lua
 Core\Binds.lua

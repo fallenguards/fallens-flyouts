@@ -2518,13 +2518,16 @@ end
 
 -- An entry's own tooltip in `tip`, as a bar button holding it shows it; for its icon in a flyout, and for the
 -- bar button that shows it as the last one used (F.ShowLast)
-function F.FillTip(tip, entry)
+function F.FillTip(tip, entry, flyout)
     if entry.kind == "spell" then
         -- with its rank, as the spellbook and the bars show it
         tip:SetSpellByID(entry.id, false, true)
     elseif entry.kind == "item" and Bars.OwnToy(entry.id) and tip.SetToyByItemID then
         -- as the Toy Box and a bar button show a toy: what it does, not the item that teaches it
         tip:SetToyByItemID(entry.id)
+    elseif entry.kind == "item" and F.Makes(entry, flyout) then
+        -- what a press does now: the spell that makes it
+        tip:SetSpellByID((F.Makes(entry, flyout)), false, true)
     elseif entry.kind == "item" then
         tip:SetItemByID(entry.id)
     elseif Bars.Kinds[entry.kind] then
@@ -2558,7 +2561,7 @@ local function EntryTip(self)
     -- while keys are being set, a hover says how instead
     if ns.Keys and ns.Keys.Enter(self) then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    F.FillTip(GameTooltip, entry)
+    F.FillTip(GameTooltip, entry, self.flyout)
     -- its flyout open for the ability its button shows to be chosen: a click on it is that, and casts nothing
     for _, key in ipairs(F.InnerAll()) do
         if F.InnerShows(self.flyoutUnit and self.flyoutUnit.flyout, key) then
@@ -2602,9 +2605,36 @@ end
 -- casts, and that. A toy of the player's own is used as the Toy Box uses it (the item calls take it for one
 -- in the bags: the game's item tooltip, "Use: Adds this toy to your Toy Box."); a mount and a battle pet by
 -- the slash command the game has for each; an outfit by the game's own action for one.
-function F.Casting(entry)
+-- A conjured item the player has none of, where the character knows the spell that makes it: its icon makes it.
+-- Gives the spell and the words a macro casts it by.
+function F.MakesItem(id, flyout)
+    if not F.Conjures(flyout) or Bars.OwnToy(id) then return nil end
+    local spell, words = Bars.Maker(id)
+    if not spell then return nil end
+    local count = C_Item.GetItemCount(id)
+    if (issecretvalue and issecretvalue(count)) or type(count) ~= "number" or count > 0 then return nil end
+    return spell, words
+end
+function F.Makes(entry, flyout)
+    if not entry or entry.kind ~= "item" then return nil end
+    return F.MakesItem(entry.id, flyout)
+end
+-- a laid flyout's icons no longer make or use as they were laid: the bags changed under one of them
+function F.Remade(flyout)
+    local unit = F.UnitOf(flyout)
+    for _, frame in ipairs(unit and unit.entries or {}) do
+        if frame.entry and (F.Makes(frame.entry, flyout) ~= nil) ~= (frame.makes == true) then return true end
+    end
+    return false
+end
+function F.Casting(entry, flyout)
     if entry.kind == "item" and Bars.OwnToy(entry.id) then return "toy", "toy", entry.id end
-    if entry.kind == "item" then return "item", "item", "item:" .. entry.id end
+    if entry.kind == "item" then
+        -- (as a macro's text: to the secure code the icon is still no spell, and stays put in a fight)
+        local _, words = F.Makes(entry, flyout)
+        if words then return "macro", "macrotext", "/cast " .. words end
+        return "item", "item", "item:" .. entry.id
+    end
     if entry.kind == "macro" then return "macro", "macro", Macros.Run(entry) end
     local own = Bars.Kinds[entry.kind]
     if own and own.Casting then return own.Casting(entry.id) end
@@ -2911,7 +2941,7 @@ function F.Unlearned(id)
 end
 
 -- dimmed as a bar button: blue short of power, gray unusable; says whether it is neither, and whether it is short
-local function Dim(icon, kind, id)
+local function Dim(icon, kind, id, flyout)
     local usable, short = true, false
     if kind == "spell" and F.Unlearned(id) then
         usable = false
@@ -2920,6 +2950,9 @@ local function Dim(icon, kind, id)
     elseif kind == "item" and Bars.OwnToy(id) then
         -- the item calls take a toy for one in the bags, and say it is unusable
         usable = Bars.ToyUsable(id)
+    elseif kind == "item" and F.MakesItem(id, flyout) then
+        -- none left and the spell that makes it known: as that spell can be cast
+        usable, short = C_Spell.IsSpellUsable((F.MakesItem(id, flyout)))
     elseif kind == "item" then
         -- An item not loaded yet reads unusable with no stack: draw it ready, request its data, redraw.
         local cached = C_Item.IsItemDataCachedByID and C_Item.IsItemDataCachedByID(id)
@@ -3372,7 +3405,7 @@ local function State(unit)
             local kind, id = Casts(entry)
             frame.cooldown:SetHideCountdownNumbers(not numbers)
             Sweep(frame.cooldown, kind, id)
-            frame.clear, frame.short = Dim(frame.icon, kind, id)
+            frame.clear, frame.short = Dim(frame.icon, kind, id, unit.flyout)
             -- one that cannot be used as it stands: each icon red, over whatever the game's dimming gave it
             if F.Broken(unit.flyout) then
                 frame.icon:SetVertexColor(F.BROKEN[1], F.BROKEN[2], F.BROKEN[3])
@@ -5039,7 +5072,7 @@ local function Lay(unit)
         -- even after a combat move left the slot empty, but leave an already empty button alone.
         if entry or frame:GetAttribute("type") or frame:GetAttribute("ffmark") then
             local how, attribute, casts
-            if entry then how, attribute, casts = F.Casting(entry) end
+            if entry then how, attribute, casts = F.Casting(entry, flyout) end
             frame:SetAttribute("type", how)
             frame:SetAttribute("spell", nil)
             frame:SetAttribute("*spell*", nil)
@@ -5055,6 +5088,8 @@ local function Lay(unit)
                 if attribute == "spell" then frame:SetAttribute("*spell*", F.SpellWord(casts)) end
                 frame.icon:SetTexture(F.Shown(entry))
             end
+            -- (an item whose press makes it, for F.Remade)
+            frame.makes = entry ~= nil and entry.kind == "item" and how == "macro" or nil
             local help, harm = Leaning(entry)
             frame:SetAttribute("fhelp", help)
             frame:SetAttribute("fharm", harm)
@@ -5517,9 +5552,11 @@ F.Full = Full
 -- An item the player has none of; a spell, a macro, a mount or a pet is never lacking, nor a toy of the
 -- player's own: it is kept in the Toy Box, and the bags hold none of it. Until 1.1.6 a toy was left out
 -- the moment it was added, and dropped again it was refused as one the flyout held already.
-local function Lacks(entry)
+local function Lacks(entry, flyout)
     if entry.kind ~= "item" or not C_Item.GetItemCount then return false end
     if Bars.OwnToy(entry.id) then return false end
+    -- (one whose icon makes it is never lacking)
+    if F.Conjures(flyout) and Bars.Maker(entry.id) then return false end
     local count = C_Item.GetItemCount(entry.id)
     if Hidden(count) or type(count) ~= "number" then return false end
     return count == 0
@@ -5534,7 +5571,7 @@ function F.Held(flyout)
     -- (items of none and spells not learned, each where its setting is on)
     local items, spells = F.Hiding(flyout), F.HidingSpells(flyout)
     for _, entry in ipairs(Full(flyout)) do
-        local away = (items and Lacks(entry)) or (spells and entry.kind == "spell" and F.Unlearned(entry.id))
+        local away = (items and Lacks(entry, flyout)) or (spells and entry.kind == "spell" and F.Unlearned(entry.id))
         if (nests and entry.nest) or not away then out[#out + 1] = entry end
     end
     return out
@@ -7413,7 +7450,7 @@ function F.PadInUse() return PadInUse(), witness end
 function F.Wrapped(name) return wrapped[name] == true end
 
 -- Per-flyout settings (`sets`), from the icon window's Advanced side; none set means the profile's.
--- On or off: hover, twice, away, other, keys, hide, hideSpells, ranks, keep, pin, bind, fromLeft.
+-- On or off: hover, twice, away, other, keys, hide, hideSpells, conjure, ranks, keep, pin, bind, fromLeft.
 -- Others: close seconds (0 never), size, back, countSize.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "hideSpells", "ranks",
     "clickLeft", "clickRight", "clickMiddle", "clickLeftCtrl", "clickLeftAlt", "clickLeftShift", "clickRightCtrl",
@@ -7421,11 +7458,11 @@ F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "
     "keyShift", "wheel", "keyShown", "keep", "bind", "style", "ring", "ringShut", "ringMark", "indicator", "hub",
     "hints", "spread", "fromLeft", "pin", "lock", "inKey", "inLeft", "inRight", "inMiddle", "inLeftCtrl",
     "inLeftAlt", "inLeftShift", "inRightCtrl", "inRightAlt", "inRightShift", "inMiddleCtrl", "inMiddleAlt",
-    "inMiddleShift", "ringRim", "countSize" }
+    "inMiddleShift", "ringRim", "countSize", "conjure" }
 -- (keyShown and keyCtrl, keyAlt, keyShift: its keys are bound afresh, to the button that casts or to its arrow; bind:
 -- its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, hideSpells = true, ranks = true, keyShown = true, bind = true,
-    style = true, countSize = true,
+    style = true, countSize = true, conjure = true,
     keyCtrl = true, keyAlt = true, keyShift = true,
     ring = true, ringRim = true, ringMark = true, indicator = true, hub = true, spread = true, fromLeft = true,
     pin = true }
@@ -7729,11 +7766,28 @@ function F.SetHidingSpells(on)
     F.Apply()
     return true
 end
+-- A conjured item of none is made by its icon (the flyout's own, else the profile's; off by default): F.MakesItem.
+function F.Conjures(flyout)
+    local own = F.Own(flyout, "conjure")
+    if own ~= nil then return own == true end
+    local data = P.Data()
+    return data ~= nil and data.conjure == true
+end
+function F.SetConjures(on)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    data.conjure = on and true or nil
+    F.Apply()
+    return true
+end
 -- a flyout set to leave something out: items of none, or spells not learned
 function F.Leaves(flyout) return F.Hiding(flyout) or F.HidingSpells(flyout) end
 -- The spells learned changed: flyouts that leave out the ones not learned are laid again where they would show others.
 function F.Relearned()
     for _, flyout in ipairs(list or {}) do
+        -- (a spell that makes a conjured item, learned or lost)
+        if not flyout.auto and F.Remade(flyout) then return F.ApplyLater() end
         if not flyout.auto and F.HidingSpells(flyout) and F.Hides(flyout) then
             local held = F.Held(flyout)
             local same = #held == #flyout.entries
@@ -9017,7 +9071,7 @@ do
         end
         Sweep(cool, kind, id)
         cool:Show()
-        unit.faceClear, unit.faceShort = Dim(unit.face, kind, id)
+        unit.faceClear, unit.faceShort = Dim(unit.face, kind, id, unit.flyout)
         Count(count, kind, id)
         count:Show()
         -- What it shows, as the game is asked about it (Casts), kept for the looks of one thing alone below: the icon a
@@ -9043,7 +9097,7 @@ do
             local unit = units[f]
             if unit.hushedOn then
                 if Kept(unit) then
-                    unit.faceClear, unit.faceShort = Dim(unit.face, unit.lookKind, unit.lookId)
+                    unit.faceClear, unit.faceShort = Dim(unit.face, unit.lookKind, unit.lookId, unit.flyout)
                     -- (only where the bars tint an icon out of reach or short of power is there anything to paint
                     -- over the dimming)
                     if unit.faceTinted or (unit.faceFar and F.FarTint()) or (unit.faceShort and F.ShortTint()) then
@@ -10394,6 +10448,7 @@ events:SetScript("OnEvent", function(_, event, on)
         end
     elseif event == "SPELLS_CHANGED" or event == "PLAYER_TALENT_UPDATE" then
         if next(F.unlearned) then F.unlearned = {} end
+        Bars.MakersChanged()
         F.Respell()
         F.Looks()
         F.Relearned()

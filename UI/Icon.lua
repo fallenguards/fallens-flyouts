@@ -293,6 +293,7 @@ local TEXT = {
     hidden = "Hidden",
     hide = "Items I have none of:",
     hideSpells = "Spells not learned:",
+    conjure = "Remake conjured items:",
     grayed = "Grayed",
     ranks = "Spell ranks:",
     inOrder = "In rank order",
@@ -1197,6 +1198,8 @@ local SET_SPECS = {
         choices = { { false, TEXT.grayed }, { true, TEXT.hidden } }, every = function() return F.Hiding() end },
     { key = "hideSpells", part = 3, row = 7, words = TEXT.hideSpells, page = "hideSpells",
         choices = { { false, TEXT.grayed }, { true, TEXT.hidden } }, every = function() return F.HidingSpells() end },
+    { key = "conjure", part = 3, row = 7, words = TEXT.conjure, choices = Choices(), page = "conjure",
+        every = function() return F.Conjures() end },
     { key = "ranks", part = 3, row = 8, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
         page = "ranks", every = function() return F.Ranked() end },
     { key = "keyShown", part = 4, row = 1, words = TEXT.keyShown, name = TEXT.keyShownName, action = true,
@@ -2248,6 +2251,7 @@ local function BuildParts(content)
     Set("ranks", function() return ByHand() and F.HasRanks() end)
     Set("hide", ByHand)
     Set("hideSpells", ByHand)
+    Set("conjure", ByHand)
     Set("lock", ByHand)
     Set("bind")
     Set("keys", Keyed)
@@ -2621,7 +2625,7 @@ do
                 tip:SetText(F.Tip(flyout), 1, 1, 1, 1, true)
             end
         elseif last then
-            F.FillTip(tip, last)
+            F.FillTip(tip, last, flyout)
         end
         local said = broken ~= nil or mode == "name"
         if broken then tip:AddLine(broken, 1, 0.125, 0.125, true) end

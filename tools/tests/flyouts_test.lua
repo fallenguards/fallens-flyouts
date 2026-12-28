@@ -19928,7 +19928,7 @@ do
         and adv.labels.keyCtrl.text == "Ctrl + Keybind action:", "and one for each of them with each key held")
     check(table.concat(labels, " | ") == "On mouseover: | Its key again: | Click elsewhere: | Another ability's key: | "
         .. "Left open: | Casting from it: | Size: | Background: | Automatic keybinds: | Keys on icons: | "
-        .. "Items I have none of: | Spells not learned: | Spell ranks: | "
+        .. "Items I have none of: | Spells not learned: | Remake conjured items: | Spell ranks: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
         .. "Mouse wheel action: | Flyout style: | Ring style: | Ring border: | "
@@ -21865,6 +21865,188 @@ do
     for i = 1, #flyout.entries do clean = clean and entry(kept.index, i).attrs.marker == nil end
     check(clean and F.At("ActionButton10") == nil and F.At("ActionButton11") == nil,
         "taken off the bars, they leave nothing behind on the icons or the buttons")
+end
+
+print("a conjured item the character can make: with its setting on and none left its icon makes it, and uses it "
+    .. "once there is one again")
+do
+    local F = NS.Flyouts
+    local flyout, unit = KEEP_BIND.Start()
+    NS.ProfileUI.Build()
+    NS.Arrange.Refresh()
+    local w = NS.ProfileUI.panel.arrange
+    local known, names, had, ranks = W.knownSpells, W.spellNames, W.bags, W.ranks
+    local function bags(list)
+        W.bags = list
+        fire("BAG_UPDATE_DELAYED")
+        for _ = 1, 4 do flushAll() end
+        flyout, unit = F.At("ActionButton9")
+    end
+    local function spells()
+        fire("SPELLS_CHANGED")
+        for _ = 1, 4 do flushAll() end
+        flyout, unit = F.At("ActionButton9")
+    end
+    local function icon(item)
+        for i, one in ipairs(flyout.entries) do
+            if one.kind == "item" and one.id == item then return entry(unit.index, i), one end
+        end
+    end
+    W.spellNames = { [759] = "Conjure Mana Agate", [23517] = "Create Healthstone (Minor)",
+        [6201] = "Create Healthstone (Minor)" }
+    W.ranks = { [587] = { "Conjure Food", 1 }, [597] = { "Conjure Food", 2 } }
+    W.knownSpells = { [759] = true, [6201] = true, [587] = true, [597] = true }
+    -- a mana gem, a healthstone and a conjured bread in the bags and in the flyout
+    W.bags = { 5514, 5512, 1113 }
+    for _, item in ipairs({ 5514, 5512, 1113 }) do
+        F.StackLed(flyout.main, { kind = "item", id = item }, W.frames.ActionButton9)
+    end
+    spells()
+    local gem, gemEntry = icon(5514)
+    check(gem ~= nil and gem.attrs.type == "item" and gem.attrs.item == "item:5514" and F.Makes(gemEntry) == nil
+        and gem.makes == nil, "with one in the bags its icon uses it, as any item's")
+    -- as shipped the setting is off: used up, it is an item of none like any other, grayed, or hidden where that is on
+    bags({})
+    gem, gemEntry = icon(5514)
+    local asItem = gem ~= nil and gem.attrs.type == "item" and gem.attrs.item == "item:5514" and gem.makes == nil
+        and F.Makes(gemEntry) == nil
+    F.SetHiding(true)
+    flyout, unit = F.At("ActionButton9")
+    local leftOut = icon(5514) == nil
+    F.SetHiding(false)
+    flyout, unit = F.At("ActionButton9")
+    check(not F.Conjures() and NS.Profiles.Data().conjure == nil and w.conjure ~= nil
+        and w.conjure.words.text == "Remake conjured items" and not w.conjure:GetChecked() and asItem and leftOut,
+        ("as shipped its box on the General page is off, and a conjured item used up is an item of none like any "
+        .. "other (%s %s)"):format(tostring(asItem), tostring(leftOut)))
+    local y = function(box) return select(5, box:GetPoint()) end
+    check(y(w.conjure) == y(w.hideSpells) and w.conjure.point[4] == w.hide.point[4],
+        "the box stands beside Hide spells I have not learned, in the second column")
+    local found = NS.Search.Find("conjure")
+    local byItem = NS.Search.Find("mana gem")
+    check(found[1] ~= nil and found[1].name == NS.Arrange.TEXT.conjure and byItem[1] ~= nil
+        and byItem[1].name == NS.Arrange.TEXT.conjure, "the settings' search finds it by conjure and by mana gem")
+    -- in a fight the box changes nothing, and says why
+    KEEP_BIND.Fight(true)
+    local done, why = F.SetConjures(true)
+    KEEP_BIND.Fight(false)
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    check(done == false and why == F.TEXT.fight and not F.Conjures(), "in a fight the setting is not changed")
+    -- the box ticked, as a player does: the icon stays and makes it, by the spell's name; the stone by the player's
+    -- own spell of that name (a bracket in it: an empty rank after it), the bread by the rank that makes that bread
+    w.conjure:SetChecked(true)
+    w.conjure.scripts.OnClick(w.conjure)
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    check(F.Conjures() and NS.Profiles.Data().conjure == true and w.conjure:GetChecked(),
+        "ticked, the setting is on for this profile")
+    local stone, bread
+    gem, gemEntry = icon(5514)
+    stone, bread = icon(5512), icon(1113)
+    check(gem ~= nil and gem.attrs.type == "macro" and gem.attrs.macrotext == "/cast Conjure Mana Agate"
+        and gem.attrs.item == nil and gem.attrs.ffmark == "item:5514" and gem.makes == true
+        and stone.attrs.macrotext == "/cast Create Healthstone (Minor)()"
+        and bread.attrs.macrotext == "/cast Conjure Food(Rank 2)",
+        ("none left: its icon stays and casts the spell that makes it (%s | %s | %s)"):format(
+            tostring(gem and gem.attrs.macrotext), tostring(stone and stone.attrs.macrotext),
+            tostring(bread and bread.attrs.macrotext)))
+    local told = {}
+    F.FillTip({ SetSpellByID = function(_, id) told.spell = id end, SetItemByID = function(_, id) told.item = id end },
+        gemEntry)
+    check(told.spell == 759 and told.item == nil, "its tooltip is then the spell's: what a press does")
+    -- with Hide items I have none of on, it is not hidden: it has a use
+    F.SetHiding(true)
+    flyout, unit = F.At("ActionButton9")
+    local stays = icon(5514) ~= nil
+    F.SetHiding(false)
+    flyout, unit = F.At("ActionButton9")
+    -- made: it uses the item again
+    bags({ 5514 })
+    gem = icon(5514)
+    check(stays and gem.attrs.type == "item" and gem.attrs.item == "item:5514" and gem.attrs.macrotext == nil
+        and gem.makes == nil, "Hide items I have none of leaves it in; made again, its icon uses it")
+    -- in a fight nothing on a bar changes: used up there, its icon makes it once the fight is over
+    KEEP_BIND.Fight(true)
+    W.bags = {}
+    fire("BAG_UPDATE_DELAYED")
+    flushAll()
+    gem = icon(5514)
+    local waits = gem.attrs.type == "item"
+    KEEP_BIND.Fight(false)
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    gem = icon(5514)
+    check(waits and gem.attrs.type == "macro", "used up in a fight, its icon makes it once the fight is over")
+    -- a character that does not know the spell: an item of none like any other, grayed, or hidden where that is on
+    W.knownSpells[759] = nil
+    spells()
+    gem = icon(5514)
+    local plain = gem ~= nil and gem.attrs.type == "item"
+    F.SetHiding(true)
+    flyout, unit = F.At("ActionButton9")
+    local hidden = icon(5514) == nil and icon(5512) ~= nil
+    F.SetHiding(false)
+    check(plain and hidden, "without the spell it is an item of none like any other: grayed, or hidden where that is on")
+    -- the box cleared again: with the spell known and none left, the icon is the item's once more
+    W.knownSpells[759] = true
+    spells()
+    gem = icon(5514)
+    local made = gem ~= nil and gem.attrs.type == "macro"
+    w.conjure:SetChecked(false)
+    w.conjure.scripts.OnClick(w.conjure)
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    gem = icon(5514)
+    check(made and not F.Conjures() and NS.Profiles.Data().conjure == nil and gem ~= nil and gem.attrs.type == "item"
+        and gem.attrs.macrotext == nil and gem.makes == nil, "cleared again, its icon is the item's once more")
+    -- one flyout's own word over the setting for every flyout: on for it alone, from the row in its window
+    NS.Icon.Open(flyout)
+    NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
+    local adv = NS.Icon.advanced
+    local row = adv.sets.conjure ~= nil and adv.sets.conjure:IsShown() and adv.labels.conjure.text == "Remake conjured items:"
+        and adv.sets.conjure.Text.text == "Default (Off)"
+    for _, choice in ipairs(adv.sets.conjure and adv.sets.conjure.rows or {}) do
+        if choice.label == "On" then choice.pick() end
+    end
+    W.frames.FallensFlyoutsIconPopup:OkayButton_OnClick()
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    gem, gemEntry = icon(5514)
+    local shown = {}
+    F.FillTip({ SetSpellByID = function(_, id) shown.spell = id end, SetItemByID = function(_, id) shown.item = id end },
+        gemEntry, flyout)
+    local ownOn = F.Own(flyout, "conjure") == true and F.Conjures(flyout) and not F.Conjures() and gem ~= nil
+        and gem.attrs.type == "macro" and gem.makes == true and shown.spell == 759 and F.Makes(gemEntry) == nil
+    check(row and ownOn, ("its window has the row, Default (Off) as shipped; set to On there, this flyout's conjured "
+        .. "item is made by its icon with the setting for every flyout off (%s %s)"):format(tostring(row),
+        tostring(ownOn)))
+    -- and off for it alone with the setting on for every flyout: an item of none, hidden where that is on
+    F.SetConjures(true)
+    F.SetSets(flyout, { conjure = false })
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    gem = icon(5514)
+    local ownOff = F.Conjures() and not F.Conjures(flyout) and gem ~= nil and gem.attrs.type == "item"
+        and gem.makes == nil
+    F.SetSets(flyout, { hide = true })
+    flyout, unit = F.At("ActionButton9")
+    local ownHidden = icon(5514) == nil
+    F.SetSets(flyout, { hide = F.DEFAULT, conjure = F.DEFAULT })
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    gem = icon(5514)
+    local back = flyout.sets == nil and gem ~= nil and gem.attrs.type == "macro"
+    F.SetConjures(false)
+    for _ = 1, 4 do flushAll() end
+    flyout, unit = F.At("ActionButton9")
+    check(ownOff and ownHidden and back and not F.Conjures(), ("set to Off for it alone with the setting for every "
+        .. "flyout on, its item of none is an item, left out where items of none are; back on Default it goes by the "
+        .. "setting for every flyout (%s %s %s)"):format(tostring(ownOff), tostring(ownHidden), tostring(back)))
+    W.knownSpells, W.spellNames, W.bags, W.ranks = known, names, had, ranks
+    spells()
+    fire("BAG_UPDATE_DELAYED")
+    for _ = 1, 4 do flushAll() end
 end
 
 print("a ready-made flyout of the pet's action bar: its commands and abilities, as the bar has them now")

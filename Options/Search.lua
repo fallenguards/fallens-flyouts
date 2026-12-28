@@ -99,10 +99,11 @@ local function Gather()
         return general.back, general.back.Text, AT.ringNeeds
     end)
     -- the boxes, and the choices under two of them
-    for _, key in ipairs({ "hide", "hideSpells", "twice", "last", "hints", "wheel", "lock", "nests", "hover",
+    local more = { pin = "several multiple at once stay", conjure = "conjure create mage warlock soulstone" }
+    for _, key in ipairs({ "hide", "hideSpells", "conjure", "twice", "last", "hints", "wheel", "lock", "nests", "hover",
         "ringShut", "ringRim", "away", "other", "closeOn", "keep", "pin" }) do
         local check = w[key]
-        Adds(check.words:GetText(), check.tip, key == "pin" and "several multiple at once stay" or nil, function()
+        Adds(check.words:GetText(), check.tip, more[key], function()
             if check:IsShown() then return check, check.words end
             return rows.style.drop, rows.style.label, TEXT.ring
         end)

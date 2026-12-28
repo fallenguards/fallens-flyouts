@@ -839,6 +839,8 @@ function A.Refresh()
             -- one made by hand: it shows what the player has of it
             if not Alike(F.Held(flyout), flyout.entries or {}) then changed = true end
         end
+        -- (a conjured item used up, or made again: its icon makes it, or uses it)
+        if not flyout.auto and F.Remade(flyout) then changed = true end
     end
     -- word on items is listened for only while some is owed, and only for those
     if next(owed) then

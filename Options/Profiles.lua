@@ -993,6 +993,7 @@ do
         Note(F.CountSize() ~= 1, ("item count size %d%%"):format(math.floor(F.CountSize() * 100 + 0.5)))
         Note(F.Hiding(), "hide items I have none of: on")
         Note(F.HidingSpells(), "hide spells not learned: on")
+        Note(F.Conjures(), "remake conjured items: on")
         Note(not F.Ranked(), "spell ranks in order: off")
         Note(F.Twice(), "press a flyout's key again for the last one used: on")
         Note(F.ShowLast(), "show the last used ability on its button: on")
