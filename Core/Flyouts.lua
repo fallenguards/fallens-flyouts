@@ -2445,6 +2445,8 @@ function F.Ends(flyout, i)
 end
 
 function F.Icon(entry)
+    -- (one of a ready-made flyout that wears another spell's picture: Core/Auto.lua, Named)
+    if entry.picture then return entry.picture end
     if entry.kind == "spell" then return (C_Spell.GetSpellTexture(entry.id)) end
     if entry.kind == "item" then return C_Item.GetItemIconByID(entry.id) end
     if Bars.Kinds[entry.kind] then return Bars.Kinds[entry.kind].Icon(entry.id) end

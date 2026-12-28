@@ -1748,8 +1748,21 @@ C_Spell = {
         local ranked = W.ranks and W.ranks[id]
         return ranked and ranked[2] and ("Rank " .. ranked[2]) or ""
     end,
+    -- W.passive: spells that are never cast (a gathering skill of the classic clients)
+    IsSpellPassive = function(id) return W.passive ~= nil and W.passive[id] == true end,
     -- the spell a name stands for, as a macro reads it: "Name(Rank n)" that rank, a name alone its highest rank
     GetSpellIDForSpellIdentifier = function(text)
+        -- (a spell with a name of its own, by that name; with a bracket in it, by the name and an empty rank)
+        -- (of several spells of one name, the one the character has, as the client answers)
+        local named
+        for id, name in pairs(W.spellNames or {}) do
+            local bracketed = name:find("(", 1, true) ~= nil
+            if (text == name and not bracketed) or text == name .. "()" then
+                if W.knownSpells and W.knownSpells[id] then return id end
+                named = named or id
+            end
+        end
+        if named then return named end
         local plain = tonumber(tostring(text):match("^Spell (%d+)$"))
         if plain and W.unlearned and W.unlearned[plain] then return nil end
         if plain then return plain end

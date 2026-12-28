@@ -7680,7 +7680,7 @@ do
     local names = {}
     for i, part in ipairs(Auto.Parts()) do names[i] = part.name end
     check(table.concat(names, "|")
-        == "Food|Drink|Potions|Elixirs|Flasks|Scrolls|Bandages|Quest Items|Portals|Teleports|Explosives and Devices|Other",
+        == "Food|Drink|Potions|Elixirs|Flasks|Scrolls|Bandages|Quest Items|Portals|Teleports|Professions|Hearthstones|Explosives and Devices|Other",
         "the kinds to tick: the ready-made ones, then the game's other kinds of consumable under the game's names, none of "
             .. "them twice and none the game keeps only for old items: " .. table.concat(names, "|"))
 
@@ -21751,6 +21751,108 @@ do
     for i = 1, #flyout.entries do clean = clean and entry(kept.index, i).attrs.marker == nil end
     check(clean and F.At("ActionButton10") == nil and F.At("ActionButton11") == nil,
         "taken off the bars, they leave nothing behind on the icons or the buttons")
+end
+
+print("ready-made flyouts of professions and of hearthstones: what the character has of each, kept up")
+do
+    local F, Auto = NS.Flyouts, NS.Auto
+    KEEP_BIND.Start()
+    W.macros = W.macros or {}
+    local function said(list)
+        local out = {}
+        for i, entry in ipairs(list or {}) do out[i] = entry.kind .. " " .. entry.id end
+        return table.concat(out, ", ")
+    end
+    local known, ranks, toys, bags, passive = W.knownSpells, W.ranks, W.toys, W.bags, W.passive
+    local shown = {}
+    for _, kind in ipairs(Auto.Shown()) do shown[kind.id] = kind end
+    local brief = {}
+    for _, kind in ipairs(Auto.Shown(true)) do brief[kind.id] = kind end
+    W.knownSpells, W.bags, W.toys = {}, {}, {}
+    check(shown.professions ~= nil and shown.hearthstones ~= nil and shown.hearthstones.icon == 134414
+        and brief.professions == nil and brief.hearthstones == nil and said(Auto.Entries("professions")) == ""
+        and said(Auto.Entries("hearthstones")) == "",
+        "both are offered on the settings page; with no profession and no hearthstone each is empty")
+    -- Alchemy; Enchanting with Disenchant; Fishing at the rank the character has; Herbalism, never cast, is left out
+    W.ranks = { [7620] = { "Fishing", 1 }, [7731] = { "Fishing", 2 } }
+    W.knownSpells = { [2259] = true, [7411] = true, [13262] = true, [7731] = true, [2366] = true }
+    W.passive = { [2366] = true }
+    check(said(Auto.Entries("professions")) == "spell 2259, spell 7411, spell 13262, spell 7731",
+        "Professions holds each profession the character has with what goes with it, a skill of ranks at its own "
+        .. "rank, and none that is never cast: " .. said(Auto.Entries("professions")))
+    -- a profession's spell of another number than the listed one, with a picture of its own, wears the listed one's
+    do
+        local fishing
+        for _, entry in ipairs(Auto.Entries("professions")) do
+            if entry.id == 7731 then fishing = entry end
+        end
+        local own, listed = C_Spell.GetSpellTexture(7731), C_Spell.GetSpellTexture(7620)
+        check(fishing ~= nil and own ~= listed and fishing.picture == listed and F.Icon(fishing) == listed
+            and Auto.Entries("professions")[1].picture == nil,
+            "a profession found under another number than the listed one wears the listed one's picture; one found "
+            .. "under its own wears its own")
+    end
+    W.cursor = nil
+    local picked, name = Auto.Pick("professions")
+    PlaceAction(10)
+    flushAll()
+    local craft, unit = F.At("ActionButton10")
+    check(picked == true and name == "Professions" and craft ~= nil and craft.auto == "professions"
+        and #craft.entries == 4 and entry(unit.index, 1).attrs.type == "spell" and entry(unit.index, 1).attrs.spell == 2259,
+        "on a bar button its icons cast the profession spells")
+    check(craft.entries[4].id == 7731 and craft.entries[4].picture == 7620 and entry(unit.index, 4).icon.texture == 7620
+        and entry(unit.index, 4).attrs.spell == 7731 and entry(unit.index, 1).icon.texture == 2259,
+        "there the one found under another number is drawn with the listed one's picture, and casts its own spell: "
+        .. tostring(entry(unit.index, 4).icon.texture))
+    W.knownSpells[2550] = true
+    fire("SPELLS_CHANGED")
+    for _ = 1, 4 do flushAll() end
+    craft = F.At("ActionButton10")
+    check(craft ~= nil and said(craft.entries) == "spell 2259, spell 7411, spell 13262, spell 2550, spell 7731",
+        "a profession learned joins its flyout, in its place: " .. said(craft and craft.entries))
+    -- Hearthstones: the stone in the bags, the toys owned in their order, a shaman's Astral Recall
+    W.bags, W.toys = { 6948 }, { [166746] = true, [54452] = true }
+    W.knownSpells[556] = true
+    fire("BAG_UPDATE_DELAYED")
+    flushAll()
+    check(said(Auto.Entries("hearthstones")) == "item 6948, item 54452, item 166746, spell 556",
+        "Hearthstones holds the stone, the toys owned that take its place and Astral Recall: "
+        .. said(Auto.Entries("hearthstones")))
+    W.cursor = nil
+    Auto.Pick("hearthstones")
+    PlaceAction(11)
+    flushAll()
+    local home, homeUnit = F.At("ActionButton11")
+    check(home ~= nil and #home.entries == 4 and entry(homeUnit.index, 1).attrs.type == "item"
+        and entry(homeUnit.index, 2).attrs.type == "toy" and entry(homeUnit.index, 2).attrs.toy == 54452
+        and W.macros.Hearthstones ~= nil and W.macros.Hearthstones[1] == 134414,
+        "on a bar button the stone is used as an item and a toy as the Toy Box uses it")
+    W.toys[172179] = true
+    fire("TOYS_UPDATED")
+    for _ = 1, 4 do flushAll() end
+    home = F.At("ActionButton11")
+    check(home ~= nil and said(home.entries) == "item 6948, item 54452, item 166746, item 172179, spell 556",
+        "a toy learned joins it: " .. said(home and home.entries))
+    -- a flyout of one's own can hold them with others
+    local mixed = Auto.Mix({ "hearthstones", "professions" })
+    check(mixed ~= nil and said(Auto.Entries(mixed.id)):find("item 6948, item 54452", 1, true) == 1
+        and said(Auto.Entries(mixed.id)):find("spell 2259", 1, true) ~= nil,
+        "a flyout of your own can hold both: " .. said(mixed and Auto.Entries(mixed.id)))
+    if mixed then Auto.Unmix(mixed.id) end
+    for _, flyout in ipairs({ craft, home }) do
+        if flyout then F.Forget(flyout, "x") end
+    end
+    W.placed[10], W.placed[11] = nil, nil
+    fire("ACTIONBAR_SLOT_CHANGED", 10)
+    fire("ACTIONBAR_SLOT_CHANGED", 11)
+    for _, macro in ipairs({ "Professions", "Hearthstones" }) do
+        if W.macros[macro] then DeleteMacro(macro) end
+    end
+    W.knownSpells, W.ranks, W.toys, W.bags, W.passive = known, ranks, toys, bags, passive
+    fire("BAG_UPDATE_DELAYED")
+    for _ = 1, 4 do flushAll() end
+    KEEP_BIND.Start()
+    check(F.At("ActionButton10") == nil and F.At("ActionButton11") == nil, "taken off the bars, both are gone from them")
 end
 
 print("spells not learned: grayed as shipped; with Hide spells I have not learned on, left out and taken back")

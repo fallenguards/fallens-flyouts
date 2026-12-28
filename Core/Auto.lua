@@ -41,6 +41,10 @@ local QUEST_ICON = WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_BURNI
 -- Mage portals and teleports are spells read from the game's own flyouts (`flyouts`), one per faction.
 -- Markers are the game's own, always all of them (`fixed`: their icon kind, `list`: their numbers; `needs`: a call
 -- the client must have). `more`: offered on the settings page, not in the first-install window.
+-- A kind of things listed by number holds those the character has: `spells` (each by its name here, the one of that
+-- name the character knows: a profession's own rank, none that is passive), `items` in the bags, `toys` owned.
+-- Professions: each with what goes with it (Disenchant, Milling, Prospecting, Smelting, the campfire, Survey).
+-- Hearthstones: the stone, the toys that take its place, and a shaman's Astral Recall.
 local KINDS = {
     { id = "food", name = "Food", icon = 133952, sub = "Fooddrink", drink = false },
     { id = "drink", name = "Drink", icon = 132793, sub = "Fooddrink", drink = true },
@@ -56,6 +60,13 @@ local KINDS = {
         more = true },
     { id = "worldmarkers", name = "World Markers", icon = 137006, fixed = "worldmarker",
         list = { 1, 2, 3, 4, 5, 6, 7, 8, 0 }, needs = "PlaceRaidMarker", more = true },
+    { id = "professions", name = "Professions", more = true, spells = { 2259, 2018, 7411, 13262, 4036, 45357, 51005,
+        25229, 31252, 2108, 3908, 2575, 2656, 2366, 8613, 2550, 818, 3273, 7620, 78670, 80451 } },
+    { id = "hearthstones", name = "Hearthstones", icon = 134414, more = true, items = { 6948 }, spells = { 556 },
+        toys = { 110560, 140192, 54452, 64488, 93672, 142542, 162973, 163045, 165669, 165670, 165802, 166746, 166747,
+            168907, 172179, 180290, 182773, 183716, 184353, 188952, 190196, 190237, 193588, 200630, 206195, 208704,
+            209035, 210455, 212337, 228940, 235016, 236687, 245970, 246565, 257736, 263933, 265100, 281136, 281615,
+            288912 } },
 }
 local TEXT = {
     fight = "Flyouts change only out of a fight.",
@@ -116,11 +127,46 @@ local function Spells(kind, known)
     return out
 end
 
--- a kind of spells takes the icon of the first it holds, else of the first of this side's
+-- The spells of a kind listed by number that this character knows, in the list's order (`all`: every one the client
+-- has a name for). A spell is asked for by its name, as a macro would: the game answers with the one the character has.
+-- `wears`: a spell so found whose own picture is another than the listed one's wears the listed one's. A client's own
+-- profession spells can share one stand-in picture; the listed spell has the profession's.
+local wears = {}
+local function Named(kind, all)
+    local out, seen = {}, {}
+    for _, base in ipairs(kind.spells or {}) do
+        local name = C_Spell.GetSpellName(base)
+        local found = base
+        if not all then
+            found = not Hidden(name) and type(name) == "string" and C_Spell.GetSpellIDForSpellIdentifier
+                and C_Spell.GetSpellIDForSpellIdentifier(name) or nil
+            if Hidden(found) or type(found) ~= "number" then found = nil end
+            local mine = found and IsPlayerSpell and IsPlayerSpell(found)
+            if Hidden(mine) or mine ~= true then found = nil end
+            local passive = found and C_Spell.IsSpellPassive and C_Spell.IsSpellPassive(found)
+            if not Hidden(passive) and passive == true then found = nil end
+        elseif Hidden(name) or type(name) ~= "string" or name == "" then
+            found = nil
+        end
+        if found and not seen[found] then
+            seen[found] = true
+            out[#out + 1] = found
+            if found ~= base then
+                local listed, own = C_Spell.GetSpellTexture(base), C_Spell.GetSpellTexture(found)
+                local known = not Hidden(listed) and type(listed) == "number" and not Hidden(own)
+                wears[found] = known and listed ~= own and listed or nil
+            end
+        end
+    end
+    return out
+end
+
+-- a kind of spells takes the icon of the first it holds, else of the first of this side's (or of its list)
 local function Dress(kind)
-    if not kind.flyouts or (kind.icon and kind.icon ~= NO_ICON) then return end
-    local first = Spells(kind, true)[1] or Spells(kind)[1]
-    local icon = first and C_Spell.GetSpellTexture(first)
+    if kind.icon and kind.icon ~= NO_ICON then return end
+    if not kind.flyouts and not kind.spells then return end
+    local first = Spells(kind, true)[1] or Spells(kind)[1] or Named(kind)[1] or Named(kind, true)[1]
+    local icon = first and (wears[first] or C_Spell.GetSpellTexture(first))
     kind.icon = (not Hidden(icon) and type(icon) == "number") and icon or NO_ICON
 end
 
@@ -128,7 +174,9 @@ end
 local function EntryIcon(entry)
     if not entry then return nil end
     local icon
-    if entry.kind == "spell" then
+    if entry.picture then
+        icon = entry.picture
+    elseif entry.kind == "spell" then
         icon = C_Spell.GetSpellTexture(entry.id)
     elseif C_Item.GetItemIconByID then
         icon = C_Item.GetItemIconByID(entry.id)
@@ -362,6 +410,20 @@ local function Found(part, bags, mine, quests)
         end
         return all, false
     end
+    if part.items or part.toys or part.spells then
+        local all = {}
+        for _, item in ipairs(part.items or {}) do
+            local count = C_Item.GetItemCount(item)
+            if not Hidden(count) and type(count) == "number" and count > 0 then all[#all + 1] = { id = item } end
+        end
+        for _, toy in ipairs(part.toys or {}) do
+            if ns.Bars.OwnToy(toy) then all[#all + 1] = { id = toy } end
+        end
+        for _, spell in ipairs(Named(part)) do
+            all[#all + 1] = { kind = "spell", id = spell, picture = wears[spell] }
+        end
+        return all, false
+    end
     if part.flyouts then
         local spells = {}
         for _, spell in ipairs(Spells(part, true)) do spells[#spells + 1] = { kind = "spell", id = spell } end
@@ -460,7 +522,9 @@ function A.Entries(id)
     end
     local entries = {}
     for i, found in ipairs(lists) do
-        for n = 1, take[i] do entries[#entries + 1] = { kind = found[n].kind or "item", id = found[n].id } end
+        for n = 1, take[i] do
+            entries[#entries + 1] = { kind = found[n].kind or "item", id = found[n].id, picture = found[n].picture }
+        end
     end
     -- whoever asked (a flyout laid out, the bags changed): the word is waited for
     if short then Owes() end
@@ -797,7 +861,7 @@ for event in pairs(QUESTS) do pcall(events.RegisterEvent, events, event) end
 -- a spell learned is looked for in the flyouts of spells; a kind's macro is looked for on the bars when a
 -- slot changes, when the macro list does, at the login, and after a fight in which a slot changed
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_LEVEL_UP", "SPELLS_CHANGED", "ACTIONBAR_SLOT_CHANGED",
-    "UPDATE_MACROS", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED" }) do
+    "UPDATE_MACROS", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "TOYS_UPDATED", "NEW_TOY_ADDED" }) do
     pcall(events.RegisterEvent, events, event)
 end
 events:SetScript("OnEvent", function(_, event, item)
@@ -814,7 +878,8 @@ events:SetScript("OnEvent", function(_, event, item)
         end
         return
     end
-    if event == "SPELLS_CHANGED" and not Holds("flyouts") then return end
+    if event == "SPELLS_CHANGED" and not (Holds("flyouts") or Holds("spells")) then return end
+    if (event == "TOYS_UPDATED" or event == "NEW_TOY_ADDED") and not Holds("toys") then return end
     if QUESTS[event] and not Holds("quest") then return end
     -- word on an item comes for every item anyone asks about: only one this waits for counts
     if event == "GET_ITEM_INFO_RECEIVED" and not owed[item] then return end

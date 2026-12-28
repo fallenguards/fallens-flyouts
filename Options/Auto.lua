@@ -19,7 +19,8 @@ local DROP_W, LINE, BUTTON_FLOOR, CHROME, NAME_H = 220, 22, 70, 20, 16
 local CLOSE, CLOSE_OUT = 18, 2
 local TEXT = {
     title = "Automatic Flyouts",
-    intro = "Each of these fills itself with what is in your bags, the best first, and keeps up as your bags change.",
+    intro = "Each of these fills itself and keeps up as your bags and your spells change. Those of items hold the "
+        .. "best first.",
     how = "Drag one onto an action bar. Or click it, then click a bar button.",
     fight = "Nothing on a bar changes in a fight: a flyout catches up when the fight ends.",
     slash = "The same from chat: /ff food, /ff drink and so on.",
@@ -29,6 +30,8 @@ local TEXT = {
     spells = "Portals and Teleports hold the ones you know.",
     -- the kinds whose contents are the game's own, always the same
     fixed = "The marker flyouts always hold all of the game's markers.",
+    professionsTip = "A flyout of your professions and what goes with them, such as Smelting or Disenchant.",
+    hearthstonesTip = "A flyout of your Hearthstone and the toys you own that take its place.",
     markersTip = "A flyout of the eight target markers. Each sets its marker on your target, or takes it off again.",
     worldmarkersTip = "A flyout of the eight world markers, and one that clears them all. Each sets its marker on the "
         .. "ground, or takes it off again.",
@@ -72,7 +75,7 @@ end
 
 -- what a preset's tooltip says of it
 local function Words(kind)
-    if kind.fixed then return TEXT[kind.id .. "Tip"] end
+    if TEXT[kind.id .. "Tip"] then return TEXT[kind.id .. "Tip"] end
     if kind.quest then return TEXT.questTip end
     return kind.flyouts and TEXT.spellTip or TEXT.tip
 end
