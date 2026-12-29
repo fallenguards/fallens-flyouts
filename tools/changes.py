@@ -38,7 +38,10 @@ def quote(s):
 def chunks(s):
     out, line = [], ""
     for word in s.split(" "):
-        if line and len(line) + 1 + len(word) > WIDTH:
+        # (a quote mark is two characters once written: the written line, indent and " .." with it, stays within
+        # the lint's 120)
+        room = 120 - (19 if out else 15)
+        if line and (len(line) + 1 + len(word) > WIDTH or len(quote(line + " " + word + " ")) > room):
             out.append(line + " ")
             line = word
         else:
