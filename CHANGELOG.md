@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.21.0] - 2026-12-29
+
+### Added
+- New "Hide spells I have not learned" setting on the General page, off by default. A flyout can hold a spell your character does not have, such as a talent from your other spec or a spell an alt sharing your profile has not trained yet. Until now it showed grayed. With the setting on, it is left out of the flyout and comes back by itself once the character has it. For one flyout, right-click its button and set "Spells not learned" on the "Settings (this flyout)" tab.
+
 ## [1.20.0] - 2026-12-29
 
 ### Added
