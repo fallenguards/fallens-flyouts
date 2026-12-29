@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.0] - 2026-12-29
+
+### Added
+- New "Standard flyout", "Dark", "Class color" and "Custom" choices for "Ring style" under "Size and background" on the General page. "Standard flyout" gives a ring the see-through dark background and thin gray border of a "Standard" flyout. "Dark" is a black background with a thin gray border, and "Class color" a black background with a border in your class color. For one flyout, right-click its button and set "Ring style" on the "Settings (this flyout)" tab.
+- The "Custom" ring style has colors of your own. With it picked, a "Ring colors" row appears under "Ring style", with a color and an opacity each for the background and the border.
+- New "Show a ring's border" setting beside "Ring style". With it off, a ring keeps its background and has no border around it. It does not apply to the "Gamepad" and "No background" ring styles. For one flyout, right-click its button and set "Ring border" on the "Settings (this flyout)" tab.
+
 ## [1.19.0] - 2026-12-28
 
 ### Added
