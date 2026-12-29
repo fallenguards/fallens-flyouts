@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.22.0] - 2026-12-29
+
+### Added
+- New "Target Markers" automatic flyout on the Automatic Flyouts page. It puts the eight target markers (skull, cross and the rest) on one bar button, so you can mark targets for your group without the right-click menu. Each icon sets its marker on your target or takes it off again, and with no target the marker goes on you. Drag it onto an action bar like the other automatic flyouts.
+- New "World Markers" automatic flyout, on game versions that have world markers. It holds the eight world markers and one icon that clears them all. Each icon sets its marker on the ground or takes it off again.
+
 ## [1.21.0] - 2026-12-29
 
 ### Added
