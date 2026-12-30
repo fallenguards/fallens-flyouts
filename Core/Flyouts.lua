@@ -6064,7 +6064,7 @@ function F.Apply()
         local offHere = F.OffHere(flyout)
         if offHere then state.lost = true end
         local host = not state.lost and Bars.Named(name) or nil
-        state.unit = nil
+        state.unit, state.passed = nil, nil
         -- On a button of Action Bar 1 that the bar turns by its page, its ability on one of the button's
         -- pages: laid on its button whichever page is in view, asleep while its own is not (no arrow, no
         -- key, a click there for the bar), for the secure code to wake the moment the bar turns to its
@@ -6143,6 +6143,9 @@ function F.Apply()
                 root:SetAttribute("lead" .. used, lead)
                 root:SetAttribute("led" .. used, lead)
             end
+        elseif host and taken[name] then
+            -- another flyout has its button: no lay changes that
+            state.passed = true
         end
     end
     -- those nested in an icon of one laid above, each on its icon
@@ -6473,7 +6476,8 @@ function F.Follow()
                 -- awake on a page out of view, or asleep on the one in view: the secure code missed a
                 -- turn of the bar
                 change = true
-            elseif not state.unit and pages and #pages > 0 and #flyout.entries > 0 and F.SelfPages(flyout.host) then
+            elseif not state.unit and not state.passed and pages and #pages > 0 and #flyout.entries > 0
+                and F.SelfPages(flyout.host) then
                 -- kept to a page of a bar addon's button, waiting there (F.Apply): its slot holds its ability again
                 change = true
             end

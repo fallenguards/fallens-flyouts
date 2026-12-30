@@ -10575,6 +10575,52 @@ do
     padBar:Hide()
 end
 
+print("two flyouts kept to one slot of a bar addon's paged button: one is laid, and nothing is laid again at rest")
+do
+    barWorld = function() return "lab" end
+    login("Player-1-0000000T", "DRUID")
+    local FT = NS.Flyouts
+    W.placed = W.placed or {}
+    W.placed[8] = 5217
+    labPage(1)
+    fire("UPDATE_BINDINGS")
+    flushAll()
+    stack("LabButton8", 768)
+    flushAll()
+    local first, all = FT.At("LabButton8"), FT.List()
+    local other = { host = "LabButton8", slot = first.slot, main = { kind = "spell", id = 5217 },
+        entries = { { kind = "spell", id = 5217 }, { kind = "spell", id = 1822 } } }
+    all[#all + 1] = other
+    FT.Apply()
+    flushAll()
+    local laid = 0
+    FT.Watch(function(what) if what == "laid" then laid = laid + 1 end end)
+    local function rest(seconds)
+        for _ = 1, seconds do
+            W.clock = W.clock + 1.01
+            W.ticker()
+        end
+    end
+    rest(5)
+    check(laid == 0 and FT.At("LabButton8") == first and FT.UnitOf(other) == nil,
+        "five seconds at rest lay nothing out: " .. laid)
+    FT.Show(FT.UnitOf(first).index)
+    rest(3)
+    check(FT.UnitOf(first).menu:IsShown(), "an open flyout stays open")
+    FT.Shut()
+    -- the one laid goes: the other takes the button
+    for i = #all, 1, -1 do
+        if all[i] == first then table.remove(all, i) end
+    end
+    FT.Apply()
+    flushAll()
+    check(FT.At("LabButton8") == other, "the first gone, the other is laid on the button")
+    offBars(FT.List())
+    W.placed[8] = nil
+    FT.Apply()
+    flushAll()
+end
+
 print("a bar addon's button turned to another page by a held modifier: its flyout follows at once, in a fight too")
 do
     -- Bartender4 paging (Bar 1 to page 15 with Shift, the pad's L2): checked the moment the bar turns.
