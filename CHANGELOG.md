@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.23.0] - 2026-12-30
+
+### Added
+- New "Professions" automatic flyout on the Automatic Flyouts page. It puts your professions on one bar button, along with what goes with them, such as Smelting, Disenchant and the cooking campfire, so they no longer take a button each. A profession you learn later is added by itself.
+- New "Hearthstones" automatic flyout. It holds your Hearthstone, the toys you own that take its place, and Astral Recall if you are a shaman. A new hearthstone toy is added by itself.
+
+### Fixed
+- With a bar addon such as Bartender4, two flyouts saved on the same bar button caused a small stutter every second and closed any open flyout right away. The flyouts now stay open and the stutter is gone.
+
 ## [1.22.0] - 2026-12-29
 
 ### Added
