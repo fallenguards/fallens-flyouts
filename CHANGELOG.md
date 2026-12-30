@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.24.0] - 2026-12-31
+
+### Added
+- New "Pet Commands" automatic flyout on the Automatic Flyouts page, for characters with a pet. It puts everything on your pet's action bar (Attack, Follow, Stay, its stances and its abilities) on one bar button. When you switch pets or change what is on that bar, the flyout changes with it.
+- New "Item count size" setting on the General page, for when the numbers on item icons are hard to read. It makes the numbers that show how many you have larger or smaller, from 50% to 200%. For one flyout, right-click its button and set "Item counts" on the "Settings (this flyout)" tab.
+
 ## [1.23.0] - 2026-12-30
 
 ### Added
