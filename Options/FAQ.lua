@@ -93,6 +93,9 @@ local TEXT = {
             a = "The Automatic Flyouts page has ready-made flyouts that keep themselves filled with what you "
                 .. "have. Drag one onto a bar. You can make your own there from any mix of kinds.",
             find = "consumables bags autobar preset professions hearthstone markers" },
+        { q = "How do I make the item counts on the icons easier to read?",
+            a = "Raise \"Item count size\" on the General page." .. ONE:format("\"Item counts\""),
+            find = "stack number quantity font text larger bigger" },
         { q = "How do I change a flyout's icon, or give it a name?",
             a = "Right-click its bar button. Its editor opens, with its icon, its name and settings of its own.",
             find = "rename picture macro window" },

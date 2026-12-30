@@ -1431,6 +1431,10 @@ function A.SampleBuild(on)
     button.arrow:SetPoint("TOP", button, "TOP", 0, 4 * less)
     button.dots = Art.Dots(button)
     button.less = less
+    -- an item's number, as large on it as the flyout icons' are on theirs (A.SampleCount)
+    button.count = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    button.count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT")
+    button.count:SetText("20")
     button.alpha, button.held = 0, 0
     return button
 end
@@ -1452,12 +1456,21 @@ local function SampleHover(button, elapsed)
     button.alpha = alpha
     SampleMark(button)
 end
+-- the number on the sample, at the size set for every flyout or for `flyout`
+function A.SampleCount(button, flyout)
+    if button.count.SetTextScale then button.count:SetTextScale(button.less * F.CountSize(flyout)) end
+end
+function A.CountRefresh()
+    local part = stylePage and stylePage.lookPart
+    if part then A.SampleCount(part.sample) end
+end
 -- `by`: the indicator's drop down, whose row the sample stands in: at the right edge of `page`, or `out` from the drop
 -- down. `flyout`: as that one is marked (nil: every flyout).
 function A.SampleLay(button, radial, by, flyout, out, page)
     button:ClearAllPoints()
     button:SetShown(by ~= nil)
     if not by then return end
+    A.SampleCount(button, flyout)
     if page then
         -- (the row, from the drop down to the page's edge)
         local row = button.row or CreateFrame("Frame", nil, page)

@@ -13349,6 +13349,46 @@ do
         ("at 200%%, past the bar's buttons, no larger than the bar's (%.3f): issue 4"):format(at200[1]))
     check(near(at50[1], third) and near(at50[2], third) and near(at50[3], third),
         "at 50% they are smaller with the icons, and inside them")
+    -- The items' numbers at a size of their own, every flyout's or one's: the key and the cooldown's numbers stay.
+    do
+    local UI, Icon = NS.ProfileUI, NS.Icon
+    local flyout = unitOn("ActionButton9").flyout
+    F.SetSize(1)
+    for _ = 1, 4 do flushAll() end
+    UI.Build()
+    UI.Refresh()
+    local slider, sample = UI.panel.count, UI.panel.lookPart.sample
+    local function now()
+        local frame = unitOn("ActionButton9").entries[1]
+        return frame.count:GetTextScale(), frame.key:GetTextScale(), frame.cooldown:GetCountdownFontString():GetTextScale()
+    end
+    local count, key, cool = now()
+    check(slider.template == "MinimalSliderWithSteppersTemplate" and slider.label.text == "Item count size"
+        and slider:GetValue() == 100 and F.CountSize() == 1 and near(count, third)
+        and near(sample.count:GetTextScale(), third), "as shipped \"Item count size\" is 100%, the numbers as ever")
+    local laid = 0
+    F.Watch(function(what) if what == "laid" then laid = laid + 1 end end)
+    slider:SetValue(160)
+    count, key, cool = now()
+    check(near(count, third * 1.6) and near(key, third) and near(cool, third) and laid == 0
+        and NS.Profiles.Data().countSize == 1.6 and near(sample.count:GetTextScale(), third * 1.6),
+        ("moved to 160%%: the items' numbers at once, on the sample too, the key and the cooldown as they were, nothing "
+        .. "laid out (%.3f, %.3f, %.3f, %d)"):format(count, key, cool, laid))
+    check(NS.FeedbackUI.Text(false):find("item count size 160%", 1, true) ~= nil, "the status report names it")
+    -- this flyout's own, from its window's row, over every flyout's
+    local spec
+    for _, one in ipairs(Icon.SET_SPECS) do if one.key == "countSize" then spec = one end end
+    check(spec ~= nil and spec.every() == 1.6 and F.SetSets(flyout, { countSize = 0.8 }) and near(now(), third * 0.8)
+        and F.CountSize() == 1.6, "a flyout's own size goes before every flyout's")
+    F.SetSets(flyout, { countSize = F.DEFAULT })
+    check(near(now(), third * 1.6) and F.Own(flyout, "countSize") == nil, "its Default is every flyout's again")
+    W.combat = true
+    local set = F.SetCountSize(1)
+    W.combat = false
+    check(set == false and F.CountSize() == 1.6, "it is not changed in a fight")
+    slider:SetValue(100)
+    check(NS.Profiles.Data().countSize == nil and near(now(), third), "back at 100%, nothing is kept for it")
+    end
     -- A bar button larger than the icons: text scaled to the icon stays inside it.
     local host = W.frames.ActionButton9
     local wide = host.w
@@ -19865,7 +19905,8 @@ do
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
         .. "Keybind action: | Left-click action: | Right-click action: | Middle-click action: | "
         .. "Mouse wheel action: | Flyout style: | Ring style: | Ring border: | "
-        .. "On key release: | Ring radius: | Center icon: | Indicator position: | Flyout indicator: | Hints: | Numbered: | "
+        .. "On key release: | Ring radius: | Center icon: | Indicator position: | Flyout indicator: | "
+        .. "Item counts: | Hints: | Numbered: | "
         .. "Another flyout opens: | Lock:",
         "every setting of the settings page for a flyout has its row: " .. table.concat(labels, " | "))
     away.rows[2].pick()

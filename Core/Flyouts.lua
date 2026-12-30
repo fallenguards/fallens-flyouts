@@ -7414,18 +7414,18 @@ function F.Wrapped(name) return wrapped[name] == true end
 
 -- Per-flyout settings (`sets`), from the icon window's Advanced side; none set means the profile's.
 -- On or off: hover, twice, away, other, keys, hide, hideSpells, ranks, keep, pin, bind, fromLeft.
--- Others: close seconds (0 never), size, back.
+-- Others: close seconds (0 never), size, back, countSize.
 F.SETS = { "hover", "twice", "away", "other", "close", "size", "back", "keys", "hide", "hideSpells", "ranks",
     "clickLeft", "clickRight", "clickMiddle", "clickLeftCtrl", "clickLeftAlt", "clickLeftShift", "clickRightCtrl",
     "clickRightAlt", "clickRightShift", "clickMiddleCtrl", "clickMiddleAlt", "clickMiddleShift", "keyCtrl", "keyAlt",
     "keyShift", "wheel", "keyShown", "keep", "bind", "style", "ring", "ringShut", "ringMark", "indicator", "hub",
     "hints", "spread", "fromLeft", "pin", "lock", "inKey", "inLeft", "inRight", "inMiddle", "inLeftCtrl",
     "inLeftAlt", "inLeftShift", "inRightCtrl", "inRightAlt", "inRightShift", "inMiddleCtrl", "inMiddleAlt",
-    "inMiddleShift", "ringRim" }
+    "inMiddleShift", "ringRim", "countSize" }
 -- (keyShown and keyCtrl, keyAlt, keyShift: its keys are bound afresh, to the button that casts or to its arrow; bind:
 -- its icons' keys)
 F.SETS_LAID = { size = true, back = true, hide = true, hideSpells = true, ranks = true, keyShown = true, bind = true,
-    style = true,
+    style = true, countSize = true,
     keyCtrl = true, keyAlt = true, keyShift = true,
     ring = true, ringRim = true, ringMark = true, indicator = true, hub = true, spread = true, fromLeft = true,
     pin = true }
@@ -7563,6 +7563,24 @@ function F.WordScale(flyout, frame, host)
     if iw and hw and ie and he and iw > 0 and hw > 0 and ie > 0 and he > 0 then return math.min(he / ie, iw / hw) end
     return math.min(1, 1 / F.Size(flyout))
 end
+-- The number of an item on its icon, against the size it has as shipped (1): the flyout's own, else the profile's.
+function F.CountSize(flyout)
+    local data = P.Data()
+    local size = tonumber(F.Own(flyout, "countSize")) or (data and tonumber(data.countSize)) or 1
+    return math.max(SIZE_MIN, math.min(SIZE_MAX, size))
+end
+function F.SetCountSize(size)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local data = P.Data()
+    if not data then return false end
+    size = math.max(SIZE_MIN, math.min(SIZE_MAX, tonumber(size) or 1))
+    data.countSize = size ~= 1 and size or nil
+    -- (words alone: nothing is laid out)
+    for f = 1, used do
+        if units[f].flyout and units[f].host then F.Words(units[f]) end
+    end
+    return true
+end
 -- Copies the bar button's font for a text line it has: bar addons or the client may draw it larger.
 function F.Lettering(unit, key, theirs)
     if not (theirs and theirs.GetFont) then return end
@@ -7579,9 +7597,10 @@ function F.Words(unit)
     F.Lettering(unit, "key", host.HotKey)
     F.Lettering(unit, "count", host.Count)
     local scale = F.WordScale(unit.flyout, unit.entries[1], host)
+    local counts = scale * F.CountSize(unit.flyout)
     for _, frame in ipairs(unit.entries) do
         if frame.key.SetTextScale then frame.key:SetTextScale(scale) end
-        if frame.count.SetTextScale then frame.count:SetTextScale(scale) end
+        if frame.count.SetTextScale then frame.count:SetTextScale(counts) end
         local cool = frame.cooldown
         local numbers = cool and cool.GetCountdownFontString and cool:GetCountdownFontString()
         if numbers and numbers.SetTextScale then numbers:SetTextScale(scale) end

@@ -61,6 +61,9 @@ local TEXT = {
     sizeHead = "Size and background",
     size = "Flyout size",
     sizeNote = "100% is the size of the game's own flyouts.",
+    count = "Item count size",
+    countTip = "How large the number on an item's icon is, the one that says how many you have. Raise it if the "
+        .. "numbers are hard to read.",
     match = "Match Base Icon Size",
     matchTip = "Makes a flyout's icons as large as the icon of the bar button it opens from.",
     back = "Show the flyout background",
@@ -276,6 +279,7 @@ function UI.Refresh()
     local percent = sizeTo or math.floor(F.Size() * 100 + 0.5)
     panel.syncing = true
     panel.slider:SetValue(percent)
+    panel.count:SetValue(math.floor(F.CountSize() * 100 + 0.5))
     panel.opacity:SetValue(math.floor(F.BackAlpha() * 100 + 0.5))
     panel.syncing = nil
     panel.back:SetChecked(F.Back())
@@ -363,6 +367,15 @@ function UI.SetSize(percent, now)
     C_Timer.After(SIZE_REST, function()
         if turn == sizeTurn then UI.SizeNow() end
     end)
+end
+
+-- The size of the items' numbers from its slider, in percent: the numbers alone are drawn anew.
+function UI.SetCount(percent)
+    if panel.syncing then return end
+    percent = math.max(SIZE_LOW, math.min(SIZE_HIGH, math.floor(percent / SIZE_STEP + 0.5) * SIZE_STEP))
+    local ok, why = ns.Flyouts.SetCountSize(percent / 100)
+    if not ok then Warn(why) end
+    ns.Arrange.CountRefresh()
 end
 
 -- The background's opacity from its slider, in percent: drawn on the flyouts as they stand (F.SetBackAlpha), so
@@ -592,6 +605,8 @@ function UI.Build()
     match:SetPoint("LEFT", panel.slider, "RIGHT", GAP * 5, 0)
     local sizeNote = content:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     sizeNote:SetText(TEXT.sizeNote)
+    local countLabel
+    panel.count, countLabel = Slider(content, TEXT.count, SIZE_LOW, SIZE_HIGH, SIZE_STEP, UI.SetCount)
     -- the background: shown or not, and how opaque
     local back = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
     local backText = back.Text or back.text
@@ -611,22 +626,26 @@ function UI.Build()
     -- the right-click window's opacity, a slider with a tip of its own
     local windowLabel
     panel.window, windowLabel = Slider(content, TEXT.window, WINDOW_LOW, ALPHA_HIGH, ALPHA_STEP, UI.SetWindow)
-    if panel.window.Slider and panel.window.Slider.HookScript then
-        panel.window.Slider.label, panel.window.Slider.tip = TEXT.window, TEXT.windowTip
-        panel.window.Slider:HookScript("OnEnter", ShowTip)
-        panel.window.Slider:HookScript("OnLeave", HideTip)
+    for slider, words in pairs({ [panel.window] = { TEXT.window, TEXT.windowTip },
+        [panel.count] = { TEXT.count, TEXT.countTip } }) do
+        if slider.Slider and slider.Slider.HookScript then
+            slider.Slider.label, slider.Slider.tip = words[1], words[2]
+            slider.Slider:HookScript("OnEnter", ShowTip)
+            slider.Slider:HookScript("OnLeave", HideTip)
+        end
     end
-    -- The three sliders stand in one column, past the longest of their names.
+    -- The sliders stand in one column, past the longest of their names.
     local names = math.max(NAME_W, (windowLabel:GetStringWidth() or 0) + GAP * 2)
-    for _, slider in ipairs({ panel.slider, panel.opacity, panel.window }) do
+    for _, slider in ipairs({ panel.slider, panel.count, panel.opacity, panel.window }) do
         slider:ClearAllPoints()
         slider:SetPoint("LEFT", slider.label, "LEFT", names, 0)
     end
-    -- Rows top to bottom, like kinds grouped: the two sliders, then the background box and its slider.
+    -- Rows top to bottom, like kinds grouped: the sliders, then the background box and its slider.
     -- Each row: frame, kind, and offset in and down from the row before (the suite checks the grouping).
     panel.stack = {
         { frame = sizeLabel, kind = "slider", x = 0, down = -GAP * 3 },
         { frame = sizeNote, kind = "note", x = 0, down = -GAP * 2 },
+        { frame = countLabel, kind = "slider", x = 0, down = -GAP * 3 },
         { frame = windowLabel, kind = "slider", x = 0, down = -GAP * 3 },
         { frame = back, kind = "check", x = -4, down = -GAP * 2 },
         { frame = alphaLabel, kind = "slider", with = back, x = ALPHA_IN, down = -GAP * 2 },
@@ -971,6 +990,7 @@ do
         local out = {}
         local function Note(on, words) if on then out[#out + 1] = words end end
         Note(F.Size() ~= 1, ("size %d%%"):format(math.floor(F.Size() * 100 + 0.5)))
+        Note(F.CountSize() ~= 1, ("item count size %d%%"):format(math.floor(F.CountSize() * 100 + 0.5)))
         Note(F.Hiding(), "hide items I have none of: on")
         Note(F.HidingSpells(), "hide spells not learned: on")
         Note(not F.Ranked(), "spell ranks in order: off")

@@ -284,6 +284,8 @@ local TEXT = {
     other = "Another ability's key:",
     close = "Left open:",
     size = "Size:",
+    countSize = "Item counts:",
+    countName = "Item count size",
     back = "Background:",
     none = "None",
     keys = "Keys on icons:",
@@ -330,6 +332,7 @@ local TEXT = {
     wayAt = "\"Flyout direction\"",
     clicksAt = "\"Keybind and clicks\"",
     sizeAt = "\"Flyout size\"",
+    countAt = "\"Item count size\"",
     backAt = "\"Show the flyout background\" and \"Background opacity\"",
     opensTip = "Which way this flyout opens from its button: straight out from a side, or lying along it. A way "
         .. "that would run off the screen cannot be picked.",
@@ -1230,6 +1233,9 @@ local SET_SPECS = {
     { key = "indicator", part = 3, row = 13, words = TEXT.indicator, name = TEXT.indicatorName, action = true,
         at = TEXT.indicatorAt, choices = OfList(F.INDICATORS, TEXT.indicators),
         every = function() return F.Indicator() end },
+    { key = "countSize", part = 3, row = 3, words = TEXT.countSize, choices = Percents(50, 200, 10),
+        name = TEXT.countName, tip = "How large the number on an item's icon is, the one that says how many you "
+            .. "have.", at = TEXT.countAt, every = function() return F.CountSize() end },
     -- its tooltip hints (F.HintsOn): the General page's "Show hints in tooltips" is its Default
     { key = "hints", part = 1, row = 2, words = TEXT.hintsRow, page = "hints",
         choices = { { true, TEXT.hintsShown }, { false, TEXT.hintsHidden } },
@@ -2212,6 +2218,7 @@ local function BuildParts(content)
     -- its size and background, then how it looks: a ring's look while it is one, and what marks its button
     advanced.looksHead = Head(TEXT.looksHead)
     Set("size")
+    Set("countSize")
     Set("back")
     Set("ring", function() return target ~= nil and not target.kindId and Ringed() end)
     Set("ringRim", function() return target ~= nil and not target.kindId and Ringed() end)
