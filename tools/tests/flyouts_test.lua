@@ -16087,6 +16087,33 @@ do
     settle()
 end
 
+print("export codes: an icon of every kind the addon knows goes in one and comes back")
+do
+    login("Player-1-000000KD")
+    local F, Sh = NS.Flyouts, NS.Share
+    stack("ActionButton1", 801)
+    stack("ActionButton1", 802)
+    for _ = 1, 4 do flushAll() end
+    local flyout = F.At("ActionButton1")
+    local own, kinds = flyout.entries, { "spell", "item", "macro" }
+    for kind in pairs(NS.Bars.Kinds) do kinds[#kinds + 1] = kind end
+    flyout.entries = {}
+    for i, kind in ipairs(kinds) do flyout.entries[i] = { kind = kind, id = i } end
+    local picked = {}
+    for _, part in ipairs(Sh.Parts()) do picked[part.key] = true end
+    local code = Sh.Export(picked)
+    local read, back = code and Sh.Read(code), nil
+    for _, copy in ipairs(read and read.flyouts or {}) do
+        if copy.uid == flyout.uid then back = copy.entries end
+    end
+    flyout.entries = own
+    local lost = {}
+    for i, kind in ipairs(kinds) do
+        if not (back and back[i] and back[i].kind == kind and back[i].id == i) then lost[#lost + 1] = kind end
+    end
+    check(#kinds > 3 and #lost == 0, "none of the " .. #kinds .. " kinds is lost: " .. table.concat(lost, ", "))
+end
+
 print("a flyout inside a flyout (off as shipped): on an icon, it opens at a right angle beside the flyout it is in, "
     .. "which stays open under it; in a fight as out of one")
 do
