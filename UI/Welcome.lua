@@ -837,6 +837,16 @@ end
 -- What changed in each version, newest first: CHANGELOG.md's, written here by tools/changes.py.
 -- BEGIN generated: changes (tools/changes.py, from CHANGELOG.md)
 W.CHANGES = {
+    { version = "1.25.0", date = "2026-12-31", parts = {
+        { name = "Added", items = {
+            "New \"Remake conjured items\" setting on the General page, for mages and warlocks who keep a Mana " ..
+                "Gem, a Healthstone or conjured food or water in a flyout made by hand. With it on, when you run " ..
+                "out of the item, its icon casts the spell that makes it, if your character knows that spell, and " ..
+                "uses the item again once you have one. If you use up your last one in a fight, the icon changes " ..
+                "when the fight ends. For one flyout, right-click its button and set \"Remake conjured items\" on " ..
+                "the \"Settings (this flyout)\" tab.",
+        } },
+    } },
     { version = "1.24.0", date = "2026-12-31", parts = {
         { name = "Added", items = {
             "New \"Pet Commands\" automatic flyout on the Automatic Flyouts page, for characters with a pet. It " ..

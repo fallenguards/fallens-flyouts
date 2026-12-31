@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.25.0] - 2026-12-31
+
+### Added
+- New "Remake conjured items" setting on the General page, for mages and warlocks who keep a Mana Gem, a Healthstone or conjured food or water in a flyout made by hand. With it on, when you run out of the item, its icon casts the spell that makes it, if your character knows that spell, and uses the item again once you have one. If you use up your last one in a fight, the icon changes when the fight ends. For one flyout, right-click its button and set "Remake conjured items" on the "Settings (this flyout)" tab.
+
 ## [1.24.0] - 2026-12-31
 
 ### Added
