@@ -20,9 +20,11 @@ Right-click the button to give the flyout its own icon and a name, or to put one
 
 Every flyout you make is kept on the Your Flyouts page of the settings, listed under General, its class or its character by what it holds. From there it goes onto any character's bars with a drag, and the x on it deletes it. Export and import there turn the flyouts you pick into a code, to take them to another computer or give them to someone; on the same characters they land on the same bars.
 
-Automatic flyouts fill themselves from your bags: Food, Drink, Potions, Elixirs, Flasks, Scrolls, Bandages and Quest Items (the ones you can use), each dragged onto a bar from the Automatic Flyouts page. Target Markers and World Markers hold the game's markers, one flyout each. Professions holds your professions and what goes with them, and Hearthstones your Hearthstone and the toys that take its place. Pet Commands holds what is on your pet's action bar. On the same page several of those kinds can be ticked and made into one flyout of your own (Food and Drink together, say).
+Automatic flyouts fill themselves from your bags: Food, Drink, Potions, Elixirs, Flasks, Scrolls, Bandages and Quest Items (the ones you can use), each dragged onto a bar from the Automatic Flyouts page. Target Markers and World Markers hold the game's markers, one flyout each. Professions holds your professions and what goes with them, and Hearthstones your Hearthstone and the toys that take its place. Pet Commands holds what is on your pet's action bar. Health Potions and Mana Potions hold the potions that give each. On the same page several of those kinds can be ticked and made into one flyout of your own (Food and Drink together, say), narrowed where you like by words its items must or must not say and by items you leave out.
 
 With "Remake conjured items" on, in a flyout you made by hand, the icon of a conjured item you have run out of casts the spell that makes it, if your character knows it.
+
+With "Keybind action" set to "Casts on tap, opens on hold", a tap of a flyout's key casts the ability its button shows, and holding the key a moment longer opens the flyout for a pick.
 
 `/ff` opens the General page. "Search settings" at the top right finds settings across pages and takes you to the one you pick.
 

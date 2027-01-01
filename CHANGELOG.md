@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.26.0] - 2027-01-02
+
+### Added
+- New "Casts on tap, opens on hold" choice for "Keybind action" on the General page, for a flyout where you mostly use the ability on its button but want the rest one key away. A tap of the flyout's key casts the ability its button shows. Held a moment longer, the flyout opens, so you can press another ability's key, or on a radial flyout point the mouse at one and let go. Let go with nothing picked and it closes with nothing cast. For one flyout, right-click its button and set "Keybind action" on the "Settings (this flyout)" tab.
+- New "Health Potions" and "Mana Potions" on the Automatic Flyouts page: ready-made flyouts of the potions in your bags that give health, and of those that give mana.
+- Flyouts you make under "Make Your Own" on the Automatic Flyouts page can be narrowed to the items you mean, for when a ready-made kind holds more than you want. Type words in "Must say" and only items whose name or tooltip holds one of them go in, such as protection for your protection potions. "Must not say" keeps items out. "Holds now" shows what the flyout would hold as you type, and a click on an item there leaves that one out. The gear on one of yours changes what it holds, and a new "Any usable item" kind reaches items the other kinds do not.
+
+### Fixed
+- After a login or /reload in the middle of a fight, a flyout key set to "Casts the ability shown" casts the ability on its button. Before, on bars other than Action Bar 1 it could do nothing until the fight ended.
+
 ## [1.25.0] - 2026-12-31
 
 ### Added
