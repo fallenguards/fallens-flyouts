@@ -7910,7 +7910,8 @@ do
     local names = {}
     for i, part in ipairs(Auto.Parts()) do names[i] = part.name end
     check(table.concat(names, "|")
-        == "Food|Drink|Potions|Elixirs|Flasks|Scrolls|Bandages|Quest Items|Portals|Teleports|Professions|Hearthstones|Explosives and Devices|Other",
+        == "Food|Drink|Potions|Health Potions|Mana Potions|Elixirs|Flasks|Scrolls|Bandages|Quest Items|Portals|Teleports|"
+            .. "Professions|Hearthstones|Explosives and Devices|Other|Any usable item",
         "the kinds to tick: the ready-made ones, then the game's other kinds of consumable under the game's names, none of "
             .. "them twice and none the game keeps only for old items: " .. table.concat(names, "|"))
 
@@ -8163,6 +8164,302 @@ do
     NS.Flyouts.Apply()
     flushAll()
     check(#NS.Auto.Mixes() == 0, "none left behind for what follows")
+end
+
+print("flyouts of the player's own, narrowed: words its items must or must not say, items left out, and one changed")
+do
+    login("Player-1-0000000S")
+    local Auto, Page, F9 = NS.Auto, NS.AutoUI, NS.Flyouts
+    W.placed = W.placed or {}
+    W.macros, W.level = {}, 60
+    -- potions of three sorts, by what their tooltips say; a food; a trinket with a use and a thing with none
+    W.items = {
+        [118] = { sub = 1, level = 5, name = "Minor Healing Potion", says = { "Use: Restores 70 to 90 health." } },
+        [929] = { sub = 1, level = 22, name = "Healing Potion", says = { "Use: Restores 280 to 360 health." } },
+        [2455] = { sub = 1, level = 15, name = "Minor Mana Potion", says = { "Use: Restores 140 to 180 mana." } },
+        [2456] = { sub = 1, level = 20, name = "Minor Rejuvenation Potion",
+            says = { "Use: Restores 90 to 150 mana and 90 to 150 health." } },
+        [9030] = { sub = 1, level = 42, name = "Restorative Potion", says = { "Use: Removes 1 magic, curse, poison." } },
+        [4540] = { sub = 5, level = 5, name = "Tough Hunk of Bread", says = { "Use: Restores 61 health over 18 sec." } },
+        [7001] = { class = 4, sub = 0, level = 30, name = "Old Charm", says = { "Use: Calls a friend." } },
+        [7002] = { class = 4, sub = 0, level = 31, name = "Plain Ring", nouse = true },
+    }
+    local function ids(entries)
+        local out = {}
+        for i, held in ipairs(entries or {}) do out[i] = tostring(held.id) end
+        return table.concat(out, " ")
+    end
+    local function bags(list)
+        W.bags = list
+        fire("BAG_UPDATE_DELAYED")
+        drawn()
+        flushAll()
+    end
+    bags({ 118, 929, 2455, 2456, 9030, 4540, 7001, 7002 })
+
+    -- the ready-made ones of potions: by what the client's own tables say each gives, whatever its tooltip reads
+    check(ids((Auto.Entries("potions"))) == "9030 929 2456 2455 118" and ids((Auto.Entries("healthpotions"))) == "929 2456 118"
+        and ids((Auto.Entries("manapotions"))) == "2456 2455" and Auto.Kind("healthpotions").more == true,
+        "Health Potions and Mana Potions hold the potions that give each, one that gives both in both: "
+        .. ids((Auto.Entries("healthpotions"))) .. " / " .. ids((Auto.Entries("manapotions"))))
+    W.tipReads = 0
+    Auto.Entries("healthpotions")
+    check(W.tipReads == 0, "and no tooltip is read for them")
+
+    -- the core: words
+    check(ids((Auto.Preview({ "potions" }, "health"))) == "929 2456 118"
+        and ids((Auto.Preview({ "potions" }, "HEALTH", "Mana"))) == "929 118"
+        and ids((Auto.Preview({ "potions" }, " mana , magic "))) == "9030 2456 2455"
+        and ids((Auto.Preview({ "potions" }, "", "restores"))) == "9030"
+        and ids((Auto.Preview({ "potions" }, "rejuv"))) == "2456"
+        and ids((Auto.Preview({ "potions" }, "nothing says this"))) == ""
+        and ids((Auto.Preview({ "potions", "food" }, "health"))) == "929 2456 118 4540",
+        "words narrow it by an item's name and its tooltip, whatever their letters' case: one of those it must say is "
+        .. "enough, none of those it must not; each ticked kind's items are narrowed alike")
+    check(ids((Auto.Preview({ "usable" }))) == "9030 7001 929 2456 2455 4540 118"
+        and ids((Auto.Preview({ "usable" }, "friend"))) == "7001",
+        "Any usable item: everything in the bags that has a use, which words then narrow: "
+        .. ids((Auto.Preview({ "usable" }))))
+    local held, _, left = Auto.Preview({ "potions" }, "health", nil, { "item:2456" })
+    check(ids(held) == "929 118" and ids(left) == "2456", "an item left out is out, and told of as left out: "
+        .. ids(held) .. " / " .. ids(left))
+
+    -- an item the game has yet to load: owed, asked about, and in once its words are known
+    W.items[858] = { sub = 1, level = 13, name = "Lesser Healing Potion", says = { "Use: Restores 140 to 180 health." },
+        unknown = true, held = true }
+    W.bags[#W.bags + 1] = 858
+    W.itemsAsked = nil
+    local waiting, short = Auto.Preview({ "potions" }, "health")
+    check(ids(waiting) == "929 2456 118" and short == true and (W.itemsAsked and W.itemsAsked[858] or 0) > 0,
+        "one the game has yet to load is left out for now, owed, and asked about")
+    W.items[858].unknown, W.items[858].held = nil, nil
+    check(ids((Auto.Preview({ "potions" }, "health"))) == "929 2456 858 118", "and in once it is loaded")
+
+    -- the page
+    local page = Page.panel
+    Page.Build()
+    local function row(label)
+        for _, r in ipairs(page.drop.rows) do
+            if r.label == label then return r end
+        end
+    end
+    local function shown()
+        local out = {}
+        for _, button in ipairs(page.shows) do
+            if button:IsShown() then out[#out + 1] = button.entry.id .. (button.left and "-" or "") end
+        end
+        return table.concat(out, " ")
+    end
+    check(page.sayLabel.text == "Must say" and page.neverLabel.text == "Must not say" and page.holds.text == "Holds now"
+        and page.say.otype == "EditBox" and page.never.otype == "EditBox" and page.say.maxLetters == 80
+        and page.say.parent == page.content and shown() == "" and not page.none:IsShown() and not page.cancel:IsShown()
+        and page.create.text == "Create" and not page.create:IsEnabled(),
+        "the page: a box for the words its items must say and one for those they must not, and the row of what it holds "
+        .. "now, empty with nothing ticked")
+    row("Potions").pick()
+    check(shown() == "9030 929 2456 2455 858 118" and page.create:IsEnabled(), "a kind ticked: what it would hold now is shown: "
+        .. shown())
+    page.say:SetText("health")
+    check(shown() == "929 2456 858 118", "words typed narrow it as they are typed: " .. shown())
+    page.never:SetText("mana")
+    check(shown() == "929 858 118", "and those it must not say: " .. shown())
+    page.say:SetText("no such words")
+    check(shown() == "" and page.none:IsShown() and page.none.text == "Nothing in your bags fits.",
+        "with nothing that fits, the row says so")
+    page.say:SetText("health")
+    -- a click on one leaves it out, seen through at the row's end; a click there puts it back
+    local second = page.shows[2]
+    second.scripts.OnClick(second)
+    local gone = shown()
+    local last = page.shows[3]
+    W.tipLines = nil
+    last.scripts.OnEnter(last)
+    local said = W.tipLines and W.tipLines[#W.tipLines] and W.tipLines[#W.tipLines][1]
+    check(gone == "929 118 858-" and last.icon.gray == true and last.alpha == 0.35 and said == "Left out of this flyout. Click to put it back.",
+        "a click on an item leaves it out: it stands last, seen through, its tooltip saying a click puts it back: " .. gone)
+    last.scripts.OnClick(last)
+    check(shown() == "929 858 118", "and a click on it there puts it back")
+    page.shows[3].scripts.OnClick(page.shows[3])
+    check(shown() == "929 858 118-", "the least of them left out: " .. shown())
+
+    -- Create: its name the first word, its icon its best item's, all of it kept
+    page.create.scripts.OnClick(page.create)
+    local kind = Auto.Mixes()[1]
+    local saved = FallensFlyoutsDB.mixes.list[1]
+    check(kind ~= nil and kind.name == "Health" and kind.icon == 929 and saved.say == "health" and saved.never == "mana"
+        and saved.out[1] == "item:118" and #saved.out == 1 and table.concat(saved.parts, " ") == "potions"
+        and ids((Auto.Entries(kind.id))) == "929 858",
+        "Create: a kind named for its first word under its best item's icon, its words and what it leaves out kept with "
+        .. "the saved data: " .. tostring(kind and kind.name) .. ", " .. ids((Auto.Entries(kind.id))))
+    check(page.say:GetText() == "" and page.never:GetText() == "" and shown() == "" and #page.own == 1
+        and page.own[1].label.text == "Health" and page.own[1].change ~= nil and page.own[1].remove ~= nil,
+        "the boxes and the ticks are cleared, and it stands in the row with its gear and its x")
+    W.tipLines = nil
+    page.own[1].scripts.OnEnter(page.own[1])
+    local tip = {}
+    for i, line in ipairs(W.tipLines or {}) do tip[i] = line[1] end
+    tip = table.concat(tip, " | ")
+    check(tip:find("A flyout of your own: Potions.", 1, true) and tip:find("Only what says: health", 1, true)
+        and tip:find("Nothing that says: mana", 1, true) and tip:find("Left out by hand: 1", 1, true),
+        "its tooltip tells its kinds, its words and how many it leaves out: " .. tip)
+    -- the same again gives the one there is; other words, another
+    Page.Tick("potions")
+    page.say:SetText("health")
+    page.never:SetText("mana")
+    Page.Leave("item:118")
+    check(Page.Create() == kind and #Auto.Mixes() == 1, "the same kinds, words and things left out give the one there is")
+    Page.Tick("potions")
+    page.say:SetText("mana")
+    local manas = Page.Create()
+    check(manas ~= nil and manas ~= kind and manas.name == "Mana" and ids((Auto.Entries(manas.id))) == "2456 2455",
+        "other words make another: " .. ids((Auto.Entries(manas.id))))
+
+    -- on a bar it keeps up with the bags by its words
+    W.cursor = nil
+    page.own[1].scripts.OnClick(page.own[1], "LeftButton")
+    PlaceAction(9)
+    flushAll()
+    local flyout = F9.At("ActionButton9")
+    check(flyout ~= nil and flyout.auto == kind.id and ids(flyout.entries) == "929 858", "on a bar its flyout holds them")
+    W.items[1710] = { sub = 1, level = 31, name = "Greater Healing Potion", says = { "Use: Restores 455 to 585 health." } }
+    bags({ 118, 929, 2455, 2456, 9030, 4540, 858, 1710 })
+    check(ids(F9.At("ActionButton9").entries) == "1710 929 858", "a new potion that says its word comes in by itself: "
+        .. ids(F9.At("ActionButton9").entries))
+
+    -- its gear: taken up to be changed where it stands
+    local gear = page.own[1].change
+    gear.scripts.OnClick(gear)
+    check(Page.Changing() == kind.id and page.say:GetText() == "health" and page.never:GetText() == "mana"
+        and page.ticked.text == "In this order: Potions" and shown() == "1710 929 858 118-" and page.create.text == "Save"
+        and page.cancel:IsShown(), "its gear takes it up: its kind ticked, its words in the boxes, what it leaves out seen "
+        .. "through, Save and Cancel under them: " .. shown())
+    page.cancel.scripts.OnClick(page.cancel)
+    check(Page.Changing() == nil and page.create.text == "Create" and not page.cancel:IsShown() and page.say:GetText() == ""
+        and ids((Auto.Entries(kind.id))) == "1710 929 858", "Cancel leaves it as it was")
+    gear.scripts.OnClick(gear)
+    page.never:SetText("")
+    -- (the one that says mana too is in now, fourth; the one left out stands last)
+    local fifth = page.shows[5]
+    local stood = shown()
+    fifth.scripts.OnClick(fifth)
+    check(stood == "1710 929 2456 858 118-" and shown() == "1710 929 2456 858 118",
+        "changed: the word it must not say taken out and the one left out put back: " .. stood)
+    local macroBefore = Auto.Macro(kind.id)
+    page.create.scripts.OnClick(page.create)
+    local again = Auto.Kind(kind.id)
+    check(again == kind and #Auto.Mixes() == 2 and saved.never == nil and saved.out == nil and kind.name == "Health"
+        and Auto.Macro(kind.id) == macroBefore and ids(F9.At("ActionButton9").entries) == "1710 929 2456 858 118"
+        and F9.At("ActionButton9") == flyout and Page.Changing() == nil,
+        "Save: the same flyout on its button, its macro and its name kept, holds what was set: "
+        .. ids(F9.At("ActionButton9").entries))
+    -- in a fight nothing of it changes
+    W.combat = true
+    local errorsBefore = #W.errors
+    Page.Tick("potions")
+    page.say:SetText("magic")
+    check(Page.Create() == nil and W.errors[#W.errors] == Auto.TEXT.fight and #W.errors == errorsBefore + 1
+        and #Auto.Mixes() == 2, "in a fight none is made, and the red text says why")
+    W.combat = false
+    Page.Cancel()
+
+    -- the earlier clients, with a tooltip frame alone: the words are read off it
+    W.noTipData = true
+    login("Player-1-0000000S")
+    W.level = 60
+    W.items = {
+        [118] = { sub = 1, level = 5, name = "Minor Healing Potion", says = { "Use: Restores 70 to 90 health." } },
+        [2455] = { sub = 1, level = 15, name = "Minor Mana Potion", says = { "Use: Restores 140 to 180 mana." } },
+        [3928] = { sub = 1, level = 45, name = "Superior Healing Potion", says = { "Use: Restores 700 to 900 health." } },
+    }
+    W.bags = { 118, 2455, 3928 }
+    check(ids((NS.Auto.Preview({ "potions" }, "health"))) == "3928 118", "read off a tooltip of the addon's own where "
+        .. "the client gives no tooltip data: " .. ids((NS.Auto.Preview({ "potions" }, "health"))))
+    W.noTipData = nil
+
+    -- the saved data and the bars as they were
+    FallensFlyoutsDB.mixes = nil
+    local all = NS.Flyouts.List()
+    for i = #all, 1, -1 do
+        if all[i].auto then offBars(all, i) end
+    end
+    W.macros, W.items, W.bags, W.level, W.macroCount, W.popup = nil, nil, nil, nil, nil, nil
+    NS.Flyouts.Apply()
+    flushAll()
+    check(#NS.Auto.Mixes() == 0, "none left behind for what follows")
+end
+
+print("a kind of automatic flyout given by another addon")
+do
+    login("Player-1-0000000S")
+    local Auto, F9 = NS.Auto, NS.Flyouts
+    W.placed = W.placed or {}
+    W.macros, W.level = {}, 60
+    W.items = { [118] = { sub = 1, level = 5 }, [929] = { sub = 1, level = 22 }, [4540] = { sub = 5, level = 5 } }
+    W.bags = { 118, 929, 4540 }
+    local gives = { { kind = "item", id = 929 }, { kind = "spell", id = 501 }, { kind = "bad", id = 1 }, "junk" }
+    local api = FallensFlyoutsAPI
+    check(type(api.AutoKind) == "function" and type(api.AutoPick) == "function" and type(api.AutoRefresh) == "function"
+        and type(api.AutoRemove) == "function", "the promised names are there")
+    check(api.AutoKind("food", "Mine", 1, function() return gives end) == false
+        and api.AutoKind("mix3", "Mine", 1, function() return gives end) == false
+        and api.AutoKind("my kind", "Mine", 1, function() return gives end) == false
+        and api.AutoKind("mine1", "", 1, function() return gives end) == false
+        and api.AutoKind("mine1", "Mine", 1, nil) == false and Auto.Kind("mine1") == nil,
+        "a kind is refused under one of the addon's own ids, an id that is not letters and digits, no name or no call")
+    check(api.AutoKind("mine1", "Mine", 136243, function() return gives end) == true and Auto.Kind("mine1") ~= nil
+        and Auto.Kind("mine1").name == "Mine" and #Auto.Mixes() == 0,
+        "given, it is a kind like any other, and none of the player's own")
+    local function ids(entries)
+        local out = {}
+        for i, held in ipairs(entries or {}) do out[i] = held.kind .. ":" .. held.id end
+        return table.concat(out, " ")
+    end
+    check(ids((Auto.Entries("mine1"))) == "item:929 spell:501", "it holds what the call gives, in its order, items and "
+        .. "spells alone: " .. ids((Auto.Entries("mine1"))))
+    W.cursor = nil
+    check(api.AutoPick("food") == false and api.AutoPick("mine1") == true and W.cursor ~= nil and W.cursor[2] == "Mine"
+        and W.macros.Mine ~= nil and W.macros.Mine[2] == "#fallensflyouts mine1",
+        "its macro is picked up by the other addon's call, and only its own kinds' are")
+    PlaceAction(9)
+    flushAll()
+    local flyout = F9.At("ActionButton9")
+    check(flyout ~= nil and flyout.auto == "mine1" and ids(flyout.entries) == "item:929 spell:501", "on a bar its flyout is there")
+    gives = { { kind = "item", id = 118 } }
+    api.AutoRefresh()
+    flushAll()
+    check(ids(F9.At("ActionButton9").entries) == "item:118", "told of a change, the flyout holds what the call gives now")
+    gives = { { kind = "item", id = 4540 } }
+    fire("BAG_UPDATE_DELAYED")
+    flushAll()
+    check(ids(F9.At("ActionButton9").entries) == "item:4540", "and it is asked again as the bags change")
+    -- the other addon not loaded at the next login: its flyout is kept, unlaid, and back when the kind is given again
+    local keptMacros = W.macros
+    login("Player-1-0000000S")
+    W.macros = keptMacros
+    flushAll()
+    local kept
+    for _, one in ipairs(NS.Flyouts.List()) do
+        if one.auto == "mine1" then kept = one end
+    end
+    check(kept ~= nil and NS.Auto.Kind("mine1") == nil, "with the other addon gone its flyout is kept as it is")
+    check(FallensFlyoutsAPI.AutoKind("mine1", "Mine", 136243, function() return { { kind = "item", id = 929 } } end) == true,
+        "the kind given again")
+    flushAll()
+    check(ids(kept.entries) == "item:929", "its flyout holds what the call gives again")
+    -- (the bars of this login hold nothing: its macro set down on one again)
+    W.cursor = nil
+    FallensFlyoutsAPI.AutoPick("mine1")
+    PlaceAction(9)
+    flushAll()
+    local back = NS.Flyouts.At("ActionButton9")
+    check(back == kept and ids(back.entries) == "item:929", "and with its macro on a bar, the same flyout is on that button")
+    -- done away with by the other addon, at the player's word there
+    check(FallensFlyoutsAPI.AutoRemove("food") == false and FallensFlyoutsAPI.AutoRemove("mine1") == true
+        and NS.Auto.Kind("mine1") == nil and W.macros.Mine == nil and NS.Flyouts.At("ActionButton9") == nil,
+        "removed: the kind, its macro and its flyout go, and none of the addon's own kinds can be removed so")
+    W.macros, W.items, W.bags, W.level = nil, nil, nil, nil
+    NS.Flyouts.Apply()
+    flushAll()
 end
 
 print("a flyout's bar button dragged to another slot in a fight takes its flyout along")
@@ -10278,8 +10575,8 @@ do
         and up.autos.toggle:GetNormalTexture().texture == "common-button-dropdown-open"
     local tall = up.auto:GetStringHeight() + 12 + lines * (NS.Art.ICON + 32 + 12) + up.own:GetStringHeight()
     check(table.concat(names, " ") == table.concat(every, " ") and #names >= 10
-        and table.concat(names, " "):find("Food Drink Potions Elixirs Flasks Scrolls Bandages Quest Items Portals "
-            .. "Teleports", 1, true) == 1,
+        and table.concat(names, " "):find("Food Drink Potions Health Potions Mana Potions Elixirs Flasks Scrolls "
+            .. "Bandages Quest Items Portals Teleports", 1, true) == 1,
         "in it every ready-made flyout this character is offered: " .. table.concat(names, " "))
     check(opened and within and lines > 1 and up.h == closed + 12 + tall,
         ("a click on it opens it and shuts the first: its flyouts in %d lines inside the window's width, each line's "
@@ -24281,7 +24578,11 @@ do
             end
         end
     end
-    for _, words in ipairs({ NS.Arrange.TEXT, NS.Icon.TEXT, NS.LibraryUI.TEXT, NS.BackupsUI.TEXT }) do take(words) end
+    for _, words in ipairs({ NS.Arrange.TEXT, NS.Icon.TEXT, NS.LibraryUI.TEXT, NS.BackupsUI.TEXT, NS.AutoUI.TEXT }) do
+        take(words)
+    end
+    -- (and the ready-made automatic flyouts, by the names they go by)
+    for _, kind in ipairs(NS.Auto.KINDS) do shown[kind.name] = true end
     local stray = {}
     for _, entry in ipairs(list) do
         for named in entry.a:gmatch('"([^"]+)"') do

@@ -1191,8 +1191,9 @@ RING_W, RING_H = 46, 45
 ACTIONBAR_HOTKEY_FONT_COLOR = { GetRGB = function() return 0.8, 0.8, 0.8 end }
 -- the red the game writes a bar key in out of range, and its dot for the range of a button with no key
 RED_FONT_COLOR = { GetRGB = function() return 1, 0.1, 0.1 end }
--- An item's tooltip: its name, and the game's line for a conjured one (W.items[id].conjured). As data on the later
--- clients (C_TooltipInfo); the earlier ones have a tooltip frame alone (W.noTipData: Frame:SetHyperlink).
+-- An item's tooltip: its name, the game's line for a conjured one (W.items[id].conjured) and the lines it has
+-- besides (W.items[id].says). As data on the later clients (C_TooltipInfo); the earlier ones have a tooltip frame
+-- alone (W.noTipData: Frame:SetHyperlink).
 ITEM_CONJURED = "Conjured Item"
 WorldFrame = {}
 function Frame:SetOwner(owner, anchor) self.tipOwner, self.tipAnchor = owner, anchor end
@@ -1200,8 +1201,9 @@ function Frame:SetOwner(owner, anchor) self.tipOwner, self.tipAnchor = owner, an
 function Frame.TipText(id)
     local item = W.items and W.items[id]
     if item and item.unknown then return {} end
-    local lines = { "Item " .. tostring(id) }
+    local lines = { item and item.name or ("Item " .. tostring(id)) }
     if item and item.conjured then lines[#lines + 1] = ITEM_CONJURED end
+    for _, line in ipairs(item and item.says or {}) do lines[#lines + 1] = line end
     return lines
 end
 C_TooltipInfo = setmetatable({}, { __index = function(_, key)

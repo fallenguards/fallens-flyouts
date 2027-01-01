@@ -100,6 +100,12 @@ local TEXT = {
             a = "The Automatic Flyouts page has ready-made flyouts that keep themselves filled with what you "
                 .. "have. Drag one onto a bar. You can make your own there from any mix of kinds.",
             find = "consumables bags autobar preset professions hearthstone markers" },
+        { q = "How do I make a flyout of only some of my items, such as my health potions?",
+            a = "The Automatic Flyouts page has \"Health Potions\" and \"Mana Potions\" ready-made. For anything "
+                .. "else, under \"Make Your Own\" there, tick a kind and type a word its items say in \"Must say\", "
+                .. "such as protection for your protection potions. \"Holds now\" shows what it would hold, and a "
+                .. "click on an item there leaves that one out.",
+            find = "filter words narrow custom only some exclude leave out healing mana potion" },
         { q = "How do I make the item counts on the icons easier to read?",
             a = "Raise \"Item count size\" on the General page." .. ONE:format("\"Item counts\""),
             find = "stack number quantity font text larger bigger" },

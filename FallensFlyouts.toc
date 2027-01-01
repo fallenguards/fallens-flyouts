@@ -23,6 +23,7 @@ Core\Active.lua
 Core\Ways.lua
 Core\Flyouts.lua
 Core\Order.lua
+Core\Potions.lua
 Core\Auto.lua
 Core\Share.lua
 UI\Move.lua

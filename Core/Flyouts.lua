@@ -3396,25 +3396,31 @@ do
     end)
 end
 
--- Whether an item is a conjured one (a mana gem, a healthstone), by the line the game writes on its tooltip: read
--- from the tooltip's data where the client gives it, else off a tooltip of the addon's own that is never shown. nil
--- while the item's data has not come.
+-- The lines the game writes on an item's tooltip, each side's text in turn: read from the tooltip's data where the
+-- client gives it, else off a tooltip of the addon's own that is never shown. nil while the item's data has not come.
+-- Second: none of them was kept back (a text the game hides in a fight is left out).
 F.ITEM_TIP = "FallensFlyoutsItemTip"
-function F.Conjured(id)
-    local word = ITEM_CONJURED
-    if type(word) ~= "string" or word == "" then return false end
+function F.ItemLines(id)
     local cached = C_Item.IsItemDataCachedByID and C_Item.IsItemDataCachedByID(id)
     if Hidden(cached) or cached == false then return nil end
+    local out, whole = {}, true
+    local function Take(text)
+        if Hidden(text) then
+            whole = false
+        elseif type(text) == "string" and text ~= "" then
+            out[#out + 1] = text
+        end
+    end
     local get = C_TooltipInfo and C_TooltipInfo.GetItemByID
     if get then
         local data = get(id)
         local lines = type(data) == "table" and data.lines
         if type(lines) ~= "table" or #lines == 0 then return nil end
         for _, line in ipairs(lines) do
-            local text = line.leftText
-            if not Hidden(text) and text == word then return true end
+            Take(line.leftText)
+            Take(line.rightText)
         end
-        return false
+        return out, whole
     end
     local tip = F.itemTip
     if not tip then
@@ -3427,14 +3433,27 @@ function F.Conjured(id)
     end
     tip:SetOwner(WorldFrame, "ANCHOR_NONE")
     tip:SetHyperlink("item:" .. id)
-    local found, count = false, tip:NumLines() or 0
+    local count = tip:NumLines() or 0
     for i = 1, count do
-        local left = _G[F.ITEM_TIP .. "TextLeft" .. i]
-        if left and left:GetText() == word then found = true end
+        local left, right = _G[F.ITEM_TIP .. "TextLeft" .. i], _G[F.ITEM_TIP .. "TextRight" .. i]
+        if left then Take(left:GetText()) end
+        if right then Take(right:GetText()) end
     end
     tip:Hide()
     if count == 0 then return nil end
-    return found
+    return out, whole
+end
+-- Whether an item is a conjured one (a mana gem, a healthstone), by the line the game writes on its tooltip. nil while
+-- the item's data has not come.
+function F.Conjured(id)
+    local word = ITEM_CONJURED
+    if type(word) ~= "string" or word == "" then return false end
+    local lines = F.ItemLines(id)
+    if not lines then return nil end
+    for _, text in ipairs(lines) do
+        if text == word then return true end
+    end
+    return false
 end
 -- Whether an item that never stacks is used up by its use. The game says so of a bar slot alone (Bars.usedUp), and
 -- its call for an item names none: of one no slot has held, more uses than there are of it (charges), or a conjured

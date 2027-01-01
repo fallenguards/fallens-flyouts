@@ -140,9 +140,10 @@ local function Gather()
     local auto = {}
     for i, kind in ipairs(ns.Auto.Shown()) do auto[i] = kind.name end
     Add(U.panel, function() return U.category end, UT.title, UT.intro, auto)
-    Add(U.panel, function() return U.category end, UT.ownHead, UT.ownIntro, UT.create, function()
-        return U.panel.create
-    end)
+    Add(U.panel, function() return U.category end, UT.ownHead, UT.ownIntro,
+        table.concat({ UT.create, UT.say, UT.never, UT.holds, "words filter narrow leave out" }, " "), function()
+            return U.panel.create
+        end)
     Add(L.panel, function() return L.category end, L.TEXT.page, L.TEXT.pageIntro, "delete")
     Add(L.panel, function() return L.category end, L.TEXT.shareHead, L.TEXT.shareIntro)
     Add(P.profiles, function() return P.profilesCategory end, PT.profiles, PT.intro, "copy rename delete reset")

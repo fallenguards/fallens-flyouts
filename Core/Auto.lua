@@ -4,10 +4,12 @@ local _, ns = ...
 -- luacheck: read globals CreateMacro GetMacroInfo PickupMacro ClearCursor NUM_TOTAL_EQUIPPED_BAG_SLOTS NUM_BAG_SLOTS
 -- luacheck: read globals DeleteMacro EditMacro GetFlyoutInfo GetFlyoutSlotInfo IsPlayerSpell UnitClass UnitFactionGroup
 -- luacheck: read globals C_QuestLog GetQuestLogSpecialItemInfo GetNumQuestLogEntries
--- luacheck: read globals WOW_PROJECT_ID WOW_PROJECT_BURNING_CRUSADE_CLASSIC PetHasActionBar
+-- luacheck: read globals WOW_PROJECT_ID WOW_PROJECT_BURNING_CRUSADE_CLASSIC PetHasActionBar geterrorhandler
 
 -- Auto flyouts fill from the bags by kind; each sits on the bar as one of the addon's macros.
--- A custom kind combines several kinds (food and drink, say) in one flyout.
+-- A custom kind combines several kinds (food and drink, say) in one flyout, narrowed where the player says so by
+-- words its items must or must not say and by items left out of it. Another addon can give a kind of its own
+-- (FallensFlyoutsAPI.AutoKind).
 local A = {}
 ns.Auto = A
 local F = ns.Flyouts
@@ -34,6 +36,8 @@ local WORD = 0.3
 -- page), the most letters a macro's name takes, and the icon of one whose parts have none (the game's
 -- question mark).
 local MIX, MIX_MOST, NAME_MOST, NO_ICON = "mix", 7, 16, 134400
+-- how many words of each sort a kind of the player's own keeps, and the most letters of all of them typed
+local WORDS_MOST, WORDS_LONG = 8, 80
 -- the quest cup, or a note where the client has no cup
 local QUEST_ICON = WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_BURNING_CRUSADE_CLASSIC and 134331 or 236669
 -- Each kind: bar name, icon, the game's item subtype; `drink` marks the two that share one.
@@ -46,10 +50,14 @@ local QUEST_ICON = WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_BURNI
 -- The pet's bar (`pets`): what its ten slots hold now, for a class that has a pet or anyone with a pet's bar.
 -- Professions: each with what goes with it (Disenchant, Milling, Prospecting, Smelting, the campfire, Survey).
 -- Hearthstones: the stone, the toys that take its place, and a shaman's Astral Recall.
+-- Health and mana potions (`gives`): the potions that give one or the other, by item from the client's own tables
+-- (Core/Potions.lua).
 local KINDS = {
     { id = "food", name = "Food", icon = 133952, sub = "Fooddrink", drink = false },
     { id = "drink", name = "Drink", icon = 132793, sub = "Fooddrink", drink = true },
     { id = "potions", name = "Potions", icon = 134829, sub = "Potion" },
+    { id = "healthpotions", name = "Health Potions", icon = 134834, gives = "health", more = true },
+    { id = "manapotions", name = "Mana Potions", icon = 134856, gives = "mana", more = true },
     { id = "elixirs", name = "Elixirs", icon = 134843, sub = "Elixir" },
     { id = "flasks", name = "Flasks", icon = 134842, sub = "Flasksphials" },
     { id = "scrolls", name = "Scrolls", icon = 134938, sub = "Scroll" },
@@ -78,6 +86,7 @@ local TEXT = {
     most = "There is room for no more flyouts of your own. Delete one first.",
     more = " +%d",
     both = "%s/%s",
+    usable = "Any usable item",
 }
 A.KINDS, A.TEXT, A.MARK, A.MIX_MOST = KINDS, TEXT, MARK, MIX_MOST
 
@@ -237,6 +246,8 @@ function A.Parts()
             end
         end
     end
+    -- every item in the bags that has a use, whatever the game files it under: for words to narrow
+    parts[#parts + 1] = { id = "usable", name = TEXT.usable, any = true, usable = true }
     for _, part in ipairs(parts) do partOf[part.id] = part end
     return parts
 end
@@ -270,7 +281,9 @@ end
 
 -- a name for a kind of the player's own, short enough for a macro: its one part's, both of two where
 -- they fit, else the first and how many more
-local function Title(ids)
+local function Title(ids, say)
+    -- (narrowed by words: the first of them, its first letter a capital where it is a plain one)
+    if say and say[1] then return Short(say[1]:sub(1, 1):upper() .. say[1]:sub(2), NAME_MOST) end
     local first, second = partOf[ids[1]], partOf[ids[2]]
     local name = first and first.name or MIX
     if #ids == 1 then return Short(name, NAME_MOST) end
@@ -279,6 +292,32 @@ local function Title(ids)
     end
     local more = TEXT.more:format(#ids - 1)
     return Short(name, NAME_MOST - #more) .. more
+end
+
+-- The words typed for a kind of the player's own, apart at commas, in small letters.
+local function Words(text)
+    local out = {}
+    for word in (type(text) == "string" and text or ""):gmatch("[^,]+") do
+        word = word:match("^%s*(.-)%s*$"):lower()
+        if word ~= "" and #out < WORDS_MOST then out[#out + 1] = word end
+    end
+    return out
+end
+-- as typed, trimmed and no longer than is kept; nil for none
+local function Typed(text)
+    text = type(text) == "string" and text:match("^%s*(.-)%s*$") or ""
+    if text == "" then return nil end
+    return Short(text, WORDS_LONG)
+end
+-- what a thing of a flyout is known by among those left out: "item:118"
+local function OutKey(entry) return (entry.kind or "item") .. ":" .. entry.id end
+-- the things left out, saved as a list of those keys, as a set
+local function Outs(list)
+    local out = {}
+    for _, key in ipairs(type(list) == "table" and list or {}) do
+        if type(key) == "string" then out[key] = true end
+    end
+    return out
 end
 
 -- a saved kind of the player's own as a kind like the shipped ones; nil for one whose parts are all gone
@@ -295,11 +334,14 @@ local function Own(saved)
         end
     end
     if #ids == 0 then return nil end
-    return { id = saved.id, name = saved.name or Title(ids), icon = icon or NO_ICON, parts = ids, own = true }
+    local say, never = Words(saved.say), Words(saved.never)
+    return { id = saved.id, name = saved.name or Title(ids, say), icon = icon or NO_ICON, parts = ids, own = true,
+        say = say, never = never, out = Outs(saved.out), said = Typed(saved.say), nevered = Typed(saved.never) }
 end
 
 -- The kinds of the player's own, kept for the whole account as their macros are:
--- FallensFlyoutsDB.mixes = { next = n, list = { { id = "mix1", name = "Food/Drink", parts = { "food", "drink" } } } }
+-- FallensFlyoutsDB.mixes = { next = n, list = { { id = "mix1", name = "Food/Drink", parts = { "food", "drink" },
+-- say = "well fed", never = "alcohol", out = { "item:4536" } } } } (the last three only where given)
 local function Mixes()
     local db = FallensFlyoutsDB
     if type(db) ~= "table" then return {} end
@@ -326,7 +368,23 @@ function A.Kind(id)
 end
 
 -- Item facts kept once known: the game stops answering for items nothing has asked about.
-local said = { drinks = {}, used = {}, levels = {} }
+local said = { drinks = {}, used = {}, levels = {}, text = {} }
+-- the potions that give health, and those that give mana, on this client, by item; read once
+local gives
+local function Gives(what, item)
+    if not gives then
+        gives = {}
+        for kind, by in pairs(ns.POTIONS or {}) do
+            gives[kind] = {}
+            for id in (by[WOW_PROJECT_ID] or ""):gmatch("%d+") do gives[kind][tonumber(id)] = true end
+        end
+        ns.POTIONS = nil
+    end
+    return gives[what] ~= nil and gives[what][item] == true
+end
+A.Gives = Gives
+-- a text of the game's hidden in a fight kept an item's words from being read: read again when the fight ends
+local veiled = false
 
 -- Drink or not, by the cast spell's name, else its icon; nil until the game says.
 -- Conjured Crystal Water casts Drink (22734) with icon 132805, unlike the other waters' 132794.
@@ -411,9 +469,57 @@ local function Owes()
     end)
 end
 
+-- What a thing says, in small letters: an item its name and its tooltip's lines, a spell its name. nil until the
+-- game has an item's data (it is asked for), or while some of it is kept back.
+local function Says(entry)
+    if entry.kind == "spell" then
+        local name = C_Spell.GetSpellName(entry.id)
+        if Hidden(name) or type(name) ~= "string" then return nil end
+        return name:lower()
+    end
+    if entry.kind ~= nil and entry.kind ~= "item" then return "" end
+    local item = entry.id
+    if said.text[item] then return said.text[item] end
+    local lines, whole = F.ItemLines(item)
+    if not lines then
+        if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, item) end
+        return nil
+    end
+    if not whole then
+        veiled = true
+        return nil
+    end
+    said.text[item] = table.concat(lines, "\n"):lower()
+    return said.text[item]
+end
+-- Whether what a thing says passes a kind's words: none of those it must not say, and one of those it must, where
+-- any are given.
+local function Passes(text, kind)
+    for _, word in ipairs(kind.never or {}) do
+        if text:find(word, 1, true) then return false end
+    end
+    if not kind.say or #kind.say == 0 then return true end
+    for _, word in ipairs(kind.say) do
+        if text:find(word, 1, true) then return true end
+    end
+    return false
+end
+
 -- The items of one part among `bags` that a character of level `mine` can use, the best first.
 -- Second: the game owes word on one of them.
 local function Found(part, bags, mine, quests)
+    if part.outside then
+        -- another addon's: what its call gives now, each a spell, an item or a macro by number or name
+        local all = {}
+        local ok, list = xpcall(part.outside, geterrorhandler())
+        for _, one in ipairs(ok and type(list) == "table" and list or {}) do
+            local kind, id = type(one) == "table" and one.kind or nil, type(one) == "table" and one.id or nil
+            if (kind == "item" or kind == "spell") and type(id) == "number" then
+                all[#all + 1] = { kind = kind, id = id }
+            end
+        end
+        return all, false
+    end
     if part.fixed then
         local all, own = {}, ns.Bars.Kinds[part.fixed]
         for _, id in ipairs(part.list) do
@@ -447,6 +553,10 @@ local function Found(part, bags, mine, quests)
         local fits
         if part.quest then
             fits = quests[item] == true or (not Hidden(class) and class == QUEST)
+        elseif part.any then
+            fits = true
+        elseif part.gives then
+            fits = Gives(part.gives, item)
         else
             fits = not Hidden(class) and not Hidden(sub) and class == Consumable() and sub == want
         end
@@ -494,9 +604,8 @@ end
 -- flyout's entries: the best
 -- first, and for a kind of the player's own each part's in the order the parts were ticked. As many
 -- as a flyout holds. Second: the game owes word on one of them.
-function A.Entries(id)
-    local kind = A.Kind(id)
-    if not kind then return {}, false end
+-- Third, asked for with `left`: the things its words let in that were left out of it (A.Preview shows them).
+local function EntriesOf(kind, left)
     A.Parts()
     local mine = math.max(Count(UnitLevel("player")), grown)
     local of = { kind }
@@ -508,6 +617,9 @@ function A.Entries(id)
     for _, part in ipairs(of) do quest = quest or part.quest == true end
     local bags, quests = Bags(quest)
     local lists, take, short, room, had = {}, {}, false, F.MAX, {}
+    -- (of the player's own: its words, and what was left out of it)
+    local worded = (kind.say and #kind.say > 0) or (kind.never and #kind.never > 0)
+    local lefts = {}
     for i, part in ipairs(of) do
         local found, owes = Found(part, bags, mine, quests)
         -- an item of two parts (a quest item that is a potion too) is in the first of them alone
@@ -516,7 +628,18 @@ function A.Entries(id)
             local key = (one.kind or "item") .. one.id
             if not had[key] then
                 had[key] = true
-                list[#list + 1] = one
+                local text = worded and Says(one) or ""
+                if text == nil then
+                    -- what it says is not known yet: owed, as an item the game has yet to load
+                    if (one.kind or "item") == "item" then owed[one.id] = true end
+                    short = true
+                elseif not worded or Passes(text, kind) then
+                    if kind.out and kind.out[OutKey(one)] then
+                        lefts[#lefts + 1] = { kind = one.kind or "item", id = one.id, picture = one.picture }
+                    else
+                        list[#list + 1] = one
+                    end
+                end
             end
         end
         lists[i], take[i], short = list, 0, short or owes
@@ -539,8 +662,26 @@ function A.Entries(id)
     end
     -- whoever asked (a flyout laid out, the bags changed): the word is waited for
     if short then Owes() end
-    return entries, short
+    return entries, short, left and lefts or nil
 end
+function A.Entries(id)
+    local kind = A.Kind(id)
+    if not kind then return {}, false end
+    return EntriesOf(kind)
+end
+-- What a kind of the player's own would hold now, before it is made or changed: the ticked parts, the words typed and
+-- the things left out (a list of keys as A.OutKey gives). Its entries; whether word is owed; those left out that its
+-- words let in.
+function A.Preview(ids, say, never, out)
+    A.Parts()
+    local list = {}
+    for _, id in ipairs(type(ids) == "table" and ids or {}) do
+        if partOf[id] then list[#list + 1] = id end
+    end
+    if #list == 0 then return {}, false, {} end
+    return EntriesOf({ id = "", parts = list, say = Words(say), never = Words(never), out = Outs(out) }, true)
+end
+A.OutKey = OutKey
 
 -- the names a kind's macro may go by: its own, then numbered ones
 local function Names(kind)
@@ -689,10 +830,8 @@ end
 -- a profile taken into use may hold no flyout for a macro that is on the bars
 ns.OnStart(function() ns.Profiles.OnChange(AdoptSoon) end)
 
--- A kind of the player's own that holds the ticked parts, in their order. The same parts ticked again
--- give the kind there is already. Second: why not.
-function A.Mix(ids)
-    if InCombatLockdown() then return nil, TEXT.fight end
+-- the ticked parts that there are, each once, in their order
+local function Ticked(ids)
     A.Parts()
     local list, seen = {}, {}
     for _, id in ipairs(type(ids) == "table" and ids or {}) do
@@ -701,26 +840,86 @@ function A.Mix(ids)
             list[#list + 1] = id
         end
     end
+    return list
+end
+-- the things left out as the list that is saved, in order; nil for none
+local function OutList(out)
+    local list = {}
+    for _, key in ipairs(type(out) == "table" and out or {}) do
+        if type(key) == "string" then list[#list + 1] = key end
+    end
+    table.sort(list)
+    return #list > 0 and list or nil
+end
+-- what tells two kinds of the player's own apart: parts, words and the things left out
+local function Sign(ids, say, never, out)
+    return table.concat(ids, " ") .. "|" .. table.concat(Words(say), ",") .. "|" .. table.concat(Words(never), ",")
+        .. "|" .. table.concat(OutList(out) or {}, " ")
+end
+
+-- A kind of the player's own that holds the ticked parts, in their order, narrowed where given by the words its
+-- things must say (`say`: one of them is enough) and must not say (`never`), typed apart at commas, and by the things
+-- left out of it (`out`: a list of keys). The same again gives the kind there is already. Second: why not.
+function A.Mix(ids, say, never, out)
+    if InCombatLockdown() then return nil, TEXT.fight end
+    local list = Ticked(ids)
     if #list == 0 then return nil, TEXT.none end
     local db = FallensFlyoutsDB
     if type(db) ~= "table" then return nil end
     local own = Mixes()
-    for _, kind in ipairs(own) do
-        if table.concat(kind.parts, " ") == table.concat(list, " ") then return kind end
+    local sign = Sign(list, say, never, out)
+    for i, kind in ipairs(own) do
+        local saved = mixesOf[i]
+        if saved and saved.id == kind.id and Sign(kind.parts, saved.say, saved.never, saved.out) == sign then
+            return kind
+        end
     end
     if #own >= MIX_MOST then return nil, TEXT.most end
     local n = tonumber(db.mixes.next) or 1
     db.mixes.next = n + 1
-    local saved = { id = MIX .. n, name = Title(list), parts = list }
+    local saved = { id = MIX .. n, parts = list, say = Typed(say), never = Typed(never), out = OutList(out) }
+    saved.name = Title(list, Words(saved.say))
     db.mixes.list[#db.mixes.list + 1] = saved
     local kind = Own(saved)
     own[#own + 1] = kind
     byId[kind.id] = kind
-    -- parts with no icon of their own: the icon of the best the bags hold of them now
-    if kind.icon == NO_ICON then
+    -- parts with no icon of their own, or narrowed by words: the icon of the best the bags hold of it now
+    if kind.icon == NO_ICON or #kind.say > 0 then
         local icon = EntryIcon(A.Entries(kind.id)[1])
         if icon then saved.icon, kind.icon = icon, icon end
     end
+    return kind
+end
+
+-- A kind of the player's own changed where it stands: other parts, words or things left out. Its macro, its name
+-- where the player gave it one, its icon and its flyouts stay as they are.
+function A.Remix(id, ids, say, never, out)
+    if InCombatLockdown() then return nil, TEXT.fight end
+    local kind = A.Kind(id)
+    if not (kind and kind.own) then return nil end
+    local list = Ticked(ids)
+    if #list == 0 then return nil, TEXT.none end
+    local saved, at
+    for i, one in ipairs(mixesOf or {}) do
+        if one.id == id then saved, at = one, i end
+    end
+    if not saved then return nil end
+    -- (a name that was its parts' or its words' own follows them)
+    local named = saved.name ~= nil and saved.name ~= Title(kind.parts, kind.say)
+    saved.parts, saved.say, saved.never, saved.out = list, Typed(say), Typed(never), OutList(out)
+    if not named then saved.name = Title(list, Words(saved.say)) end
+    local fresh = Own(saved)
+    if not fresh then return nil end
+    if not named then
+        local macro = A.Macro(id)
+        if macro and EditMacro and macro ~= fresh.name and not GetMacroInfo(fresh.name) then
+            pcall(EditMacro, macro, fresh.name)
+        end
+    end
+    for key in pairs(kind) do kind[key] = nil end
+    for key, value in pairs(fresh) do kind[key] = value end
+    mixes[at] = kind
+    A.Refresh()
     return kind
 end
 
@@ -826,9 +1025,10 @@ function A.Refresh()
             if macro and type(flyout.main) == "table" and flyout.main.kind == "macro" and flyout.main.id ~= macro then
                 flyout.main.id, changed = macro, true
             end
-        elseif type(flyout.auto) == "string" and flyout.auto:find("^" .. MIX .. "%d+$") then
-            -- Of a kind of the player's own that cannot be read here (made of kinds another client has, or its saved
-            -- word damaged): kept as it is. Only the player doing away with the kind takes its flyouts (A.Unmix);
+        elseif type(flyout.auto) == "string" then
+            -- Of a kind that cannot be read here (of the player's own made of kinds another client has, or its saved
+            -- word damaged; or another addon's that is not loaded): kept as it is. Only the player doing away with the
+            -- kind takes its flyouts (A.Unmix);
             -- it was deleted here, by no hand (NEVER WIPED, Core/Profiles.lua).
             A.keptSaid = A.keptSaid or {}
             if not A.keptSaid[flyout.auto] then
@@ -890,10 +1090,15 @@ events:SetScript("OnEvent", function(_, event, item)
             late = false
             A.Adopt()
         end
+        -- (an item's words were kept back in the fight: read now)
+        if veiled then
+            veiled = false
+            A.Refresh()
+        end
         return
     end
-    if event == "SPELLS_CHANGED" and not (Holds("flyouts") or Holds("spells")) then return end
-    if (event == "TOYS_UPDATED" or event == "NEW_TOY_ADDED") and not Holds("toys") then return end
+    if event == "SPELLS_CHANGED" and not (Holds("flyouts") or Holds("spells") or Holds("outside")) then return end
+    if (event == "TOYS_UPDATED" or event == "NEW_TOY_ADDED") and not (Holds("toys") or Holds("outside")) then return end
     if event == "PET_BAR_UPDATE" or event == "UNIT_PET" then
         if not Holds("pets") then return end
         -- (what a slot of the pet's bar shows can change with the slots in use the same)
@@ -916,3 +1121,51 @@ events:SetScript("OnEvent", function(_, event, item)
         A.Refresh()
     end)
 end)
+
+-- A kind another addon gives (an extension of this one): `give()` answers what it holds now, a list of
+-- { kind = "item" or "spell", id = number }, in order; the flyout keeps up as the bags and the spells change, and
+-- when the other addon says so (A.Refresh). It sits on the bar as a macro of the addon's, as every kind does. Its id
+-- is letters and digits, and none of this addon's own. Given again, it takes the place of the one before.
+function A.Outside(id, name, icon, give)
+    if type(id) ~= "string" or not id:find("^%w+$") or id:find("^" .. MIX .. "%d+$") then return false end
+    if type(name) ~= "string" or name == "" or type(give) ~= "function" then return false end
+    Mixes()
+    local have = byId[id]
+    if have and not have.outside then return false end
+    byId[id] = { id = id, name = Short(name, NAME_MOST), icon = type(icon) == "number" and icon or NO_ICON,
+        outside = give }
+    if ns.started then
+        AdoptSoon()
+        A.Refresh()
+    end
+    return true
+end
+-- Does away with one: its macro and its flyouts on every character go with it, as with a kind of the player's own.
+function A.Inside(id)
+    if InCombatLockdown() then return false, TEXT.fight end
+    local kind = byId[id]
+    if not (kind and kind.outside) then return false end
+    local name = A.Macro(id)
+    if name and DeleteMacro then pcall(DeleteMacro, name) end
+    byId[id] = nil
+    local gone = {}
+    for _, flyout in ipairs(ns.Profiles.Library() or {}) do
+        if type(flyout) == "table" and flyout.auto == id then gone[#gone + 1] = flyout end
+    end
+    for _, flyout in ipairs(gone) do F.Forget(flyout, "kind") end
+    if #gone > 0 then F.Apply() end
+    A.Refresh()
+    return true
+end
+-- luacheck: globals FallensFlyoutsAPI
+-- Promised names: AutoKind(id, name, icon, give), AutoPick(id) (its macro on the cursor, to be dropped on a bar),
+-- AutoRefresh() (what a kind holds has changed), AutoRemove(id).
+FallensFlyoutsAPI = FallensFlyoutsAPI or {}
+function FallensFlyoutsAPI.AutoKind(id, name, icon, give) return A.Outside(id, name, icon, give) end
+function FallensFlyoutsAPI.AutoPick(id)
+    local kind = A.Kind(id)
+    if not (kind and kind.outside) then return false end
+    return A.Pick(id)
+end
+function FallensFlyoutsAPI.AutoRefresh() return A.Refresh() end
+function FallensFlyoutsAPI.AutoRemove(id) return A.Inside(id) end
