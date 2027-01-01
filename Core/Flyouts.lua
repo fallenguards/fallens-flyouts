@@ -464,7 +464,11 @@ F.AIM = [[
                     if x and y then
                         local dx, dy = (x - x0) * aimer:GetWidth(), (y - y0) * aimer:GetHeight()
                         local dead = owner:GetAttribute("aimdead" .. mine) or 0
-                        if dx * dx + dy * dy > dead * dead then
+                        -- (a key set to cast on a tap: not while the mouse rests where the key went down)
+                        local rx, ry = owner:GetAttribute("aimrx"), owner:GetAttribute("aimry")
+                        local gx, gy = rx and (x - rx) * aimer:GetWidth(), ry and (y - ry) * aimer:GetHeight()
+                        local moved = not (gx and gy) or gx * gx + gy * gy > dead * dead
+                        if moved and dx * dx + dy * dy > dead * dead then
                             local turn = atan2(1, 0) * 4
                             local way = atan2(dx, dy)
                             if way < 0 then way = way + turn end
@@ -712,6 +716,46 @@ local BIND = [[
         end
     end
 ]]
+-- A flyout's keybind set to cast on a tap (F.KeyAction "tap"), in the opener's wrap as its key is let go (`mine`,
+-- `picked`, `aimed`): held by a key so named (`tapping`) and let go with nothing picked, the ability its button shows
+-- is cast, as a key set to cast it does (Core/Order.lua SHOWN_PICK), and the flyout shuts. `tapped`: it was cast so.
+-- How long the key is down is counted in the game's passes (F.BEAT: `tapn`, `tapLong`): the flyout is shown unseen
+-- at the press (F.Hushed) and seen after two passes, and a key let go from then on casts nothing.
+-- On F: this file has no room for a local.
+F.TAP = [[
+            if tapping == mine and not aimed and not picked and owner:GetAttribute("open") == mine then
+                local by = owner:GetFrameRef("clicker" .. mine)
+                local name = owner:GetAttribute("clickname" .. mine)
+                if by and name and tapLong ~= mine then
+                    local last = owner:GetAttribute("showslast" .. mine) and owner:GetAttribute("last" .. mine)
+                    local icon = last and owner:GetFrameRef(last)
+                    if icon then
+]] .. F.ARM .. [[
+                    else
+                        -- (none used last, or its button shows its own: the button's own ability. Its slot not
+                        -- known, nothing is cast: the game takes a button given no slot for slot 1.)
+                        local bar = owner:GetAttribute("hostof" .. mine)
+                        local slot = bar and owner:GetAttribute("slot-" .. bar)
+                        by:SetAttribute("ffhh", nil)
+                        by:SetAttribute("unit", nil)
+                        by:SetAttribute("type", slot and "action" or nil)
+                        by:SetAttribute("action", slot)
+                        by:SetAttribute("spell", nil)
+                        by:SetAttribute("*spell*", nil)
+                        by:SetAttribute("item", nil)
+                        by:SetAttribute("macro", nil)
+                        by:SetAttribute("toy", nil)
+                        by:SetAttribute("macrotext", nil)
+                        by:SetAttribute("outfit-index", nil)
+                        by:SetAttribute("marker", nil)
+                    end
+]] .. F.HAND("fftap") .. [[
+                    tapped = true
+                end
+                picked = true
+            end
+            tapping, tapn, tapMods, tapLong = nil, nil, nil, nil
+]]
 -- A press opens or shuts; held, the flyout stays open until release. A "tap" click can't be held.
 -- A held pick key clicks as "own<i>" so its release comes back here; after release it is the pick's.
 local OPENER_WRAP = [[
@@ -727,12 +771,12 @@ local OPENER_WRAP = [[
         return false
     end
     if not down then
-        local aimed
+        local aimed, tapped
         if held == mine then
             held = nil
             local kept = own
             own = nil
-]] .. F.AIM .. [[
+]] .. F.AIM .. F.TAP .. [[
             -- a ring set to close as its key is let go (F.RingShut): shut, whether it cast or not
             if owner:GetAttribute("ringshut" .. mine) and owner:GetAttribute("open") == mine then picked = true end
             if picked then
@@ -744,6 +788,8 @@ local OPENER_WRAP = [[
         end
         -- the icon pointed at is cast by the flyout's clicker, at this release (F.AIM)
         if aimed then return "ffaim" end
+        -- and the ability shown, by a key set to cast on a tap (F.TAP)
+        if tapped then return "fftap" end
         return false
     end
     -- A nested flyout's own arrow is clicked by its shut keys alone: it shuts, and the flyout it was opened from is the
@@ -776,17 +822,39 @@ local OPENER_WRAP = [[
     nextup = mine
 ]] .. SHUT .. [[
     if was ~= mine then
+        -- (a key set to cast on a tap: its flyout is shown unseen, and seen once the key has been down a while, F.BEAT)
+        local hush = strmatch(button, "^f[kom]%d+$") and owner:GetFrameRef("beat") and RegisterUnitWatch and true
+        if hush then owner:CallMethod("Hushed", mine) end
 ]] .. SHOW .. [[
+        if hush and owner:GetAttribute("open") ~= mine then owner:CallMethod("Unhushed", mine) end
         -- (one kept open has nothing to hold its key for)
         local holds = owner:GetAttribute("open") == mine
         if button ~= "tap" and holds then held = mine else held = nil end
         -- (for the light on the icon pointed at while it is held, F.AimLook)
         owner:SetAttribute("aimheld", held == mine and owner:GetAttribute("aim" .. mine) and mine or nil)
-        local at, with = strmatch(button, "^own(%d+)$"), strmatch(button, "^mod(%d+)$")
+        -- (a key set to cast on a tap clicks by a name of its own: "fk" a key, "fo" one that is a pick too, "fm" one
+        -- with Ctrl, Alt or Shift; F.TAP)
+        local at = strmatch(button, "^own(%d+)$") or strmatch(button, "^fo(%d+)$")
+        local with = strmatch(button, "^mod(%d+)$") or strmatch(button, "^fm(%d+)$")
         own = holds and ((at and owner:GetAttribute("okey" .. mine .. "_" .. at))
             or (with and owner:GetAttribute("mokey" .. mine .. "_" .. with))) or nil
+        tapping = held == mine and strmatch(button, "^f[kom]%d+$") and mine or nil
+        -- (the game's passes are asked for from here, F.BEAT; asking runs one at once, which is not counted)
+        tapn, tapMods, tapLong = nil, nil, nil
+        if tapping and hush then
+            tapn = -2
+            local beat = owner:GetFrameRef("beat")
+            beat:SetAttribute("statehidden", true)
+            RegisterUnitWatch(beat)
+        end
+        -- (where the mouse rests as such a key goes down on a ring: it points at an icon once it has moved, F.AIM)
+        local rest = tapping and owner:GetAttribute("aimheld") == mine and owner:GetFrameRef("aimer" .. mine)
+        local rx, ry
+        if rest then rx, ry = rest:GetMousePosition() end
+        owner:SetAttribute("aimrx", rx)
+        owner:SetAttribute("aimry", ry)
     else
-        held, own = nil, nil
+        held, own, tapping = nil, nil, nil
     end
 ]] .. BIND .. [[
     return false
@@ -976,6 +1044,7 @@ local HOME = [[
                     if owner:GetAttribute("pkey" .. mine .. "_" .. p) == key then how = "own" .. i end
                 end
                 how = owner:GetAttribute("kbtn" .. mine) or how
+                if owner:GetAttribute("keytap" .. mine) then how = (how == "LeftButton" and "fk" or "fo") .. i end
                 owner:SetAttribute("okey" .. mine .. "_" .. i, key)
                 owner:SetAttribute("obtn" .. mine .. "_" .. i, how)
             end
@@ -996,8 +1065,8 @@ local HOME = [[
                             .. ((mod == "SHIFT" or strmatch(had, "SHIFT")) and "SHIFT-" or "") .. plain)
                         owner:SetAttribute("mocast" .. at, owner:GetAttribute("kmodcast" .. mine .. "_" .. m))
                         owner:SetAttribute("mocbtn" .. at, owner:GetAttribute("kmodcbtn" .. mine .. "_" .. m))
-                        owner:SetAttribute("mobtn" .. at,
-                            owner:GetAttribute("kmodbtn" .. mine .. "_" .. m) or ("mod" .. count))
+                        owner:SetAttribute("mobtn" .. at, owner:GetAttribute("kmodbtn" .. mine .. "_" .. m)
+                            or ((owner:GetAttribute("kmodtap" .. mine .. "_" .. m) and "fm" or "mod") .. count))
                     end
                 end
             end
@@ -1295,6 +1364,17 @@ F.BEAT = [[
 ]] .. F.UNGHOST .. [[
         end
     end
+    -- A key set to cast on a tap, down still (F.TAP): after two of the game's passes its flyout is seen (F.Unhushed)
+    -- and the key let go from then on casts nothing. A pass that Ctrl, Alt or Shift brought on counts half.
+    if tapping and tapn and not tapLong then
+        local now = (IsShiftKeyDown() and 1 or 0) + (IsControlKeyDown() and 2 or 0) + (IsAltKeyDown() and 4 or 0)
+        tapn = tapn + ((tapMods == nil or now == tapMods) and 2 or 1)
+        tapMods = now
+        if tapn >= 4 then
+            tapLong = tapping
+            owner:CallMethod("Unhushed", tapping)
+        end
+    end
     local open = owner:GetAttribute("open")
     local limit = open and owner:GetAttribute("autoclose" .. open)
     local soon = open and hovered == open and owner:GetAttribute("hoverclose")
@@ -1303,7 +1383,9 @@ F.BEAT = [[
     if soon and (not limit or soon < limit) then limit = soon end
     if not open or not limit or owner:GetAttribute("binding") then
         beats = nil
-        if UnregisterUnitWatch and not tracking and not ghost then UnregisterUnitWatch(owner:GetFrameRef("beat")) end
+        if UnregisterUnitWatch and not tracking and not ghost and not (tapping and tapn and not tapLong) then
+            UnregisterUnitWatch(owner:GetFrameRef("beat"))
+        end
         return
     end
     local grip = owner:GetFrameRef("grip" .. open)
@@ -1714,10 +1796,11 @@ local KEYS_OF = [[
         owner:SetAttribute("pkeys" .. f, listed)
         for i = 1, owner:GetAttribute("okeys" .. f) or 0 do
             local key = owner:GetAttribute("okey" .. f .. "_" .. i)
+            local tap = owner:GetAttribute("keytap" .. f)
             if key and strfind(seen, ";" .. key .. ";", 1, true) then
-                owner:SetAttribute("obtn" .. f .. "_" .. i, "own" .. i)
+                owner:SetAttribute("obtn" .. f .. "_" .. i, (tap and "fo" or "own") .. i)
             else
-                owner:SetAttribute("obtn" .. f .. "_" .. i, "LeftButton")
+                owner:SetAttribute("obtn" .. f .. "_" .. i, tap and ("fk" .. i) or "LeftButton")
             end
         end
     end
@@ -2551,6 +2634,8 @@ end
 local function EntryTip(self)
     local entry = self.entry
     if not entry or self:GetAttribute("ffoff") then return end
+    -- (its flyout shown unseen, F.Hushed: no tooltip of an icon nobody sees)
+    if self.flyoutUnit and self.flyoutUnit.hush then return end
     -- something carried onto an icon of the open flyout: the preview of adding it begins (UI/Move.lua)
     local move = ns.Move
     if move and GetCursorInfo() and move.EnterOpen(self) then return end
@@ -2801,6 +2886,8 @@ local function Build()
     root.Uncaught = function(_, ...) xpcall(F.Uncaught, geterrorhandler(), ...) end
     root.Refused = function(_, ...) xpcall(F.Refused, geterrorhandler(), ...) end
     root.Peeked = function(_, ...) xpcall(F.Peeked, geterrorhandler(), ...) end
+    root.Hushed = function(_, ...) xpcall(F.Hushed, geterrorhandler(), ...) end
+    root.Unhushed = function(_, ...) xpcall(F.Unhushed, geterrorhandler(), ...) end
     root.Gapped = function(_, ...) xpcall(F.Gapped, geterrorhandler(), ...) end
     root.Passed = function(_, ...) xpcall(F.Passed, geterrorhandler(), ...) end
     root.Carried = function(_, ...) xpcall(F.Carried, geterrorhandler(), ...) end
@@ -3743,6 +3830,9 @@ local function Unit(f)
         unit.glow:SetShown(F.Seen(unit))
     end)
     opener:HookScript("OnMouseDown", function()
+        -- (a key's click sends this too: no mouse button is down then, or one is held somewhere else)
+        local reach = F.GRIP_REACH
+        if not (Held() and opener:IsMouseOver(reach, -reach, -reach, reach)) then return end
         pressed = true
         Arrow(unit, "arrowDown")
         if not watching then
@@ -3777,18 +3867,21 @@ local function Unit(f)
     end
     menu:HookScript("OnShow", function()
         -- shown in a fight for what may be carried, with nothing carried: unseen, and nothing drawn (F.Peeked)
-        if unit.veiled then return end
+        if unit.veiled and not unit.hush then return end
         -- (one kept open beside others is not the open one)
         if root:GetAttribute("open") == f then open = unit end
         quiet = math.max(quiet, GetTime() + 0.5)
+        -- (by a key set to cast on a tap: open, and drawn once the key has been down a while, F.Hushed)
+        if unit.hush then return end
         xpcall(unit.Draw, geterrorhandler(), true)
         xpcall(F.ChoiceLook, geterrorhandler())
     end)
     menu:HookScript("OnHide", function()
+        local hushed = unit.hush
         if unit.veiled then
-            unit.veiled = nil
+            unit.veiled, unit.hush = nil, nil
             menu:SetAlpha(1)
-            return
+            if not hushed then return end
         end
         if open == unit then open = nil end
         -- (a nested one shut alone: the flyout it was opened from is the open one again)
@@ -3798,7 +3891,8 @@ local function Unit(f)
         end
         quiet = math.max(quiet, GetTime() + 0.5)
         xpcall(function()
-            unit.Draw(false)
+            -- (one never seen, F.Hushed: nothing of it was drawn)
+            if not hushed then unit.Draw(false) end
             -- out of a fight the two mouse buttons are never taken for a press on the world
             F.AwayRest()
             F.ChoiceLook()
@@ -4065,6 +4159,12 @@ function F.Aimed(unit)
     local dx, dy = cx / scale - left - x0 * wide, cy / scale - bottom - y0 * high
     local dead = root:GetAttribute("aimdead" .. f) or 0
     if dx * dx + dy * dy <= dead * dead then return nil end
+    -- (a key set to cast on a tap: not while the mouse rests where the key went down)
+    local rx, ry = root:GetAttribute("aimrx"), root:GetAttribute("aimry")
+    if rx and ry then
+        local gx, gy = cx / scale - left - rx * wide, cy / scale - bottom - ry * high
+        if gx * gx + gy * gy <= dead * dead then return nil end
+    end
     local atan2 = math.atan2 or math.atan
     local way = atan2(dx, dy)
     local turn = 2 * math.pi
@@ -4711,6 +4811,25 @@ end
 -- A flyout on screen and seen: not one shown in a fight for what may be carried over its plus while nothing is
 -- (F.Peeked).
 function F.Seen(unit) return unit.menu:IsShown() and not unit.veiled end
+-- A flyout about to be shown by a key set to cast on a tap (F.TAP): open, but unseen and with nothing drawn, until the
+-- secure code has counted the key down long enough (F.Unhushed). A tap shows nothing. How see-through a frame is,
+-- addon code may set in a fight.
+function F.Hushed(f)
+    local unit = units[f]
+    if not unit or unit.menu:IsShown() or F.peeked == f then return end
+    unit.veiled, unit.hush = true, true
+    unit.menu:SetAlpha(0)
+end
+-- into sight, drawn as one just opened
+function F.Unhushed(f)
+    local unit = units[f]
+    if not (unit and unit.hush) then return end
+    unit.veiled, unit.hush = nil, nil
+    unit.menu:SetAlpha(1)
+    if not unit.menu:IsShown() then return end
+    xpcall(unit.Draw, geterrorhandler(), true)
+    xpcall(F.ChoiceLook, geterrorhandler())
+end
 -- each flyout on screen: the open one, and those kept open beside it (F.Pin)
 function F.Each(fn)
     for f = 1, used do
@@ -5337,13 +5456,14 @@ local function Rebind()
                 -- its window, or nothing: its arrow clicked by that name (OPENER_WRAP)
                 local named = (does == "win" or does == "none") and does or nil
                 root:SetAttribute("kmodcast" .. f .. "_" .. kinds, cast or nil)
+                root:SetAttribute("kmodtap" .. f .. "_" .. kinds, does == "tap" or nil)
                 root:SetAttribute("kmodcbtn" .. f .. "_" .. kinds, any)
                 root:SetAttribute("kmodbtn" .. f .. "_" .. kinds, named)
                 for _, key in ipairs(wake or unit.keys) do
                     local with = F.WithMod(key, mod)
                     if with then
-                        modded[#modded + 1] = { key = with, cast = cast, named = named, any = any }
-                        if does == "open" then mods[with:match("^(.*%-).")] = true end
+                        modded[#modded + 1] = { key = with, cast = cast, named = named, any = any, tap = does == "tap" }
+                        if does == "open" or does == "tap" then mods[with:match("^(.*%-).")] = true end
                     end
                 end
             end
@@ -5401,6 +5521,8 @@ local function Rebind()
             -- a key that is a pick while open says so in its click's name: held, it is kept from its
             -- icon until it is let go, so that its release comes to the opener
             local how = root:GetAttribute("kbtn" .. f) or (plain[key] and ("own" .. i) or "LeftButton")
+            -- (set to cast on a tap: by names of their own, its key's press told from a click on its arrow)
+            if root:GetAttribute("keytap" .. f) then how = (plain[key] and "fo" or "fk") .. i end
             root:SetAttribute("okey" .. f .. "_" .. i, key)
             root:SetAttribute("obtn" .. f .. "_" .. i, how)
             -- a flyout whose key casts its icons in turn: the button that casts them (Core/Order.lua), as BIND has it
@@ -5412,7 +5534,7 @@ local function Rebind()
             root:SetAttribute("mokey" .. f .. "_" .. i, one.key)
             root:SetAttribute("mocast" .. f .. "_" .. i, one.cast or nil)
             root:SetAttribute("mocbtn" .. f .. "_" .. i, one.any)
-            root:SetAttribute("mobtn" .. f .. "_" .. i, one.named or ("mod" .. i))
+            root:SetAttribute("mobtn" .. f .. "_" .. i, one.named or ((one.tap and "fm" or "mod") .. i))
         end
         root:SetAttribute("mokeys" .. f, #modded)
         root:SetAttribute("pkeys" .. f, listed)
@@ -7165,6 +7287,14 @@ end
 -- runs the root's snippet. Made once, out of a fight, the first time a time is set. It is watched only while a
 -- flyout is open with a time set (the opening code asks for it, F.BEAT ends it); nothing of it is seen.
 -- luacheck: read globals UnregisterUnitWatch
+-- whether a flyout's keybind, alone or with Ctrl, Alt or Shift held, is set to cast on a tap (F.TAP counts the passes)
+function F.Taps(flyout)
+    if F.KeyAction(flyout) == "tap" then return true end
+    for _, mod in ipairs(F.MODS) do
+        if F.KeyMod(flyout, mod) == "tap" then return true end
+    end
+    return false
+end
 do
     local beat
     -- at each layout, out of a fight: the secure code is told the time, in half passes of a fifth of a second
@@ -7176,7 +7306,7 @@ do
         local hover = F.AnyOn(F.Hover)
         -- a flyout opened by the mouse (F.HOVER) is counted on it too
         -- (and for the gap a flyout's icons part round in a fight, F.PEEK_BEAT)
-        if (F.AnyOn(F.CloseAfter) or hover or F.makes) and not beat then
+        if (F.AnyOn(F.CloseAfter) or hover or F.makes or F.AnyOn(F.Taps)) and not beat then
             beat = CreateFrame("Frame", "FallensFlyoutsBeat", UIParent, "SecureHandlerAttributeTemplate")
             beat:SetSize(1, 1)
             beat:SetPoint("BOTTOMRIGHT", UIParent, "TOPLEFT", -8, 8)
@@ -8479,7 +8609,8 @@ end
 -- What a flyout's keybind does with Ctrl, Alt or Shift held: "open" the flyout, "cast" what its button shows (the next
 -- in turn of one that casts so), or "same", as shipped: nothing of the addon's, the combination is whatever it is
 -- bound to. Its own word, else the profile's.
-F.KEY_MOD_DOES = { open = true, cast = true, turn = true, random = true, win = true, none = true, same = true }
+F.KEY_MOD_DOES = { open = true, cast = true, tap = true, turn = true, random = true, win = true, none = true,
+    same = true }
 function F.KeyMod(flyout, mod)
     local own = F.Own(flyout, "key" .. mod)
     if F.KEY_MOD_DOES[own] then return own end
@@ -8519,9 +8650,12 @@ end
 -- Whether anything opens a flyout (nil: one by the settings for every flyout): its keybind, alone or with a key held,
 -- a click on its button, the mouse on it, or the mark on its button, unless that is hidden. `pad`: its keybind alone.
 function F.CanOpen(flyout, pad)
-    if F.KeyAction(flyout) == "open" and not (flyout and F.HelpHarm(flyout)) then return true end
+    -- (set to cast on a tap, its key held opens it)
+    local keyed = F.KeyAction(flyout)
+    if (keyed == "open" or keyed == "tap") and not (flyout and F.HelpHarm(flyout)) then return true end
     for _, mod in ipairs(F.MODS) do
-        if F.KeyMod(flyout, mod) == "open" then return true end
+        local with = F.KeyMod(flyout, mod)
+        if with == "open" or with == "tap" then return true end
     end
     if pad then return false end
     for key in pairs(F.CLICK_KEYS) do
@@ -10204,7 +10338,8 @@ function FallensFlyouts_KeyTarget(buttonName, key)
     -- its keybind set to its window or to nothing: its arrow by that name
     local named = root and root:GetAttribute("kbtn" .. unit.index)
     if named then return OPENER .. unit.index, named end
-    local how = "LeftButton"
+    -- (its keybind set to cast on a tap: by a key's own name, F.TAP)
+    local how = root and root:GetAttribute("keytap" .. unit.index) and "fk0" or "LeftButton"
     for _, pick in ipairs(unit.picks or {}) do
         if pick.key == key or pick.pad == key then how = "tap" end
     end

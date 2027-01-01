@@ -1399,6 +1399,155 @@ release("E")
 check(not menu:IsShown(), "and letting go shuts it")
 W.combat = false
 
+print("a keybind set to cast on a tap: let go with nothing picked it casts the ability shown, held it opens for a pick")
+do
+    local F = NS.Flyouts
+    local flyout = F.At("ActionButton1")
+    local arrow = W.frames["FallensFlyoutsOpener" .. one]
+    -- one round of the gestures, said as it goes: the same words in a fight as out of one
+    local function round(fight)
+        W.combat = fight
+        local out, before = {}, #W.casts
+        local function say(what) out[#out + 1] = what:format(#W.casts - before, tostring(W.casts[#W.casts])) end
+        press("E")
+        say("pressed: " .. (menu:IsShown() and "open" or "shut") .. ", %d cast")
+        release("E")
+        say("let go: " .. (menu:IsShown() and "open" or "shut") .. ", %d cast, %s")
+        before = #W.casts
+        press("E"); tap("2"); tap("3")
+        say("held, two picked: " .. (menu:IsShown() and "open" or "shut") .. ", %d cast, %s")
+        release("E")
+        say("let go: " .. (menu:IsShown() and "open" or "shut") .. ", %d cast")
+        -- the key that is one of its picks too
+        before = #W.casts
+        tap("1")
+        say("its own pick's key tapped: " .. (menu:IsShown() and "open" or "shut") .. ", %d cast, %s")
+        before = #W.casts
+        press("1"); tap("2"); release("1")
+        say("that key held, one picked: " .. (menu:IsShown() and "open" or "shut") .. ", %d cast, %s")
+        W.combat = false
+        return table.concat(out, "; ")
+    end
+    local asOpen = round(false)
+    check(F.SetKeyAction(flyout, "tap") == true and F.KeyAction(flyout) == "tap" and F.KeyActionOwn(flyout) == "tap"
+        and F.CanOpen(flyout),
+        "set for a flyout, it is its own word, and its keybind still counts as opening it")
+    flushAll()
+    check(GetBindingAction("E", true):find("^CLICK FallensFlyoutsOpener" .. one .. ":fk%d+$") ~= nil
+        and GetBindingAction("1", true):find("^CLICK FallensFlyoutsOpener" .. one .. ":fo%d+$") ~= nil,
+        "its keys click its arrow by names of their own: " .. GetBindingAction("E", true) .. ", "
+        .. GetBindingAction("1", true))
+    local want = "pressed: open, 0 cast; let go: shut, 1 cast, action:1; held, two picked: open, 2 cast, spell:502; "
+        .. "let go: shut, 2 cast; its own pick's key tapped: shut, 1 cast, action:1; "
+        .. "that key held, one picked: shut, 1 cast, spell:501"
+    local calm = round(false)
+    check(calm == want, "a tap casts the button's own ability as the key is let go and the flyout is shut; held, each "
+        .. "pick casts and letting go casts nothing more: " .. calm)
+    local fight = round(true)
+    check(fight == calm, "in a fight as out of one: " .. fight)
+    -- How long the key is down is counted in the game's passes: the flyout is shown unseen at the press and seen
+    -- after two, and the key let go from then on casts nothing. A tap is never seen, nor told of.
+    do
+        local unit, heard = F.UnitOf(flyout), {}
+        F.Watch(function(what, one)
+            if one == unit and (what == "open" or what == "shut") then heard[#heard + 1] = what end
+        end)
+        local function hold(inFight, passes, pick, shift)
+            W.combat = inFight
+            heard = {}
+            local before = #W.casts
+            press("E")
+            local first = (menu:IsShown() and menu:GetAlpha() == 0 and not F.Seen(unit)) and "unseen" or "seen"
+            for _ = 1, passes do
+                -- (a pass that Shift brought on, pressed or let go)
+                if shift then W.keyDown.SHIFT = not W.keyDown.SHIFT end
+                driverPass(1)
+            end
+            W.keyDown.SHIFT = nil
+            local after = (menu:IsShown() and menu:GetAlpha() == 1 and F.Seen(unit)) and "seen" or "unseen"
+            if pick then tap(pick) end
+            release("E")
+            W.combat = false
+            return ("%s at the press, %s after %d, %d cast %s, %s, alpha %s, told %s"):format(first, after, passes,
+                #W.casts - before, tostring(#W.casts > before and W.casts[#W.casts] or "-"),
+                menu:IsShown() and "open" or "shut", tostring(menu:GetAlpha()), table.concat(heard, " "))
+        end
+        local tapped = "unseen at the press, unseen after %d, 1 cast action:1, shut, alpha 1, told "
+        local calmTap, fightTap = hold(false, 0), hold(true, 0)
+        check(calmTap == tapped:format(0) and fightTap == calmTap,
+            "a tap: its flyout is never seen nor told of, and the ability shown is cast; in a fight the same: " .. calmTap)
+        local beat = W.frames.FallensFlyoutsBeat
+        driverPass(1)
+        check(beat ~= nil and not (W.watched and W.watched[beat]), "and the game's passes are asked for no longer")
+        local one, oneFight = hold(false, 1), hold(true, 1)
+        check(one == tapped:format(1) and oneFight == one, "let go after one pass, it is a tap still: " .. one)
+        local long = "unseen at the press, seen after 2, 0 cast -, shut, alpha 1, told open shut"
+        local calmLong, fightLong = hold(false, 2), hold(true, 2)
+        check(calmLong == long and fightLong == long,
+            "down for two passes it is seen, and let go with nothing picked it casts nothing: " .. calmLong .. " / "
+            .. fightLong)
+        local picked = hold(false, 2, "2")
+        check(picked == "unseen at the press, seen after 2, 1 cast spell:501, shut, alpha 1, told open shut"
+            and hold(true, 2, "2") == picked, "seen, a pick casts that one and letting go casts nothing more: " .. picked)
+        local quick = hold(false, 0, "2")
+        check(quick == "unseen at the press, unseen after 0, 1 cast spell:501, shut, alpha 1, told "
+            and hold(true, 0, "2") == quick, "a pick before it is seen casts that one all the same: " .. quick)
+        local halves = hold(false, 2, nil, true)
+        check(halves == "unseen at the press, unseen after 2, 1 cast action:1, shut, alpha 1, told ",
+            "two passes that Shift pressed and let go brought on count as one: " .. halves)
+        check(hold(false, 4, nil, true) == "unseen at the press, seen after 4, 0 cast -, shut, alpha 1, told open shut",
+            "and four of them as two")
+        -- shut under the held key (its shut key): let go, nothing is cast
+        local before = #W.casts
+        press("E"); driverPass(2); tap("ESCAPE")
+        local shut = not menu:IsShown()
+        release("E")
+        check(shut and #W.casts == before and menu:GetAlpha() == 1, "shut by Escape while its key is down, it casts nothing")
+        before = #W.casts
+        tap("E")
+        check(#W.casts == before + 1 and not menu:IsShown(), "and the next tap casts as ever")
+    end
+    check(asOpen ~= calm and asOpen:find("let go: open, 0 cast", 1, true) ~= nil,
+        "set to open, the same tap casts nothing and leaves it open: " .. asOpen)
+    -- a click on its arrow is no tap: it opens, casts nothing, and stays open
+    local before = #W.casts
+    mouse(arrow)
+    check(menu:IsShown() and #W.casts == before, "a click on its arrow opens it and casts nothing")
+    mouse(arrow)
+    check(not menu:IsShown() and #W.casts == before, "and a second click shuts it, nothing cast")
+    -- the button showing the one used last: that one is what a tap casts
+    F.SetShowLast(true)
+    flushAll()
+    press("E"); tap("3"); release("E")
+    before = #W.casts
+    tap("E")
+    check(#W.casts == before + 1 and W.casts[#W.casts] == "spell:502" and not menu:IsShown(),
+        "with the last one used shown on its button, a tap casts that one: " .. tostring(W.casts[#W.casts]))
+    F.SetShowLast(false)
+    flushAll()
+    -- with Ctrl held, set for every flyout, the key alone back to opening
+    F.SetKeyAction(flyout, F.DEFAULT)
+    check(F.SetKeyMod("Ctrl", "tap") == true and F.KeyMod(flyout, "Ctrl") == "tap", "set for the keybind with Ctrl held")
+    flushAll()
+    local named = GetBindingAction("CTRL-E", true)
+    before = #W.casts
+    tap("CTRL-E")
+    local tapped = #W.casts == before + 1 and W.casts[#W.casts] == "action:1" and not menu:IsShown()
+    press("CTRL-E"); tap("CTRL-2"); release("CTRL-E")
+    check(named:find("^CLICK FallensFlyoutsOpener" .. one .. ":fm%d+$") ~= nil and tapped
+        and #W.casts == before + 2 and W.casts[#W.casts] == "spell:501" and not menu:IsShown(),
+        "the keybind with Ctrl: a tap casts, held it opens and a pick under Ctrl casts that one: " .. named .. ", "
+        .. tostring(W.casts[#W.casts]))
+    before = #W.casts
+    tap("E")
+    check(menu:IsShown() and #W.casts == before, "and the key alone opens it as before, casting nothing")
+    tap("E")
+    F.SetKeyMod("Ctrl", "same")
+    flushAll()
+    check(not menu:IsShown() and F.KeyAction(flyout) == "open" and GetBindingAction("E", true)
+        == "CLICK FallensFlyoutsOpener" .. one .. ":LeftButton", "put back, its key clicks its arrow as before")
+end
+
 print("the settings page")
 check(SlashCmdList.FALLENSFLYOUTS ~= nil and SLASH_FALLENSFLYOUTS1 == "/ff" and SLASH_FALLENSFLYOUTS2 == "/flyouts",
     "/ff and /flyouts open it")
@@ -6478,7 +6627,7 @@ do
             and headsHeld == "Flyout button, Shift held | Flyout's inner abilities, Shift held"
             and leftRows == "Same as without | Opens the flyout | Casts the ability shown | "
                 .. "Casts its icons in sequence | Casts a random icon | Opens the editor | Does nothing"
-            and keyRows == "Not used | Opens the flyout | Casts the ability shown | "
+            and keyRows == "Not used | Opens the flyout | Casts the ability shown | Casts on tap, opens on hold | "
                 .. "Casts its icons in sequence | Casts a random icon | Opens the editor | Does nothing"
             and reads == "Opens the editor" and other == "Same as without"
             and inUse == "None | Shift (in use) | Ctrl | Alt"
@@ -7569,6 +7718,39 @@ do
     check(calm == "1 action:15 shut" and fight == calm and told == 15, ("its key casts what its button holds, after a "
         .. "login in a fight as before it: the secure code is told the button's slot as the flyout is laid (%s / %s, "
         .. "slot %s)"):format(calm, fight, tostring(told)))
+    -- set to cast on a tap: the same, and the key's click leaves its arrow's look alone
+    check(NS.Flyouts.SetKeyAction(flyoutOf(), "tap") == true, "its keybind set to cast on a tap")
+    for _ = 1, 4 do flushAll() end
+    -- how its arrow looks while its key is down, and with the right mouse button held on the world meanwhile
+    local function arrow(inFight, steering)
+        local unit = NS.Flyouts.UnitOf(flyoutOf())
+        W.combat = inFight
+        if steering then holdMouse("RightButton") end
+        press("F9")
+        local look = unit.art
+        release("F9")
+        if steering then letGoMouse("RightButton") end
+        W.combat = false
+        for _ = 1, 4 do flushAll() end
+        return tostring(look)
+    end
+    local tapCalm = tapped()
+    local tapFight, tapTold = fightLogin()
+    local looks = arrow(false) .. " " .. arrow(true)
+    check(tapCalm == calm and tapFight == calm and tapTold == 15 and looks == "arrow arrow", ("a tap casts what its "
+        .. "button holds, after a login in a fight as before it, and the key's click leaves its arrow's look alone, in "
+        .. "a fight too (%s / %s, slot %s, arrow %s)"):format(tapCalm, tapFight, tostring(tapTold), looks))
+    local steered = arrow(false, true) .. " " .. arrow(true, true)
+    check(steered == "arrow arrow", ("tapped while the mouse turns the camera, a button of it held on the world, "
+        .. "the arrow's look is left alone as well, in a fight too (arrow %s)"):format(steered))
+    -- its button's slot not known: nothing is cast (a button given no slot would cast what slot 1 holds)
+    root():SetAttribute("slot-MultiBarBottomLeftButton3", nil)
+    local none = tapped()
+    NS.Flyouts.Apply()
+    for _ = 1, 4 do flushAll() end
+    local again = tapped()
+    check(none == "0 - shut" and again == calm, ("its button's slot not known, a tap casts nothing; laid out again "
+        .. "the slot is told and it casts (%s / %s)"):format(none, again))
     local all = NS.Flyouts.List()
     for i = #all, 1, -1 do
         if all[i] == flyoutOf() then offBars(all, i) end
@@ -9305,10 +9487,12 @@ do
     if unit.menu:IsShown() then tap("1") end
     -- The arrow's pressed look must not wait for a mouse-up the game may not send.
     local opener = unit.opener
+    opener.over = true
     W.mouseDown = true
     opener.scripts.OnMouseDown(opener)
     check(unit.art == "arrowDown", "pressed with the mouse, the arrow looks pressed")
     W.mouseDown = false
+    opener.over = nil
     flushAll()
     check(unit.art == "arrow", "the mouse let go with no word of it to the arrow, it is its plain self again all the same")
     opener.over = true
@@ -19623,10 +19807,10 @@ do
     -- at the left edge. Its key pressed again is nothing to it, and says so.
     NS.Icon.Open(flyout())
     NS.Icon.tabs[2].scripts.OnClick(NS.Icon.tabs[2])
-    local rowOn = row:IsEnabled() and #row.rows == 6 and row.rows[1].label == "Default (Casts the ability shown)"
-        and row.rows[2].label == "Opens the flyout"
-        and row.rows[3].label == "Casts its icons in sequence" and row.rows[4].label == "Casts a random icon"
-        and row.rows[5].label == "Opens the editor" and row.rows[6].label == "Does nothing"
+    local rowOn = row:IsEnabled() and #row.rows == 7 and row.rows[1].label == "Default (Casts the ability shown)"
+        and row.rows[2].label == "Opens the flyout" and row.rows[3].label == "Casts on tap, opens on hold"
+        and row.rows[4].label == "Casts its icons in sequence" and row.rows[5].label == "Casts a random icon"
+        and row.rows[6].label == "Opens the editor" and row.rows[7].label == "Does nothing"
         and adv.labels.keyShown.text == "Keybind action:"
         and adv.clicksHead.text == "Keybind and clicks" and adv.buttonHead.text == "Flyout button"
     local at, kinds = {}, {}
@@ -19659,10 +19843,11 @@ do
     NS.Arrange.Refresh()
     local w = NS.ProfileUI.panel.arrange
     local drop, first = w.clicks.keyShown, w.clicks.clickLeft
-    local page = drop ~= nil and drop.template == "WowStyle1DropdownTemplate" and #drop.rows == 6
+    local page = drop ~= nil and drop.template == "WowStyle1DropdownTemplate" and #drop.rows == 7
         and drop.rows[1].label == "Opens the flyout" and drop.rows[2].label == "Casts the ability shown"
-        and drop.rows[3].label == "Casts its icons in sequence" and drop.rows[4].label == "Casts a random icon"
-        and drop.rows[5].label == "Opens the editor" and drop.rows[6].label == "Does nothing"
+        and drop.rows[3].label == "Casts on tap, opens on hold"
+        and drop.rows[4].label == "Casts its icons in sequence" and drop.rows[5].label == "Casts a random icon"
+        and drop.rows[6].label == "Opens the editor" and drop.rows[7].label == "Does nothing"
         and drop.Text.text == "Casts the ability shown" and w.clickLabels.keyShown.text == "Keybind action:"
         and w.clicksHead.text == "Keybind and clicks"
     local placed = page and drop.point[2] == w.clicksHead and drop.point[4] == first.point[4]
@@ -22889,6 +23074,118 @@ do
             .. "ring or far off it on the screen picks the same icon (%s %s %s)"):format(tostring(from), tostring(onIt),
             tostring(farOff)))
         aimer.mouseAt = nil
+        part.rows.style.drop.rows[3].pick()
+        flyout, unit = F.At("ActionButton9")
+    end
+    -- A ring whose keybind casts on a tap: the mouse points at an icon only once it has moved from where it was as the
+    -- key went down. A tap casts the ability shown wherever the mouse rests, in every Radial style, in a fight too.
+    do
+        local span = NS.Flyouts.AIM_SPAN
+        local wasX, wasY = W.mouseX, W.mouseY
+        for _, how in ipairs({ { 3, "at the mouse" }, { 2, "at its button" }, { 4, "at screen center" } }) do
+            part.rows.style.drop.rows[how[1]].pick()
+            flyout, unit = F.At("ActionButton9")
+            local aimer = unit.aimer
+            local x2, y2 = F.CircleSpot(2, count, unit.reach, unit.axis)
+            local x3, y3 = F.CircleSpot(3, count, unit.reach, unit.axis)
+            local dead = unit.reach * NS.Flyouts.AIM_DEAD
+            local mid = { 0.5, 0.5 }
+            local by2 = { 0.5 + 6 * x2 / span, 0.5 + 6 * y2 / span }
+            local by3 = { 0.5 + 6 * x3 / span, 0.5 + 6 * y3 / span }
+            -- (from by2, short of the dead zone)
+            local nudged = { by2[1] + dead * 0.5 / span, by2[2] }
+            local function spell(i) return "spell:" .. tostring(entry(unit.index, i).attrs.spell) end
+            local function go(from, to)
+                aimer.mouseAt = from
+                local before = #W.casts
+                press("9")
+                aimer.mouseAt = to
+                release("9")
+                local shut = not unit.menu:IsShown()
+                if not shut then tap("9") end
+                return (#W.casts - before) .. " " .. tostring(#W.casts > before and W.casts[#W.casts] or "-")
+                    .. (shut and "" or " open")
+            end
+            -- set to open, as shipped: the mouse resting toward an icon points at it, as ever
+            local opens = go(by2, by2)
+            check(F.SetKeyAction(flyout, "tap") == true, "its keybind set to cast on a tap, " .. how[2])
+            for _ = 1, 4 do flushAll() end
+            flyout, unit = F.At("ActionButton9")
+            aimer = unit.aimer
+            local function round(fight)
+                KEEP_BIND.Fight(fight)
+                local out = { go(mid, mid), go(by2, by2), go(by2, nudged), go(mid, by3), go(by2, by3) }
+                KEEP_BIND.Fight(false)
+                for _ = 1, 4 do flushAll() end
+                flyout, unit = F.At("ActionButton9")
+                aimer = unit.aimer
+                return table.concat(out, " | ")
+            end
+            local want = "1 action:9 | 1 action:9 | 1 action:9 | 1 " .. spell(3) .. " | 1 " .. spell(3)
+            local calm = round(false)
+            local fight = round(true)
+            check(opens == "1 " .. spell(2) and calm == want and fight == want, ("Radial %s, cast on a tap: a tap casts "
+                .. "the ability shown with the mouse on the ring's middle, resting toward an icon, or moved less than "
+                .. "the dead zone; held and moved toward an icon, that icon; in a fight the same; set to open, the mouse "
+                .. "resting toward an icon points at it (%s / %s / %s)"):format(how[2], opens, calm, fight))
+            -- down long enough to be seen and let go with the mouse at rest: nothing is cast; moved then, that icon
+            local function seen(inFight, to)
+                KEEP_BIND.Fight(inFight)
+                local before = #W.casts
+                aimer.mouseAt = by2
+                press("9")
+                local unseen = unit.menu:IsShown() and unit.menu:GetAlpha() == 0
+                driverPass(2)
+                local shown = unit.menu:GetAlpha() == 1
+                aimer.mouseAt = to
+                release("9")
+                local out = ("%s %s, %d cast %s, %s"):format(unseen and "unseen" or "seen", shown and "seen" or "unseen",
+                    #W.casts - before, tostring(#W.casts > before and W.casts[#W.casts] or "-"),
+                    unit.menu:IsShown() and "open" or "shut")
+                KEEP_BIND.Fight(false)
+                for _ = 1, 4 do flushAll() end
+                flyout, unit = F.At("ActionButton9")
+                aimer = unit.aimer
+                return out
+            end
+            local still, stillFight = seen(false, by2), seen(true, by2)
+            local moved, movedFight = seen(false, by3), seen(true, by3)
+            check(still == "unseen seen, 0 cast -, shut" and stillFight == still
+                and moved == "unseen seen, 1 cast " .. spell(3) .. ", shut" and movedFight == moved,
+                ("Radial %s, cast on a tap: unseen at the press and seen after two passes; let go then with the mouse at "
+                .. "rest it casts nothing, moved toward an icon it casts that one; in a fight the same (%s / %s)"):format(
+                how[2], still, moved))
+            -- the light while it is held: none while the mouse rests where the key went down, the icon once moved
+            aimer.rect = { 0, span, span, 0 }
+            local scale = aimer:GetEffectiveScale()
+            local function mouse(at)
+                aimer.mouseAt = at
+                W.mouseX, W.mouseY = at[1] * span * scale, at[2] * span * scale
+            end
+            mouse(by2)
+            press("9")
+            local look = NS.Flyouts.aimLook
+            look.scripts.OnUpdate(look, 0.02)
+            local dark = not unit.aimLit.shown and root().attrs.aimrx == by2[1] and root().attrs.aimry == by2[2]
+            mouse(by3)
+            look.scripts.OnUpdate(look, 0.02)
+            local lit = unit.aimLit.shown and unit.aimLit.point[2] == entry(unit.index, 3)
+            release("9")
+            look.scripts.OnUpdate(look, 0.02)
+            check(dark and lit and W.casts[#W.casts] == spell(3) and not unit.aimLit.shown,
+                ("Radial %s, cast on a tap: no icon is lit while the mouse rests where the key went down, the one "
+                .. "pointed at once it has moved (%s %s)"):format(how[2], tostring(dark), tostring(lit)))
+            aimer.rect, aimer.mouseAt = nil, nil
+            F.SetKeyAction(flyout, F.DEFAULT)
+            for _ = 1, 4 do flushAll() end
+            -- set back to open: nothing is kept of where the mouse rested
+            flyout, unit = F.At("ActionButton9")
+            aimer = unit.aimer
+            check(go(by2, by2) == "1 " .. spell(2) and root().attrs.aimrx == nil,
+                "set back to open, the mouse resting toward an icon points at it again, " .. how[2])
+            aimer.mouseAt = nil
+        end
+        W.mouseX, W.mouseY = wasX, wasY
         part.rows.style.drop.rows[3].pick()
         flyout, unit = F.At("ActionButton9")
     end

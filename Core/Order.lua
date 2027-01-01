@@ -151,11 +151,12 @@ function F.KeyCasts(flyout) return F.InOrder(flyout) or F.HelpHarm(flyout) end
 function F.KeyShownOn(flyout)
     return type(flyout) == "table" and F.KeyShown(flyout) and not F.KeyCasts(flyout)
 end
--- What a flyout's keybind does ("Keybind action"): "open" it, "cast" the ability shown, "turn" (its icons in turn),
--- "random", "win" (its window) or "none"; its own word, else the profile's. Help or harm stands over it
--- (F.KeyCasts). keyShown holds true for "cast", and the word itself for "random", "win" and "none".
-F.KEY_ACTIONS = { "open", "cast", "turn", "random", "win", "none" }
-local KEY_WORDS = { win = true, none = true, random = true }
+-- What a flyout's keybind does ("Keybind action"): "open" it, "cast" the ability shown, "tap" (open while its key is
+-- held, and cast the ability shown as the key is let go with nothing picked), "turn" (its icons in turn), "random",
+-- "win" (its window) or "none"; its own word, else the profile's. Help or harm stands over it (F.KeyCasts). keyShown
+-- holds true for "cast", and the word itself for "tap", "random", "win" and "none".
+F.KEY_ACTIONS = { "open", "cast", "tap", "turn", "random", "win", "none" }
+local KEY_WORDS = { win = true, none = true, random = true, tap = true }
 local function KeyWord(shown)
     if shown == true then return "cast" end
     return KEY_WORDS[shown] and shown or "open"
@@ -850,6 +851,8 @@ function F.OrderLay(unit)
     -- its keybind set to its window or to nothing: its keys click its arrow by that name (OPENER_WRAP)
     local does = F.KeyAction(unit.flyout)
     root:SetAttribute("kbtn" .. unit.index, not keyed and (does == "win" or does == "none") and does or nil)
+    -- its keybind set to cast on a tap: its keys click its arrow by names of their own (OPENER_WRAP, F.TAP)
+    root:SetAttribute("keytap" .. unit.index, not keyed and does == "tap" or nil)
     -- its keybind set to cast one of its icons at random: its keys click its caster by that name
     root:SetAttribute("cbtn" .. unit.index, on and keyed and not casts and does == "random" and "ffany" or nil)
     if unit.caster then

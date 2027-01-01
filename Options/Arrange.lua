@@ -274,8 +274,8 @@ function A.DropW()
     for _, list in ipairs({ IT.styles, IT.rings, IT.hubs, IT.indicators, IT.ringMarks }) do
         for _, words in pairs(list) do Take(words) end
     end
-    for _, key in ipairs({ "doesOpen", "doesCast", "doesTurn", "doesRandom", "doesWin", "doesNone", "doesSame",
-        "keySame", "innerCast", "innerShow" }) do
+    for _, key in ipairs({ "doesOpen", "doesCast", "doesTap", "doesTurn", "doesRandom", "doesWin", "doesNone",
+        "doesSame", "keySame", "innerCast", "innerShow" }) do
         Take(IT[key])
     end
     for _, mod in pairs(IT.mods) do Take(IT.modSet:format(mod)) end
@@ -306,7 +306,7 @@ function A.FillClick(row)
             choices = I.KeyHeldChoices()
             now, set = function() return F.KeyMod(nil, mod) end, function(value) return F.SetKeyMod(mod, value) end
         elseif row == "keyShown" then
-            choices = I.ClickChoices()
+            choices = I.KeyChoices()
             now, set = function() return F.KeyAction() end, function(value) return F.SetKeyAction(nil, value) end
         else
             choices = mod and I.HeldChoices() or I.ClickChoices()
@@ -340,8 +340,8 @@ function A.ClickW()
         probe:SetText(words)
         widest = math.max(widest, probe:GetStringWidth() or 0)
     end
-    for _, key in ipairs({ "doesOpen", "doesCast", "doesTurn", "doesRandom", "doesWin", "doesNone", "doesSame",
-        "keySame" }) do
+    for _, key in ipairs({ "doesOpen", "doesCast", "doesTap", "doesTurn", "doesRandom", "doesWin", "doesNone",
+        "doesSame", "keySame" }) do
         Take(IT[key])
     end
     for _, mod in pairs(IT.mods) do Take(IT.modSet:format(mod)) end

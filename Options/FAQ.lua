@@ -50,6 +50,13 @@ local TEXT = {
                 .. "ability shown\", \"Casts its icons in sequence\" or \"Casts a random icon\"."
                 .. ONE:format("\"Keybind action\""),
             find = "castsequence macro mount random keybind" },
+        { q = "How do I make a flyout's key cast on a tap and open the flyout when held?",
+            a = "Under \"Keybind and clicks\" on the General page, set \"Keybind action\" to \"Casts on tap, opens "
+                .. "on hold\". A tap of the key then casts the ability the button shows, as the key is let go. Held a "
+                .. "moment longer, the flyout opens while the key stays down: press another ability's key, or "
+                .. "let go to close it with nothing cast."
+                .. ONE:format("\"Keybind action\""),
+            find = "tap hold press release quick long" },
         { q = "How do I copy my flyouts to my other spec, or to another character?",
             a = "On the Your Flyouts page, pick the spec or character in \"Copy bars from\" and press Copy. Its "
                 .. "flyouts go on the same buttons of the bars you are on.",

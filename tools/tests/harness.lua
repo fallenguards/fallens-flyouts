@@ -2477,7 +2477,8 @@ local function boot(alone)
     }
     W.env = setmetatable({}, { __index = function(t, k)
         if k == "put" or k == "armed" or k == "held" or k == "picked" or k == "own" or k == "lifted" or k == "liftedAt"
-            or k == "beats" or k == "beatMods" or k == "otherkey" or k == "hovered" or k == "choose" or k == "nextup" then
+            or k == "beats" or k == "beatMods" or k == "otherkey" or k == "hovered" or k == "choose" or k == "nextup"
+            or k == "tapping" or k == "tapn" or k == "tapMods" or k == "tapLong" then
             return rawget(t, k)
         end
         -- a flyout shown in a fight for what may be carried over it, and the gap its icons part round
@@ -3245,6 +3246,8 @@ local function press(key)
     local frame, action, how = target(key)
     W.held[key] = { frame, how, action }
     W.keyDown[key] = true
+    -- a key's click sends the button the word of a mouse press as well, with no mouse button down
+    if frame and frame.scripts.OnMouseDown then frame.scripts.OnMouseDown(frame, how) end
     if frame then click(frame, true, how) elseif action ~= "" then gameKey(action, true) end
 end
 local function release(key)

@@ -98,6 +98,7 @@ local TEXT = {
     -- what one of them does
     doesOpen = "Opens the flyout",
     doesCast = "Casts the ability shown",
+    doesTap = "Casts on tap, opens on hold",
     doesRandom = "Casts a random icon",
     doesWin = "Opens the editor",
     doesNone = "Does nothing",
@@ -113,6 +114,9 @@ local TEXT = {
     keySame = "Not used",
     keyModOpenTip = "Pressing a flyout's keybind with %s held opens the flyout.",
     keyModCastTip = "Pressing a flyout's keybind with %s held casts the ability its bar button shows.",
+    keyModTapTip = "A tap of a flyout's keybind with %s held casts the ability its bar button shows, as the key is let "
+        .. "go. Held a moment longer, the flyout opens while the key stays down: press another ability's key, "
+        .. "or let go to close it with nothing cast.",
     keyModTurnTip = "Each press of a flyout's keybind with %s held casts its next icon in turn, as a /castsequence "
         .. "macro does.",
     keyModRandomTip = "Pressing a flyout's keybind with %s held casts one of its icons at random. With more than "
@@ -145,6 +149,9 @@ local TEXT = {
         none = "%s does nothing.", same = "%s does the same as the click alone." },
     keyOpenTip = "Pressing a flyout's keybind opens the flyout.",
     keyCastTip = "Pressing a flyout's keybind casts the ability its bar button shows, without opening the flyout.",
+    keyTapTip = "A tap of a flyout's keybind casts the ability its bar button shows, as the key is let go. Held a "
+        .. "moment longer, the flyout opens while the key stays down: press another ability's key, or let go to "
+        .. "close it with nothing cast.",
     doesTurn = "Casts its icons in sequence",
     keyTurnTip = "Each press of a flyout's keybind casts its next icon in turn instead of opening it, as a "
         .. "/castsequence macro does.",
@@ -975,6 +982,15 @@ local function ClickChoices()
     return { { "open", TEXT.doesOpen }, { "cast", TEXT.doesCast }, { "turn", TEXT.doesTurn },
         { "random", TEXT.doesRandom }, { "win", TEXT.doesWin }, { "none", TEXT.doesNone } }
 end
+-- and its keybind: those, and a cast on a tap, which a key alone can do (held, another key picks)
+local function KeyChoices()
+    local out = {}
+    for _, choice in ipairs(ClickChoices()) do
+        out[#out + 1] = choice
+        if choice[1] == "cast" then out[#out + 1] = { "tap", TEXT.doesTap } end
+    end
+    return out
+end
 -- what a pick of an icon inside an open flyout can do (F.Inner)
 local function InnerChoices() return { { "cast", TEXT.innerCast }, { "show", TEXT.innerShow } } end
 -- and with a key held: what the click does alone, or one of those
@@ -1010,7 +1026,7 @@ end
 -- and a keybind with one held
 local function KeyHeldChoices()
     local out = { { "same", TEXT.keySame } }
-    for _, choice in ipairs(ClickChoices()) do out[#out + 1] = choice end
+    for _, choice in ipairs(KeyChoices()) do out[#out + 1] = choice end
     return out
 end
 -- The choices of "Modifier": none, then Shift, Ctrl and Alt, each said to be in use where something is set for it
@@ -1031,6 +1047,7 @@ local function RowWords(key, name)
     return mod and TEXT.modRow:format(TEXT.mods[mod], words) or words
 end
 I.ClickChoices, I.WinClick, I.HeldChoices, I.KeyHeldChoices = ClickChoices, WinClick, HeldChoices, KeyHeldChoices
+I.KeyChoices = KeyChoices
 I.InnerChoices, I.InnerHeldChoices = InnerChoices, InnerHeldChoices
 I.ModChoices, I.RowWords = ModChoices, RowWords
 -- What stands in red under those rows: nothing opens a flyout (with a controller, its keybind alone can), or no click
@@ -1058,7 +1075,7 @@ function I.ActionWords(key)
     local base = F.MOD_BASE[key] or key
     if base == "keyShown" then
         return { { TEXT.doesOpen, TEXT.keyOpenTip }, { TEXT.doesCast, TEXT.keyCastTip },
-            { TEXT.doesTurn, TEXT.keyTurnTip },
+            { TEXT.doesTap, TEXT.keyTapTip }, { TEXT.doesTurn, TEXT.keyTurnTip },
             { TEXT.doesRandom, TEXT.keyRandomTip }, { TEXT.doesWin, TEXT.keyWinTip },
             { TEXT.doesNone, TEXT.keyNoneTip } }
     end
@@ -1093,8 +1110,8 @@ function I.Does(key, flyout)
 end
 function I.ActionTip(key, flyout)
     if key == "keyShown" then
-        local tips = { turn = TEXT.keyTurnTip, cast = TEXT.keyCastTip, random = TEXT.keyRandomTip,
-            win = TEXT.keyWinTip, none = TEXT.keyNoneTip }
+        local tips = { turn = TEXT.keyTurnTip, cast = TEXT.keyCastTip, tap = TEXT.keyTapTip,
+            random = TEXT.keyRandomTip, win = TEXT.keyWinTip, none = TEXT.keyNoneTip }
         return { tips[F.KeyAction(flyout)] or TEXT.keyOpenTip }
     end
     local inner = F.MOD_BASE[key] or key
@@ -1137,8 +1154,9 @@ function I.ActionTip(key, flyout)
     local held, out = TEXT.mods[mod], {}
     local does = base == "keyShown" and F.KeyMod(flyout, mod) or F.Click(flyout, key)
     if base == "keyShown" then
-        local tips = { open = TEXT.keyModOpenTip, cast = TEXT.keyModCastTip, turn = TEXT.keyModTurnTip,
-            random = TEXT.keyModRandomTip, win = TEXT.keyModWinTip, none = TEXT.keyModNoneTip }
+        local tips = { open = TEXT.keyModOpenTip, cast = TEXT.keyModCastTip, tap = TEXT.keyModTapTip,
+            turn = TEXT.keyModTurnTip, random = TEXT.keyModRandomTip, win = TEXT.keyModWinTip,
+            none = TEXT.keyModNoneTip }
         out[1] = (tips[does] or TEXT.keyModSameTip):format(held)
         if does ~= "same" then out[2] = TEXT.keyModTakes end
     else
@@ -1203,7 +1221,7 @@ local SET_SPECS = {
     { key = "ranks", part = 3, row = 8, words = TEXT.ranks, choices = Choices(TEXT.inOrder, TEXT.asPlaced),
         page = "ranks", every = function() return F.Ranked() end },
     { key = "keyShown", part = 4, row = 1, words = TEXT.keyShown, name = TEXT.keyShownName, action = true,
-        choices = ClickChoices(), at = TEXT.clicksAt, every = function() return F.KeyAction() end },
+        choices = KeyChoices(), at = TEXT.clicksAt, every = function() return F.KeyAction() end },
     ClickSpec("clickLeft", 2),
     ClickSpec("clickRight", 3),
     ClickSpec("clickMiddle", 4),
