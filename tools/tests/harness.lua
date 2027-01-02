@@ -2390,6 +2390,18 @@ local function boot(alone)
             setOverride(bar, false, tostring(i), "CLICK OwnBarButton" .. i .. ":Keybind")
         end
     end
+    -- The game's second bar, where a test asks for it (`secondBar`): its buttons keep slots of their own, 13 on, that
+    -- no page of a bar tells; F7 to F9 are their keys.
+    if secondBar then
+        local bar = CreateFrame("Frame", "MultiBarBottomLeft", UIParent)
+        bar.w, bar.h = 500, 40
+        for i = 1, 3 do
+            local b = actionButton("MultiBarBottomLeftButton" .. i, 12 + i, bar)
+            -- (its slot by its bar, with no "action" of its own)
+            b.attrs.action, b.cx, b.cy = nil, 600 + i * 45, 170
+            W.base["F" .. (6 + i)] = "MULTIACTIONBAR1BUTTON" .. i
+        end
+    end
     -- A bar addon's LibActionButton bar (Bartender4 Bar 1, ConsolePort clusters), paged by its own secure code
     -- (labPage). Keys: each button's number clicks it; Shift with PAD4 clicks button 8.
     if kind == "lab" then
@@ -3002,6 +3014,8 @@ local function click(frame, down, button)
         -- first): the spell that name stands for. W.toggles: spells a second press ends; W.on: those that are on.
         -- By its name one that is on is ended and no cast is sent; by its number it is cast again.
         local what = acts[acts.type]
+        -- (a button of the action kind given no slot: the game takes slot 1, SecureActionButtonMixin:CalculateAction)
+        if acts.type == "action" and what == nil then what = 1 end
         local named = acts.type == "spell" and acts["*spell*"]
         if named then what = C_Spell.GetSpellIDForSpellIdentifier(named) or named end
         local toggled = acts.type == "spell" and W.toggles and W.toggles[what]

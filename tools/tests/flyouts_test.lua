@@ -7530,6 +7530,54 @@ fire("PLAYER_REGEN_ENABLED")
 flushAll()
 unplaced = false
 
+print("a login in a fight: a flyout's key casts what its own button holds")
+do
+    -- on the game's second bar: no page of a bar tells its buttons' slots, and nothing else does during a login
+    secondBar = true
+    boot()
+    flushAll()
+    rebound()
+    flushAll()
+    stack("MultiBarBottomLeftButton3", 501)
+    rebound()
+    flushAll()
+    local function flyoutOf() return NS.Flyouts.At("MultiBarBottomLeftButton3") end
+    check(flyoutOf() ~= nil and opener("F9") ~= nil and NS.Flyouts.SetKeyAction(flyoutOf(), "cast") == true,
+        "a flyout on a button of the game's second bar, its keybind set to cast the ability its button shows")
+    for _ = 1, 4 do flushAll() end
+    local function tapped()
+        local unit = NS.Flyouts.UnitOf(flyoutOf())
+        local before = #W.casts
+        tap("F9")
+        return ("%d %s %s"):format(#W.casts - before, tostring(#W.casts > before and W.casts[#W.casts] or "-"),
+            unit.menu:IsShown() and "open" or "shut")
+    end
+    -- the UI loaded in a fight: the lock falls before the bars are counted as settled
+    local function fightLogin()
+        boot()
+        fire("PLAYER_REGEN_DISABLED")
+        W.combat, W.guard = true, true
+        for _ = 1, 4 do flushAll() end
+        local told, did = root().attrs["slot-MultiBarBottomLeftButton3"], tapped()
+        W.combat, W.guard = false, nil
+        fire("PLAYER_REGEN_ENABLED")
+        for _ = 1, 4 do flushAll() end
+        return did, told
+    end
+    local calm = tapped()
+    local fight, told = fightLogin()
+    check(calm == "1 action:15 shut" and fight == calm and told == 15, ("its key casts what its button holds, after a "
+        .. "login in a fight as before it: the secure code is told the button's slot as the flyout is laid (%s / %s, "
+        .. "slot %s)"):format(calm, fight, tostring(told)))
+    local all = NS.Flyouts.List()
+    for i = #all, 1, -1 do
+        if all[i] == flyoutOf() then offBars(all, i) end
+    end
+    secondBar = nil
+    boot()
+    flushAll()
+end
+
 print("a flyout of the quest items that can be used")
 do
     login("Player-1-000000QI")

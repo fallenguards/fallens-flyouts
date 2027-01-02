@@ -6171,6 +6171,9 @@ function F.Apply()
                 -- what the game says the button holds: by this the secure code knows the flyout's
                 -- ability on another button, should it be dragged there in a fight
                 local slot = Bars.Slot(host)
+                -- (told here where the secure code has none: Reach tells every button's once the bars have settled,
+                -- and a login in a fight is locked before that)
+                if slot and root:GetAttribute("slot-" .. name) == nil then root:SetAttribute("slot-" .. name, slot) end
                 local kind, id
                 if slot then kind, id = GetActionInfo(slot) end
                 local lead
